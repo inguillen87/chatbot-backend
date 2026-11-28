@@ -497,12 +497,6 @@ def finish(*, tenant_id: int, pseudonym: str) -> Any:
 VOUCHER_URL = "https://www.chatboc.ar/v/"
 
 
-def payment_line(payment: dict[str, Any] | None) -> str:
-    from services.whatsapp_payments import payment_text
-
-    return payment_text(payment)
-
-
 def status_text(order: Any) -> str:
     """«PEDIDO»: where the order is, and the payment link again while it is unpaid."""
     body = f"📦 Pedido #{order.id}: {status_label(order)}.\n" + cart_text(order)
@@ -514,22 +508,57 @@ def status_text(order: Any) -> str:
     return body[:4096]
 
 
-def finished_text(order: Any, store_name: str, *, follow_up: str = "Escribí PEDIDO para ver cómo sigue.",
-                  payment: dict[str, Any] | None = None) -> str:
-    """What the person reads when the order is sent: lines, codes with their page, next step."""
+def status_button(order: Any) -> dict[str, Any] | None:
+    """While an order waits for its payment, «PEDIDO» also offers the «Pagar» button."""
+    pay_url = str(getattr(order, "external_url", "") or "")
+    if order.status not in {"pending_payment", "payment_failed"} or not pay_url.startswith("https://"):
+        return None
+    body = f"📦 Pedido #{order.id}: {status_label(order)}.\n" + cart_text(order) + "\n\n💳 Tocá «Pagar» para hacerlo con Mercado Pago."
+    return {"label": "Pagar", "url": pay_url, "body": body} if len(body) <= 1024 else None
+
+
+def finished_message(order: Any, store_name: str, *, follow_up: str = "Escribí PEDIDO para ver cómo sigue.",
+                     payment: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The order is sent: the text, and when there is one page to open, a button version.
+
+    Codes are issued here, once. ``text`` carries every link written out (it
+    works anywhere); ``button`` is the same message with one «Pagar» or «Ver mi
+    código» button instead of that link, for WhatsApp."""
     from services import market_vouchers as vouchers
+    from services.whatsapp_payments import money_lines, payment_text
 
     issued = vouchers.issue_for_order(order)
-    codes = ""
-    if issued:
-        codes = "\n\n🎟️ Tus códigos (mostralos al retirar o al llegar):\n" + "\n".join(
-            f"• {item['name']}: {item['display']}\n  {VOUCHER_URL}{item['code']}" for item in issued)
     has_points = any(line.price_points for line in order.items)
-    body = (f"📦 Enviamos tu pedido #{order.id} a {store_name}:\n" + cart_text(order) + codes
-            + payment_line(payment)
-            + ("\n\nLos puntos se validan con tu cuenta de participación del portal ciudadano." if has_points else "")
-            + (f"\n\n{follow_up}" if follow_up else ""))
-    return body[:4096]
+    points_note = "\n\nLos puntos se validan con tu cuenta de participación del portal ciudadano." if has_points else ""
+    tail = f"\n\n{follow_up}" if follow_up else ""
+    head = f"📦 Enviamos tu pedido #{order.id} a {store_name}:\n" + cart_text(order)
+
+    def codes(written: bool) -> str:
+        if not issued:
+            return ""
+        return "\n\n🎟️ Tus códigos (mostralos al retirar o al llegar):\n" + "\n".join(
+            f"• {item['name']}: {item['display']}" + (f"\n  {VOUCHER_URL}{item['code']}" if written else "")
+            for item in issued)
+
+    text = (head + codes(True) + payment_text(payment) + points_note + tail)[:4096]
+    button = None
+    if payment:
+        total = sum((Decimal(str(line.price_monetary)) * int(line.quantity or 1) for line in money_lines(order)),
+                    Decimal("0"))
+        body = (head + codes(True) + "\n\n💳 Tocá «Pagar» para hacerlo con Mercado Pago. "
+                "Al terminar ves tu comprobante y volvés a este chat." + points_note + tail)
+        button = {"label": f"Pagar {format_money(total)}"[:20], "url": payment["pay_url"], "body": body}
+    elif len(issued) == 1:
+        body = head + codes(False) + "\n\nTocá «Ver mi código» para tenerlo a mano con su QR." + points_note + tail
+        button = {"label": "Ver mi código", "url": VOUCHER_URL + issued[0]["code"], "body": body}
+    if button and len(button["body"]) > 1024:
+        button = None  # WhatsApp caps a button message; the full text goes instead.
+    return {"text": text, "button": button}
+
+
+def finished_text(order: Any, store_name: str, *, follow_up: str = "Escribí PEDIDO para ver cómo sigue.",
+                  payment: dict[str, Any] | None = None) -> str:
+    return finished_message(order, store_name, follow_up=follow_up, payment=payment)["text"]
 
 
 STATUS_LABELS = {

@@ -20,6 +20,14 @@ from services import marketplace_whatsapp_flow as market
 FLOW_ID_KEY = "META_TDF_SANDBOX_MARKET_FLOW_ID"
 TENANT_KEY = "META_TDF_SANDBOX_MARKET_TENANT_SLUG"
 DRAFT_KEY = "META_TDF_SANDBOX_MARKET_FLOW_DRAFT"
+LINK_KEY = "tdf_market_link"
+
+
+def link_button(button: dict) -> dict:
+    """Marks a reply that WhatsApp shows with one button opening a page."""
+    return {LINK_KEY: button["url"], "label": button["label"], "body": button["body"]}
+
+
 FLOW_MARKER = {"tdf_market": market.SCREEN_ID}
 FLOW_CTA = "Abrir la tienda"
 VOUCHER_URL = market.VOUCHER_URL
@@ -116,7 +124,10 @@ def answer(event, context, contact_key, clear):
         from services import whatsapp_payments
 
         payment = whatsapp_payments.offer_payment(order, tenant)
-        body = market.finished_text(order, _store_name(tenant), payment=payment)
+        message = market.finished_message(order, _store_name(tenant), payment=payment)
+        body = message["text"]
+        if message["button"]:
+            return body, clear(context), None, (link_button(message["button"]),)
         return body[:4096], clear(context), None, ()
     if command in _STATUS:
         order = market.latest_order(tenant.id, contact_key)
@@ -126,5 +137,6 @@ def answer(event, context, contact_key, clear):
         if order.status == "draft":
             body, buttons = _open(tenant, "Tu pedido (sin enviar):\n" + _with_cart(order) + "\n\nEscribí LISTO para enviarlo.")
             return body, clear(context), None, buttons
-        return market.status_text(order), clear(context), None, ()
+        button = market.status_button(order)
+        return market.status_text(order), clear(context), None, ((link_button(button),) if button else ())
     return None

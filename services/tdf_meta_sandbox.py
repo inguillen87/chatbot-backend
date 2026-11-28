@@ -655,6 +655,13 @@ def _reply_payload(recipient, body, buttons, revision):
                 draft=current_app.config.get(market_store.DRAFT_KEY) is True)
         except cloud.MetaContractError:
             return cloud.text_payload(recipient=recipient, body=body)
+    if len(buttons) == 1 and isinstance(buttons[0], dict) and market_store.LINK_KEY in buttons[0]:
+        link = buttons[0]
+        try:
+            return cloud.cta_url_payload(recipient=recipient, body=link["body"], label=link["label"],
+                                         url=link[market_store.LINK_KEY])
+        except cloud.MetaContractError:
+            return cloud.text_payload(recipient=recipient, body=body)  # every link written out
     if tuple(buttons) == (FLOW_MENU,):
         flow_id = current_app.config.get("META_TDF_SANDBOX_FLOW_ID") or ""
         try:
