@@ -1741,7 +1741,14 @@ def test_store_opens_adds_finishes_and_tracks_without_storing_the_number(environ
 
     body, _, _, buttons = store.answer(SimpleNamespace(content_type="text", text="listo"), {}, "pseudo-1", clear)
     order = MarketOrder.query.one()
-    assert order.status == "pending" and order.contact_key == "wa_flow:pseudo-1" and buttons == ()
+    assert order.status == "pending" and order.contact_key == "wa_flow:pseudo-1"
+    # One code: WhatsApp shows a «Ver mi código» button to its page instead of the written link.
+    (link,) = buttons
+    assert link["label"] == "Ver mi código" and link[store.LINK_KEY].startswith("https://www.chatboc.ar/v/")
+    assert link[store.LINK_KEY] not in link["body"] and "Tocá «Ver mi código»" in link["body"]
+    message = pilot._reply_payload("5492901000000", body, buttons, None)
+    assert message["interactive"]["type"] == "cta_url"
+    assert message["interactive"]["action"]["parameters"] == {"display_text": "Ver mi código", "url": link[store.LINK_KEY]}
     assert f"pedido #{order.id}" in body and "1 x Árbol nativo · Donación" in body and "portal ciudadano" in body
     # The redemption gets its own code with a page; the donation does not.
     assert "🎟️ Tus códigos" in body and "• Kit escolar solidario: " in body and "https://www.chatboc.ar/v/" in body
@@ -1787,11 +1794,14 @@ def test_paying_order_gets_a_mercado_pago_link_and_a_receipt(environment, monkey
     store.answer(SimpleNamespace(content_type="interactive", selection=bolson), {}, "pseudo-9", clear)
     kit = 'flow:{"producto":"p%d"}' % ids["Kit escolar solidario"]
     store.answer(SimpleNamespace(content_type="interactive", selection=kit), {}, "pseudo-9", clear)
-    body, _, _, _ = store.answer(SimpleNamespace(content_type="text", text="listo"), {}, "pseudo-9", clear)
+    body, _, _, buttons = store.answer(SimpleNamespace(content_type="text", text="listo"), {}, "pseudo-9", clear)
 
     order = MarketOrder.query.one()
     assert order.status == "pending_payment"
     assert "💳 Pagá con Mercado Pago:\nhttps://www.mercadopago.com.ar/" in body
+    (pay,) = buttons
+    assert pay["label"] == "Pagar $ 7.000" and pay[store.LINK_KEY].startswith("https://www.mercadopago.com.ar/")
+    assert pilot._reply_payload("5492901000000", body, buttons, None)["interactive"]["type"] == "cta_url"
     # Only money is charged: the points line is not in the payment.
     items = sent["payload"]["items"]
     assert items == [{"title": "Bolsón saludable", "quantity": 2, "unit_price": 3500.0, "currency_id": "ARS"}]
@@ -1806,6 +1816,8 @@ def test_paying_order_gets_a_mercado_pago_link_and_a_receipt(environment, monkey
     assert pending["return_to_chat_url"] == "https://wa.me/5492901555000?text=PEDIDO"
     status, _, _, _ = store.answer(SimpleNamespace(content_type="text", text="pedido"), {}, "pseudo-9", clear)
     assert "falta el pago" in status and "https://www.mercadopago.com.ar/" in status
+    _, _, _, again = store.answer(SimpleNamespace(content_type="text", text="pedido"), {}, "pseudo-9", clear)
+    assert again[0]["label"] == "Pagar"
 
     # Mercado Pago's webhook marks it paid.
     order.status = "paid"
@@ -1828,3 +1840,18 @@ def test_without_mercado_pago_the_order_is_paid_as_agreed(environment):
     store.answer(SimpleNamespace(content_type="interactive", selection=bolson), {}, "pseudo-8", clear)
     body, _, _, _ = store.answer(SimpleNamespace(content_type="text", text="listo"), {}, "pseudo-8", clear)
     assert "Mercado Pago" not in body and MarketOrder.query.one().status == "pending"
+
+
+def test_a_link_button_only_opens_payment_receipt_and_voucher_pages():
+    from services import meta_whatsapp_cloud as cloud
+    ok = ["https://www.mercadopago.com.ar/checkout/v1/redirect?pref_id=123-abc",
+          "https://www.chatboc.ar/r/K7MQ4XPZ2R", "https://www.chatboc.ar/v/K7MQ4XPZ2R",
+          "https://www.chatboc.ar/pagar/k7mq4xpz"]
+    for url in ok:
+        assert cloud.cta_url_payload(recipient="5492901000000", body="Hola", label="Pagar", url=url)
+    for url in ["https://evil.example/r/K7MQ4XPZ2R", "http://www.chatboc.ar/r/K7MQ4XPZ2R",
+                "https://www.chatboc.ar/admin", "https://www.mercadopago.com.ar/checkout/v1/redirect?pref_id=1&x=y"]:
+        with pytest.raises(cloud.MetaContractError):
+            cloud.cta_url_payload(recipient="5492901000000", body="Hola", label="Pagar", url=url)
+    with pytest.raises(cloud.MetaContractError):
+        cloud.cta_url_payload(recipient="5492901000000", body="x" * 1025, label="Pagar", url=ok[0])

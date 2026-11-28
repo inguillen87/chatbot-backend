@@ -190,6 +190,27 @@ def flow_payload(*, recipient: str, body: str, flow_id: str, cta: str, token: st
             "action": {"name": "flow", "parameters": parameters}})
 
 
+# A button that opens a page goes only to Mercado Pago's checkout or to the
+# platform's own receipt, voucher and payment pages.
+_CTA_LINK = re.compile(
+    r"https://(?:www\.mercadopago\.com\.ar/checkout/v1/redirect\?pref_id=[A-Za-z0-9_-]{1,120}"
+    r"|sandbox\.mercadopago\.com\.ar/checkout/v1/redirect\?pref_id=[A-Za-z0-9_-]{1,120}"
+    r"|www\.chatboc\.ar/(?:r|v)/[A-Za-z0-9]{10}"
+    r"|www\.chatboc\.ar/pagar/[a-z0-9]{8})")
+
+
+def cta_url_payload(*, recipient: str, body: str, label: str, url: str) -> dict:
+    """One button that opens a page: paying an order, a receipt or a voucher."""
+    if (not isinstance(recipient, str) or not _RECIPIENT.fullmatch(recipient)
+            or not isinstance(body, str) or not body.strip() or len(body) > 1024
+            or not isinstance(label, str) or not label.strip() or len(label) > 20 or any(ord(c) < 32 for c in label)
+            or not isinstance(url, str) or not _CTA_LINK.fullmatch(url)):
+        raise MetaContractError("meta_cta_payload_invalid")
+    return dict(messaging_product="whatsapp", recipient_type="individual", to=recipient,
+        type="interactive", interactive={"type": "cta_url", "body": {"text": body},
+            "action": {"name": "cta_url", "parameters": {"display_text": label, "url": url}}})
+
+
 def media_payload(*, recipient: str, kind: str, media_id: str) -> dict:
     """Native media ID only; asset authority is a separate server/outbox fence.
 
