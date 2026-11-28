@@ -494,6 +494,25 @@ def finish(*, tenant_id: int, pseudonym: str) -> Any:
     return order
 
 
+VOUCHER_URL = "https://www.chatboc.ar/v/"
+
+
+def finished_text(order: Any, store_name: str, *, follow_up: str = "Escribí PEDIDO para ver cómo sigue.") -> str:
+    """What the person reads when the order is sent: lines, codes with their page, next step."""
+    from services import market_vouchers as vouchers
+
+    issued = vouchers.issue_for_order(order)
+    codes = ""
+    if issued:
+        codes = "\n\n🎟️ Tus códigos (mostralos al retirar o al llegar):\n" + "\n".join(
+            f"• {item['name']}: {item['display']}\n  {VOUCHER_URL}{item['code']}" for item in issued)
+    has_points = any(line.price_points for line in order.items)
+    body = (f"📦 Enviamos tu pedido #{order.id} a {store_name}:\n" + cart_text(order) + codes
+            + ("\n\nLos puntos se validan con tu cuenta de participación del portal ciudadano." if has_points else "")
+            + (f"\n\n{follow_up}" if follow_up else ""))
+    return body[:4096]
+
+
 STATUS_LABELS = {
     "draft": "armándose (todavía no lo enviaste)",
     "pending": "recibido, lo están revisando",

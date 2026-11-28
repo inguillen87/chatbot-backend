@@ -3086,33 +3086,14 @@ def _catalog_slug(value: Any) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text).strip("-")[:60] or "otros"
 
 
-def _catalog_price(item: Any) -> Decimal | None:
-    raw = str(getattr(item, "precio", "") or "").strip()
-    digits = re.sub(r"[^0-9,.]", "", raw)
-    if not digits:
-        return None
-    # Argentine notation first: dots group thousands, a comma marks cents.
-    if "," in digits:
-        digits = digits.replace(".", "").replace(",", ".")
-    elif re.fullmatch(r"\d{1,3}(\.\d{3})+", digits):
-        digits = digits.replace(".", "")
-    try:
-        value = Decimal(digits).quantize(Decimal("0.01"))
-    except (InvalidOperation, ValueError):
-        return None
-    return value if value > 0 else None
+def _catalog_offers(tenant_id: int) -> list[Any]:
+    """What this organization offers in WhatsApp: sales, redemptions, sign-ups and donations.
 
+    The same offers as its WhatsApp store (published, available, in stock).
+    An item without a price yet is left out: there is nothing to confirm here."""
+    from services import marketplace_whatsapp_flow as market
 
-def _catalog_stock(item: Any) -> int | None:
-    raw = str(getattr(item, "cantidad", "") or "").strip()
-    return int(raw) if raw.isdigit() else None
-
-
-def _catalog_sellable_items(tenant_id: int) -> list[Any]:
-    """Published products a customer can buy here: available, priced and not out of stock."""
-    items = (CatalogoItem.query.filter_by(tenant_id=int(tenant_id), disponible=True)
-             .order_by(CatalogoItem.nombre).limit(500).all())
-    return [item for item in items if _catalog_price(item) is not None and _catalog_stock(item) != 0]
+    return [offer for offer in market.tenant_offers(int(tenant_id)) if offer.mode != "quote"]
 
 
 def _catalog_store_name(tenant: Any) -> str:
@@ -3120,47 +3101,61 @@ def _catalog_store_name(tenant: Any) -> str:
 
 
 def _catalog_category_response(tenant: Any) -> dict[str, Any]:
-    counts: dict[str, list[Any]] = {}
-    for item in _catalog_sellable_items(int(tenant.id)):
-        label = str(item.categoria or "Otros").strip()[:30] or "Otros"
-        counts.setdefault(label, []).append(item)
-    if not counts:
+    from services import marketplace_whatsapp_flow as market
+
+    offers = _catalog_offers(int(tenant.id))
+    groups: dict[str, list[Any]] = {}
+    for offer in offers:
+        groups.setdefault(offer.category, []).append(offer)
+    if not groups:
         raise _action_error("catalog_empty", "There are no products to show right now.", 409)
-    categories = [
-        {"id": _catalog_slug(label), "title": label,
-         "description": f"{len(items)} producto" + ("" if len(items) == 1 else "s")}
-        for label, items in sorted(counts.items(), key=lambda entry: entry[0].lower())
-    ][:_CATALOG_MAX_OPTIONS]
-    return {"screen": "CATALOG_CATEGORY", "data": {"store_name": _catalog_store_name(tenant), "categories": categories}}
+    categories = []
+    for label, members in sorted(groups.items(), key=lambda entry: market._plain(entry[0])):
+        count = "1 opción" if len(members) == 1 else f"{len(members)} opciones"
+        hint = market._category_hint(members)
+        categories.append({"id": _catalog_slug(label), "title": market._title(label),
+                           "description": (f"{count} · {hint}" if hint else count)[:300]})
+    return {"screen": "CATALOG_CATEGORY", "data": {
+        "store_name": _catalog_store_name(tenant),
+        "intro": market._intro(offers),
+        "categories": categories[:_CATALOG_MAX_OPTIONS],
+    }}
 
 
 def _catalog_product_response(tenant: Any, category: str) -> dict[str, Any]:
-    chosen = [item for item in _catalog_sellable_items(int(tenant.id))
-              if _catalog_slug(item.categoria or "Otros") == category]
+    from services import marketplace_whatsapp_flow as market
+
+    chosen = [offer for offer in _catalog_offers(int(tenant.id)) if _catalog_slug(offer.category) == category]
     if not chosen:
         raise _action_error("catalog_category_invalid", "This category has no products right now.", 400)
-    title = str(chosen[0].categoria or "Otros")[:60]
-    products = [
-        {"id": str(item.id), "title": str(item.nombre)[:30],
-         "description": _format_money(_catalog_price(item), "ARS")}
-        for item in chosen[:_CATALOG_MAX_OPTIONS]
-    ]
-    return {"screen": "CATALOG_PRODUCT", "data": {"category_title": title, "products": products}}
+    shown = chosen[:_CATALOG_MAX_OPTIONS]
+    top = market._screen_quantity_limit(shown)
+    products = [{"id": str(offer.id), "title": market._title(offer.name),
+                 "description": market._title(offer.option_label(), 72)} for offer in shown]
+    return {"screen": "CATALOG_PRODUCT", "data": {
+        "category_title": market._title(chosen[0].category, 60),
+        "products": products,
+        # Benefits that are one per person hide the quantity instead of asking it.
+        "quantities": [{"id": str(n), "title": str(n)} for n in range(1, top + 1)],
+        "ask_quantity": top > 1,
+    }}
 
 
 def _catalog_selection(tenant: Any, data: Mapping[str, Any]) -> tuple[Any, int]:
     product = _required_string(data.get("product"), "catalog_product_required", 20)
-    quantity_raw = _required_string(data.get("quantity"), "catalog_quantity_required", 4)
+    raw_quantity = data.get("quantity")
+    quantity_raw = raw_quantity.strip() if isinstance(raw_quantity, str) and raw_quantity.strip() else "1"
     if not product.isdigit() or not quantity_raw.isdigit():
         raise _action_error("catalog_selection_invalid", "Product selection is invalid.", 400)
     quantity = int(quantity_raw)
-    item = next((entry for entry in _catalog_sellable_items(int(tenant.id)) if int(entry.id) == int(product)), None)
-    if item is None or not 1 <= quantity <= _CATALOG_MAX_QUANTITY:
+    offer = next((entry for entry in _catalog_offers(int(tenant.id)) if entry.id == int(product)), None)
+    if offer is None or not 1 <= quantity <= _CATALOG_MAX_QUANTITY:
         raise _action_error("catalog_selection_invalid", "Product selection is invalid.", 400)
-    stock = _catalog_stock(item)
-    if stock is not None and quantity > stock:
+    if offer.max_per_person:
+        quantity = min(quantity, offer.max_per_person)
+    if offer.stock is not None and quantity > offer.stock:
         raise _action_error("catalog_stock_insufficient", "There is not enough stock for that quantity.", 409)
-    return item, quantity
+    return offer, quantity
 
 
 def _catalog_contact_key(recipient_hash: str) -> str:
@@ -3174,15 +3169,21 @@ def _catalog_draft_order(tenant_id: int, recipient_hash: str) -> Any:
 
 
 def _catalog_cart_lines(draft: Any, extra: tuple[Any, int] | None = None) -> dict[str, str]:
-    rows: list[tuple[str, int, Decimal]] = []
-    for line in (draft.items if draft is not None else []):
-        rows.append((str(line.name_snapshot or "Producto"), int(line.quantity or 1), Decimal(str(line.price_monetary or 0))))
+    """The cart as the person will see it, with what they are about to add."""
+    from types import SimpleNamespace
+    from services import marketplace_whatsapp_flow as market
+
+    lines = list(draft.items) if draft is not None else []
     if extra is not None:
-        item, quantity = extra
-        rows.append((str(item.nombre), quantity, _catalog_price(item) or Decimal("0")))
-    total = sum((price * quantity for _, quantity, price in rows), Decimal("0"))
-    text = "\n".join(f"{quantity} x {name[:40]} · {_format_money(price * quantity, 'ARS')}" for name, quantity, price in rows)
-    return {"cart_lines": text[:1000] or "Tu carrito está vacío.", "total_display": _format_money(total, "ARS")}
+        offer, quantity = extra
+        lines.append(SimpleNamespace(
+            quantity=quantity, name_snapshot=offer.name, price_points=offer.points, price_monetary=offer.price,
+            modalidad=market._MODALIDAD[offer.mode]))
+    text = market.cart_text(SimpleNamespace(items=lines))
+    body, _, total = text.partition("\nTotal: ")
+    if not lines:
+        return {"cart_lines": "Tu carrito está vacío.", "total_display": _format_money(Decimal("0"), "ARS")}
+    return {"cart_lines": body[:1000], "total_display": total or "Sin costo"}
 
 
 def _apply_catalog_completion(
@@ -3191,11 +3192,13 @@ def _apply_catalog_completion(
     interaction: WhatsAppFlowInteraction,
     answers: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """Add the chosen product to this contact's WhatsApp cart; finish it if asked.
+    """Add the chosen offer to this contact's WhatsApp cart; send it if asked.
 
-    The cart is a draft MarketOrder bound to the contact's recipient hash, so a
-    new catalog form keeps adding to it. Prices come from the catalog, never
-    from the submission."""
+    The cart is a draft MarketOrder bound to the contact's recipient hash, the
+    same cart the WhatsApp store uses, so limits per person, points and codes
+    behave alike. Prices come from the catalog, never from the submission."""
+    from services import marketplace_whatsapp_flow as market
+
     next_step = answers.get("next_step")
     if next_step not in {"agregar", "finalizar"}:
         raise _action_error("catalog_next_step_invalid", "Catalog input is invalid.", 400)
@@ -3204,43 +3207,28 @@ def _apply_catalog_completion(
     if not isinstance(selection, Mapping):
         raise _action_error("catalog_selection_missing", "Choose a product first.", 409)
     tenant = db.session.get(TenantProfile, int(tenant_id))
-    item, quantity = _catalog_selection(tenant, {"product": str(selection.get("product_id")),
-                                                 "quantity": str(selection.get("quantity"))})
-    price = _catalog_price(item)
-    order = _catalog_draft_order(int(tenant_id), interaction.recipient_hash)
-    if order is None:
-        order = MarketOrder(tenant_id=int(tenant_id), status="draft", channel="whatsapp", currency="ARS",
-                            contact_key=_catalog_contact_key(interaction.recipient_hash),
-                            metadata_payload={"source": "whatsapp_catalog_flow"})
-        db.session.add(order)
-        db.session.flush()
-    existing = next((line for line in order.items if int(line.product_id or 0) == int(item.id)), None)
-    if existing is not None:
-        existing.quantity = min(_CATALOG_MAX_QUANTITY * 5, int(existing.quantity or 0) + quantity)
-        existing.price_monetary = price
-    else:
-        db.session.add(MarketOrderItem(order_id=order.id, product_id=int(item.id), quantity=quantity,
-                                       price_monetary=price, currency="ARS", modalidad="venta",
-                                       name_snapshot=str(item.nombre)[:255]))
-    db.session.flush()
-    db.session.refresh(order)
-    order.total_monetary = sum((Decimal(str(line.price_monetary or 0)) * int(line.quantity or 1) for line in order.items), Decimal("0"))
-    lines = _catalog_cart_lines(order)
+    offer, quantity = _catalog_selection(tenant, {"product": str(selection.get("product_id")),
+                                                  "quantity": str(selection.get("quantity"))})
+    try:
+        order = market.add_choice(tenant_id=int(tenant_id), pseudonym=interaction.recipient_hash,
+                                  product_id=offer.id, quantity=quantity)
+    except market.MarketplaceChoiceError as error:
+        raise _action_error(str(error), "That option is no longer available.", 409) from error
+    store_name = _catalog_store_name(tenant)
     if next_step == "finalizar":
-        order.status = "pending"
+        order = market.finish(tenant_id=int(tenant_id), pseudonym=interaction.recipient_hash)
         order_metadata = dict(order.metadata_payload or {})
-        order_metadata["ready_for_checkout"] = True
         order_metadata["finished_interaction_id"] = interaction.id
         order.metadata_payload = order_metadata
         db.session.add(OrderEvent(market_order_id=order.id, type="whatsapp_catalog_cart_finished",
                                   payload={"interaction_id": interaction.id, "items": len(order.items)}))
-        body = ("¡Listo! Armaste tu pedido:\n" + lines["cart_lines"] + "\nTotal: " + lines["total_display"]
-                + "\n\nEl comercio lo revisa y te confirma por acá cómo lo recibís y cómo pagás.")
+        body = market.finished_text(order, store_name,
+                                    follow_up="Te confirmamos por acá cómo sigue. Tocá «Ver pedido» cuando quieras.")
         options = [{"texto": "Ver pedido", "action_id": "consultar_estado_pedido"},
                    {"texto": "Menú", "action_id": "menu_principal"}]
     else:
-        body = ("Agregado. Tu carrito:\n" + lines["cart_lines"] + "\nTotal: " + lines["total_display"]
-                + "\n\nAbrí el catálogo otra vez para sumar más productos; tu carrito se guarda.")
+        body = ("✅ Agregado. Tu pedido:\n" + market.cart_text(order)
+                + "\n\nAbrí el catálogo otra vez para sumar más; tu pedido se guarda.")
         options = [{"texto": "Ver catálogo", "action_id": "ver_catalogo_pyme"},
                    {"texto": "Menú", "action_id": "menu_principal"}]
     db.session.add(order)
