@@ -2187,7 +2187,6 @@ def build_catalog_order_blueprint() -> FlowBlueprint:
     Every option and price comes from the server; the person only chooses ids.
     """
 
-    quantities = [{"id": str(n), "title": str(n)} for n in range(1, 11)]
     return FlowBlueprint(
         name="catalog_order",
         endpoint_driven=True,
@@ -2202,26 +2201,28 @@ def build_catalog_order_blueprint() -> FlowBlueprint:
                 "title": "Catálogo",
                 "data": {
                     "store_name": {"type": "string", "__example__": "Mercado Demo"},
+                    "intro": {"type": "string",
+                              "__example__": "Elegí qué querés comprar o canjear tus puntos. Lo sumamos a tu pedido en este chat."},
                     "categories": {**_CATALOG_OPTION_ITEMS, "__example__": [
-                        {"id": "almacen", "title": "Almacén", "description": "8 productos"},
-                        {"id": "bebidas", "title": "Bebidas", "description": "4 productos"},
+                        {"id": "almacen", "title": "Almacén", "description": "8 opciones · Desde $ 1.850"},
+                        {"id": "beneficios", "title": "Beneficios", "description": "3 opciones · Desde 400 puntos"},
                     ]},
                 },
                 "layout": {
                     "type": "SingleColumnLayout",
                     "children": [
                         {"type": "TextHeading", "text": "${data.store_name}"},
-                        {"type": "TextBody", "text": "Elegí un rubro para ver los productos."},
+                        {"type": "TextBody", "text": "${data.intro}"},
                         {
                             "type": "RadioButtonsGroup",
                             "name": "category",
-                            "label": "Rubro",
+                            "label": "Categoría",
                             "data-source": "${data.categories}",
                             "required": True,
                         },
                         {
                             "type": "Footer",
-                            "label": "Ver productos",
+                            "label": "Ver opciones",
                             "on-click-action": {
                                 "name": "data_exchange",
                                 "payload": {"category": "${form.category}"},
@@ -2237,8 +2238,12 @@ def build_catalog_order_blueprint() -> FlowBlueprint:
                     "category_title": {"type": "string", "__example__": "Almacén"},
                     "products": {**_CATALOG_OPTION_ITEMS, "__example__": [
                         {"id": "168", "title": "Aceite de girasol 900 ml", "description": "$ 2.900"},
-                        {"id": "169", "title": "Arroz largo fino 1 kg", "description": "$ 1.850"},
+                        {"id": "169", "title": "Kit escolar", "description": "1.500 puntos · máx. 1 por persona"},
                     ]},
+                    "quantities": {**_CATALOG_OPTION_ITEMS, "__example__": [
+                        {"id": "1", "title": "1"}, {"id": "2", "title": "2"},
+                    ]},
+                    "ask_quantity": {"type": "boolean", "__example__": True},
                 },
                 "layout": {
                     "type": "SingleColumnLayout",
@@ -2247,7 +2252,7 @@ def build_catalog_order_blueprint() -> FlowBlueprint:
                         {
                             "type": "RadioButtonsGroup",
                             "name": "product",
-                            "label": "Producto",
+                            "label": "¿Qué elegís?",
                             "data-source": "${data.products}",
                             "required": True,
                         },
@@ -2255,8 +2260,9 @@ def build_catalog_order_blueprint() -> FlowBlueprint:
                             "type": "Dropdown",
                             "name": "quantity",
                             "label": "Cantidad",
-                            "data-source": quantities,
-                            "required": True,
+                            "data-source": "${data.quantities}",
+                            # One per person hides the quantity; the server takes it as one.
+                            "visible": "${data.ask_quantity}",
                         },
                         {
                             "type": "Footer",
@@ -2297,7 +2303,7 @@ def build_catalog_order_blueprint() -> FlowBlueprint:
                                 {"id": "finalizar", "title": "Terminar y pedir"},
                             ],
                         },
-                        {"type": "TextCaption", "text": "Al terminar te pedimos cómo lo recibís y cómo pagás."},
+                        {"type": "TextCaption", "text": "Tu pedido se guarda: podés seguir sumando cuando quieras."},
                         {
                             "type": "Footer",
                             "label": "Continuar",

@@ -50,7 +50,7 @@ def test_only_sellable_products_are_offered(client):
     tenant, _, items = _store()
     categories = _catalog_category_response(tenant)["data"]["categories"]
     assert [(c["id"], c["title"], c["description"]) for c in categories] == [
-        ("almacen", "Almacén", "2 productos"), ("bebidas", "Bebidas", "1 producto")]
+        ("almacen", "Almacén", "2 opciones · Desde $ 1.850"), ("bebidas", "Bebidas", "1 opción · Desde $ 1.100")]
     products = _catalog_product_response(tenant, "almacen")["data"]["products"]
     assert [p["title"] for p in products] == ["Arroz largo fino 1 kg", "Yerba mate 1 kg"]
     assert products[0]["description"].startswith("$ 1.850")
@@ -105,6 +105,37 @@ def test_a_submission_cannot_set_prices_or_skip_the_choice(client):
                                            ("12.5", "12.50"), ("1.250.000", "1250000.00"), ("", None), ("0", None)])
 def test_catalog_prices_read_argentine_notation(raw, expected):
     from types import SimpleNamespace
-    from services.meta_flow_runtime import _catalog_price
-    value = _catalog_price(SimpleNamespace(precio=raw))
+    # The live catalog reads prices exactly like the WhatsApp store.
+    from services.marketplace_whatsapp_flow import parse_price
+    value = parse_price(raw)
     assert (str(value) if value is not None else None) == expected
+
+
+def test_benefits_redeem_points_one_per_person_and_get_a_code(client):
+    """The live catalog serves the same offers as the WhatsApp store: points, sign-ups, donations."""
+    tenant, sender, _ = _store("beneficios-flow")
+    kit = CatalogoItem(user_id=tenant.municipio_id, tenant_id=tenant.id, sku="kit-esc", nombre="Kit escolar",
+                       categoria="Educación", modalidad="canje", precio_puntos=1500, cantidad="30", disponible=True)
+    charla = CatalogoItem(user_id=tenant.municipio_id, tenant_id=tenant.id, sku="charla", nombre="Charla crianza",
+                          categoria="Familias", modalidad="venta", precio="Gratis", disponible=True,
+                          extra_metadata={"kind": "inscripcion"})
+    db.session.add_all([kit, charla]); db.session.commit()
+    categories = {c["id"]: c for c in _catalog_category_response(tenant)["data"]["categories"]}
+    assert categories["educacion"]["description"] == "1 opción · Desde 1.500 puntos"
+    screen = _catalog_product_response(tenant, "educacion")["data"]
+    assert screen["ask_quantity"] is False and screen["quantities"] == [{"id": "1", "title": "1"}]
+    assert screen["products"][0]["description"] == "1.500 puntos · máx. 1 por persona"
+    assert _catalog_product_response(tenant, "almacen")["data"]["ask_quantity"] is True
+    # Asking for three kits keeps one; the quantity may also be absent (hidden).
+    assert _catalog_selection(tenant, {"product": str(kit.id), "quantity": "3"})[1] == 1
+    assert _catalog_selection(tenant, {"product": str(kit.id)})[1] == 1
+
+    flow = _interaction(tenant=tenant, sender=sender, flow_id=CATALOG_FLOW_ID,
+                        metadata={"catalog_selection": {"product_id": kit.id, "quantity": 1}},
+                        data_contract=["next_step"])
+    result = apply_whatsapp_flow_completion(tenant_id=tenant.id, interaction_id=flow.id,
+                                            submission=_submission(flow, {"next_step": "finalizar"}))
+    body = result["message_body"]
+    assert "1 x Kit escolar · 1.500 puntos" in body and "https://www.chatboc.ar/v/" in body
+    order = MarketOrder.query.filter_by(tenant_id=tenant.id).one()
+    assert order.status == "pending"
