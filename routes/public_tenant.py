@@ -109,6 +109,37 @@ def public_receipt(code):
     return response
 
 
+@public_tenant_bp.route('/api/public/pay/<code>', methods=['GET'])
+@limiter.limit('60 per minute')
+def public_payment_link(code):
+    """A shared charge: concept, amount (or free amount) and the organization."""
+    from services import payment_links
+
+    view = payment_links.public_view(code)
+    response = jsonify(view if view is not None else {"error": "payment_link_not_found"})
+    response.status_code = 200 if view is not None else 422
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Robots-Tag"] = "noindex"
+    return response
+
+
+@public_tenant_bp.route('/api/public/pay/<code>', methods=['POST'])
+@limiter.limit('10 per minute')
+def public_payment_link_checkout(code):
+    """Start paying a shared charge: returns the Mercado Pago link and the receipt."""
+    from services import payment_links
+
+    body = request.get_json(silent=True) or {}
+    try:
+        result = payment_links.checkout(code, amount=body.get("amount"))
+    except payment_links.PaymentLinkError as exc:
+        status = 503 if str(exc) == "payment_unavailable" else 422
+        return jsonify({"error": str(exc)}), status
+    response = jsonify(result)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @public_tenant_bp.route('/api/public/host-resolution', methods=['GET'])
 def public_host_resolution():
     """Resolve one exact verified hostname, independent of ambient tenant/session hints."""

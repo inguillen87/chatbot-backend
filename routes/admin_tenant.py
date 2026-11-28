@@ -4129,6 +4129,73 @@ def marketplace_template_apply(current_user, slug, key):
     return response
 
 
+def _payment_links_tenant(current_user, slug):
+    tenant = _resolve_admin_tenant(current_user, slug)
+    if not tenant:
+        return None, (jsonify({"error": "Tenant not found"}), 404)
+    if not _is_authorized_for_tenant(current_user, tenant):
+        return None, (jsonify({'error': 'Unauthorized'}), 403)
+    return tenant, None
+
+
+@admin_tenant_bp.route('/api/admin/tenants/<slug>/payment-links', methods=['GET'])
+@token_requerido
+@require_role("admin", "super_admin")
+@require_tenant
+def payment_links_list(current_user, slug):
+    """Charges this organization shares as links: templates, links and what each collected."""
+    from services import payment_links
+    from services.whatsapp_payments import payment_ready
+
+    tenant, error = _payment_links_tenant(current_user, slug)
+    if error:
+        return error
+    response = jsonify({"contract_version": payment_links.CONTRACT, "payment_ready": payment_ready(tenant),
+                        "templates": payment_links.templates(), "links": payment_links.list_links(tenant)})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@admin_tenant_bp.route('/api/admin/tenants/<slug>/payment-links', methods=['POST'])
+@token_requerido
+@require_role("admin", "super_admin")
+@require_tenant
+def payment_links_create(current_user, slug):
+    from services import payment_links
+
+    tenant, error = _payment_links_tenant(current_user, slug)
+    if error:
+        return error
+    body = request.get_json(silent=True) or {}
+    try:
+        link = payment_links.create(tenant, template=body.get("template"), concept=body.get("concept"),
+                                    amount=body.get("amount"), description=body.get("description"),
+                                    min_amount=body.get("min_amount"),
+                                    created_by=getattr(current_user, "id", None))
+    except payment_links.PaymentLinkError as exc:
+        return jsonify({"error": str(exc)}), 422
+    return jsonify(link), 201
+
+
+@admin_tenant_bp.route('/api/admin/tenants/<slug>/payment-links/<code>', methods=['PATCH'])
+@token_requerido
+@require_role("admin", "super_admin")
+@require_tenant
+def payment_links_update(current_user, slug, code):
+    from services import payment_links
+
+    tenant, error = _payment_links_tenant(current_user, slug)
+    if error:
+        return error
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body.get("active"), bool):
+        return jsonify({"error": "active_required"}), 422
+    link = payment_links.set_active(tenant, code, body["active"])
+    if link is None:
+        return jsonify({"error": "payment_link_not_found"}), 422
+    return jsonify(link)
+
+
 @admin_tenant_bp.route('/api/admin/tenants/<slug>/marketplace/whatsapp-flow', methods=['GET'])
 @token_requerido
 @require_role("admin", "super_admin")
