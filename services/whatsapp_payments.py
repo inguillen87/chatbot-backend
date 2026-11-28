@@ -68,7 +68,7 @@ def return_to_chat_url(tenant: Any) -> str | None:
     return None
 
 
-def _preference_payload(order: Any, tenant: Any, receipt_code: str) -> dict[str, Any]:
+def _preference_payload(order: Any, tenant: Any, receipt_code: str, source: str) -> dict[str, Any]:
     from services.commerce_contracts import _app_base_url
 
     items = [{
@@ -84,7 +84,7 @@ def _preference_payload(order: Any, tenant: Any, receipt_code: str) -> dict[str,
         "items": items,
         "external_reference": f"MO-{order.id}",
         "metadata": {"tenant_id": tenant.id, "tenant_slug": tenant.slug, "market_order_id": order.id,
-                     "source": "whatsapp_order"},
+                     "source": source},
         "back_urls": {"success": back, "failure": back, "pending": back},
         "auto_return": "approved",
         "notification_url": notification,
@@ -93,6 +93,10 @@ def _preference_payload(order: Any, tenant: Any, receipt_code: str) -> dict[str,
 
 
 def offer_payment(order: Any, tenant: Any) -> dict[str, Any] | None:
+    return start_payment(order, tenant, source="whatsapp_order")
+
+
+def start_payment(order: Any, tenant: Any, *, source: str) -> dict[str, Any] | None:
     """Create the Mercado Pago link and the receipt for a sent order with money to pay.
 
     Returns ``{"pay_url", "receipt_url"}`` or None when there is nothing to pay,
@@ -106,7 +110,7 @@ def offer_payment(order: Any, tenant: Any) -> dict[str, Any] | None:
     token = _config(tenant).get("mercadopago_access_token")
     code = new_code()
     try:
-        preference = create_mercadopago_preference(str(token), _preference_payload(order, tenant, code))
+        preference = create_mercadopago_preference(str(token), _preference_payload(order, tenant, code, source))
     except Exception:
         logger.warning("whatsapp order %s: Mercado Pago preference failed", order.id, exc_info=True)
         return None
@@ -123,9 +127,9 @@ def offer_payment(order: Any, tenant: Any) -> dict[str, Any] | None:
     metadata = dict(order.metadata_payload or {})
     metadata["payment"] = "mercadopago"
     metadata["checkout"] = {**(metadata.get("checkout") or {}), "preference_id": preference.get("id"),
-                            "init_point": pay_url, "channel": "whatsapp"}
+                            "init_point": pay_url, "channel": str(order.channel or "whatsapp")}
     order.metadata_payload = metadata
-    db.session.add(OrderEvent(market_order_id=order.id, type="whatsapp_payment_link_sent",
+    db.session.add(OrderEvent(market_order_id=order.id, type=f"{source}_payment_link_sent",
                               payload={"preference_id": preference.get("id")}))
     db.session.add(order)
     return {"pay_url": pay_url, "receipt_url": RECEIPT_PAGE + code, "code": code}
