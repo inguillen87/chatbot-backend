@@ -497,7 +497,25 @@ def finish(*, tenant_id: int, pseudonym: str) -> Any:
 VOUCHER_URL = "https://www.chatboc.ar/v/"
 
 
-def finished_text(order: Any, store_name: str, *, follow_up: str = "Escribí PEDIDO para ver cómo sigue.") -> str:
+def payment_line(payment: dict[str, Any] | None) -> str:
+    from services.whatsapp_payments import payment_text
+
+    return payment_text(payment)
+
+
+def status_text(order: Any) -> str:
+    """«PEDIDO»: where the order is, and the payment link again while it is unpaid."""
+    body = f"📦 Pedido #{order.id}: {status_label(order)}.\n" + cart_text(order)
+    pay_url = str(getattr(order, "external_url", "") or "")
+    if order.status in {"pending_payment", "payment_failed"} and pay_url.startswith("https://"):
+        body += "\n\n💳 Para pagarlo con Mercado Pago:\n" + pay_url
+    if order.status == "paid":
+        body += "\n\n✅ Pago acreditado. ¡Gracias!"
+    return body[:4096]
+
+
+def finished_text(order: Any, store_name: str, *, follow_up: str = "Escribí PEDIDO para ver cómo sigue.",
+                  payment: dict[str, Any] | None = None) -> str:
     """What the person reads when the order is sent: lines, codes with their page, next step."""
     from services import market_vouchers as vouchers
 
@@ -508,6 +526,7 @@ def finished_text(order: Any, store_name: str, *, follow_up: str = "Escribí PED
             f"• {item['name']}: {item['display']}\n  {VOUCHER_URL}{item['code']}" for item in issued)
     has_points = any(line.price_points for line in order.items)
     body = (f"📦 Enviamos tu pedido #{order.id} a {store_name}:\n" + cart_text(order) + codes
+            + payment_line(payment)
             + ("\n\nLos puntos se validan con tu cuenta de participación del portal ciudadano." if has_points else "")
             + (f"\n\n{follow_up}" if follow_up else ""))
     return body[:4096]
@@ -516,7 +535,8 @@ def finished_text(order: Any, store_name: str, *, follow_up: str = "Escribí PED
 STATUS_LABELS = {
     "draft": "armándose (todavía no lo enviaste)",
     "pending": "recibido, lo están revisando",
-    "pending_payment": "recibido, falta coordinar el pago",
+    "pending_payment": "recibido, falta el pago",
+    "payment_failed": "el pago no se acreditó; podés intentarlo de nuevo",
     "confirmed": "confirmado",
     "paid": "pagado",
     "ready": "listo para retirar o entregar",
