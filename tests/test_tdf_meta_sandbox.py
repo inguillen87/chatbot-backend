@@ -1766,3 +1766,65 @@ def test_store_choice_arrives_through_the_signed_webhook(environment):
     process(document(content=reply), post=lambda *a, **k: sent.append(k.get("json") or (a[1] if len(a) > 1 else None)) or accepted_post())
     order = MarketOrder.query.one()
     assert order.status == "draft" and order.items[0].price_points == 1500
+
+
+def test_paying_order_gets_a_mercado_pago_link_and_a_receipt(environment, monkeypatch):
+    from models import MarketOrder
+    from services import commerce_contracts, tdf_meta_market as store, whatsapp_payments
+    tenant, ids = _store(environment)
+    tenant.configuracion = {"mercadopago_access_token": "TEST-token", "whatsapp_number": "+54 9 2901 555-000"}
+    db.session.commit()
+    sent = {}
+
+    def fake_preference(token, payload):
+        sent.update(token=token, payload=payload)
+        return {"id": "pref-1", "init_point": "https://www.mercadopago.com.ar/checkout/v1/redirect?pref_id=pref-1"}
+
+    monkeypatch.setattr(whatsapp_payments, "payment_ready", lambda tenant: True)
+    monkeypatch.setattr(commerce_contracts, "create_mercadopago_preference", fake_preference)
+    clear = pilot.clear_source_scope
+    bolson = 'flow:{"cantidad":"2","producto":"p%d"}' % ids["Bolsón saludable"]
+    store.answer(SimpleNamespace(content_type="interactive", selection=bolson), {}, "pseudo-9", clear)
+    kit = 'flow:{"producto":"p%d"}' % ids["Kit escolar solidario"]
+    store.answer(SimpleNamespace(content_type="interactive", selection=kit), {}, "pseudo-9", clear)
+    body, _, _, _ = store.answer(SimpleNamespace(content_type="text", text="listo"), {}, "pseudo-9", clear)
+
+    order = MarketOrder.query.one()
+    assert order.status == "pending_payment"
+    assert "💳 Pagá con Mercado Pago:\nhttps://www.mercadopago.com.ar/" in body
+    # Only money is charged: the points line is not in the payment.
+    items = sent["payload"]["items"]
+    assert items == [{"title": "Bolsón saludable", "quantity": 2, "unit_price": 3500.0, "currency_id": "ARS"}]
+    assert sent["payload"]["external_reference"] == f"MO-{order.id}"
+    receipt_url = sent["payload"]["back_urls"]["success"]
+    assert receipt_url.startswith(whatsapp_payments.RECEIPT_PAGE)
+    code = receipt_url.rsplit("/", 1)[1]
+    assert "+54" not in json.dumps(order.metadata_payload)
+
+    pending = whatsapp_payments.public_view(code)
+    assert pending["status"] == "pending" and pending["total"] == "$ 7.000" and pending["pay_url"]
+    assert pending["return_to_chat_url"] == "https://wa.me/5492901555000?text=PEDIDO"
+    status, _, _, _ = store.answer(SimpleNamespace(content_type="text", text="pedido"), {}, "pseudo-9", clear)
+    assert "falta el pago" in status and "https://www.mercadopago.com.ar/" in status
+
+    # Mercado Pago's webhook marks it paid.
+    order.status = "paid"
+    order.metadata_payload = {**order.metadata_payload, "checkout": {**order.metadata_payload["checkout"],
+                                                                     "payment_id": "123456789"}}
+    db.session.commit()
+    paid = whatsapp_payments.public_view(code)
+    assert paid["status"] == "paid" and paid["paid_reference"] == "456789" and paid["pay_url"] is None
+    status, _, _, _ = store.answer(SimpleNamespace(content_type="text", text="pedido"), {}, "pseudo-9", clear)
+    assert "Pago acreditado" in status
+    assert whatsapp_payments.public_view("AAAAAAAAAA") is None
+
+
+def test_without_mercado_pago_the_order_is_paid_as_agreed(environment):
+    from models import MarketOrder
+    from services import tdf_meta_market as store
+    _, ids = _store(environment)
+    clear = pilot.clear_source_scope
+    bolson = 'flow:{"cantidad":"1","producto":"p%d"}' % ids["Bolsón saludable"]
+    store.answer(SimpleNamespace(content_type="interactive", selection=bolson), {}, "pseudo-8", clear)
+    body, _, _, _ = store.answer(SimpleNamespace(content_type="text", text="listo"), {}, "pseudo-8", clear)
+    assert "Mercado Pago" not in body and MarketOrder.query.one().status == "pending"

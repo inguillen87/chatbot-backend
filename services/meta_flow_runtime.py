@@ -3222,7 +3222,10 @@ def _apply_catalog_completion(
         order.metadata_payload = order_metadata
         db.session.add(OrderEvent(market_order_id=order.id, type="whatsapp_catalog_cart_finished",
                                   payload={"interaction_id": interaction.id, "items": len(order.items)}))
-        body = market.finished_text(order, store_name,
+        from services import whatsapp_payments
+
+        payment = whatsapp_payments.offer_payment(order, tenant)
+        body = market.finished_text(order, store_name, payment=payment,
                                     follow_up="Te confirmamos por acá cómo sigue. Tocá «Ver pedido» cuando quieras.")
         options = [{"texto": "Ver pedido", "action_id": "consultar_estado_pedido"},
                    {"texto": "Menú", "action_id": "menu_principal"}]

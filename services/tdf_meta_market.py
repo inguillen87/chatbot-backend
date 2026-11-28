@@ -113,7 +113,10 @@ def answer(event, context, contact_key, clear):
         if order is None:
             body, buttons = _open(tenant, "Todavía no sumaste nada a tu pedido.")
             return body, clear(context), None, buttons
-        body = market.finished_text(order, _store_name(tenant))
+        from services import whatsapp_payments
+
+        payment = whatsapp_payments.offer_payment(order, tenant)
+        body = market.finished_text(order, _store_name(tenant), payment=payment)
         return body[:4096], clear(context), None, ()
     if command in _STATUS:
         order = market.latest_order(tenant.id, contact_key)
@@ -123,6 +126,5 @@ def answer(event, context, contact_key, clear):
         if order.status == "draft":
             body, buttons = _open(tenant, "Tu pedido (sin enviar):\n" + _with_cart(order) + "\n\nEscribí LISTO para enviarlo.")
             return body, clear(context), None, buttons
-        body = f"📦 Pedido #{order.id}: {market.status_label(order)}.\n" + _with_cart(order)
-        return body[:4096], clear(context), None, ()
+        return market.status_text(order), clear(context), None, ()
     return None

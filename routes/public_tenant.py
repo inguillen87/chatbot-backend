@@ -92,6 +92,23 @@ def public_voucher_qr(code):
     return response
 
 
+@public_tenant_bp.route('/api/public/receipts/<code>', methods=['GET'])
+@limiter.limit('30 per minute')
+def public_receipt(code):
+    """The receipt of a WhatsApp order paid (or to pay) with Mercado Pago."""
+    from services import whatsapp_payments
+
+    view = whatsapp_payments.public_view(code)
+    if view is None:
+        response = jsonify({"error": "receipt_not_found"})
+        response.status_code = 422
+    else:
+        response = jsonify(view)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Robots-Tag"] = "noindex"
+    return response
+
+
 @public_tenant_bp.route('/api/public/host-resolution', methods=['GET'])
 def public_host_resolution():
     """Resolve one exact verified hostname, independent of ambient tenant/session hints."""
