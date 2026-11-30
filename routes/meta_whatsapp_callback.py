@@ -174,14 +174,8 @@ def _drain_now():
     if config.get("TESTING") is True and config.get("META_WHATSAPP_INLINE_DRAIN_IN_TESTS") is not True:
         return
     try:
-        from services.whatsapp_inbound_worker import run_whatsapp_durable_worker
-        report = run_whatsapp_durable_worker(
-            current_app._get_current_object(), once=True, standby_when_legacy=True,
-            inbound_limit=5, outbound_limit=10,
-            deadline_monotonic=time.monotonic() + _INLINE_DRAIN_SECONDS)
-        current_app.logger.info(
-            "Meta WhatsApp inline drain mode=%s inbound=%s outbound=%s failures=%s",
-            report.get("mode"), report.get("inbound_processed"),
-            report.get("outbound_processed"), report.get("cycle_failures"))
+        from services.canary_drain import drain_canary_queues
+        report = drain_canary_queues(current_app._get_current_object(), seconds=_INLINE_DRAIN_SECONDS)
+        current_app.logger.info("Meta WhatsApp inline drain %s", report)
     except Exception as exc:
         current_app.logger.warning("Meta WhatsApp inline drain skipped error_type=%s", type(exc).__name__)
