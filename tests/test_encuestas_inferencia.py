@@ -122,3 +122,15 @@ def test_a_quick_popular_vote_is_not_a_burst():
     t0 = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
     voters = [R(i, {}, {1: frozenset({10})}, submitted_at=t0 + timedelta(seconds=10 * i)) for i in range(40)]
     assert inf.quality(voters)["flagged"] == 0
+
+
+def test_crosstab_reads_each_group_and_hides_tiny_ones():
+    people = ([R(i, {"genero": "femenino"}, {1: frozenset({10 if i < 30 else 11})}) for i in range(40)]
+              + [R(100 + i, {"genero": "masculino"}, {1: frozenset({11})}) for i in range(20)]
+              + [R(200 + i, {"genero": "no_binario"}, {1: frozenset({10})}) for i in range(2)])
+    table = inf.crosstabs(people, {}, 1, [10, 11], {10: "Plaza", 11: "Calles"}, weighted=False)["genero"]
+    women = next(row for row in table if row["category"] == "Mujeres")
+    assert [o["share"] for o in women["options"]] == [0.75, 0.25]
+    assert next(row for row in table if row["category"] == "Varones")["options"][1]["share"] == 1.0
+    tiny = next(row for row in table if row["n"] == 2)
+    assert tiny["too_few"] is True and tiny["options"] == []
