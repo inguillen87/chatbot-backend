@@ -13,6 +13,25 @@ from services.whatsapp_conversation_uow import ConversationUnitOfWork, Conversat
 from services.whatsapp_survey_conversation import WHATSAPP_SURVEY_FLOW_STATE_KEY
 
 
+# A tap answers exactly like typing the same option (see the inbound worker).
+MENU_RECLAMO_ID = "menu:reclamo"
+MENU_BUTTON_IDS = {"iniciar_reclamo": MENU_RECLAMO_ID, "mostrar_menu_encuestas": "encuesta:encuestas"}
+
+
+def _tappable_menu(sink, menu, buttons):
+    """The menu as reply buttons, or None when the provider contract would not take them."""
+    from services.meta_whatsapp_outbox import _reply_messages
+
+    body = menu.replace("Podés usar estas opciones:", "¿Qué querés hacer? Tocá una opción o escribila:", 1)
+    item = MetaReplyContent("interactive_buttons", body[:1024], rows=tuple(
+        {"id": reply_id, "title": title[:20]} for reply_id, title in buttons))
+    try:
+        _reply_messages(item, sink.unit.contact_identity[1:])
+    except Exception:
+        return None
+    return item
+
+
 def try_execute_meta_welcome(turn, sink):
     """Handle existing greeting/menu commands without consuming active answers."""
     from services.municipio_responder import (
@@ -81,8 +100,14 @@ def try_execute_meta_welcome(turn, sink):
         menu = "Podés usar estas opciones:\n\n" + "\n".join(
             f"• Escribí {option['texto']}." for option in options
         )
-    # Do not read/clear WELCOME_MEDIA_URL: this is the explicitly text-only
-    # canary. Native callers selecting media still require verified MediaRefs.
-    sink.emit_welcome(greeting=payload["message_body"], menu=MetaReplyContent("text", menu))
+    # Do not read/clear WELCOME_MEDIA_URL: native callers selecting media still
+    # require verified MediaRefs. The menu itself becomes tappable buttons when
+    # nothing is pending; typing the same words keeps working.
+    content = MetaReplyContent("text", menu)
+    buttons = tuple((MENU_BUTTON_IDS[option["action_id"]], option["texto"]) for option in options
+                    if option["action_id"] in MENU_BUTTON_IDS)
+    if menu.startswith("Podés usar estas opciones") and 1 <= len(buttons) <= 3:
+        content = _tappable_menu(sink, menu, buttons) or content
+    sink.emit_welcome(greeting=payload["message_body"], menu=content)
     unit.require_turn(turn)
     return True

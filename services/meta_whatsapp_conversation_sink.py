@@ -84,7 +84,7 @@ class MetaConversationSink:
         additions = [MetaReplyContent("text", greeting)]
         if configured_sticker_url:
             additions.append(self._media("welcome_sticker", configured_sticker_url))
-        if not isinstance(menu, MetaReplyContent) or not isinstance(menu.kind, str) or menu.kind not in {"text", "interactive_list"}:
+        if not isinstance(menu, MetaReplyContent) or not isinstance(menu.kind, str) or menu.kind not in {"text", "interactive_list", "interactive_buttons"}:
             self.unit.fail("meta_welcome_menu_projection_required")
         additions.append(menu)
         self._extend(additions)
