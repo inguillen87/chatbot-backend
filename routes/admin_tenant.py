@@ -2787,6 +2787,39 @@ def update_tenant_config_bundle(current_user, slug):
         "readiness_endpoint": f"/api/admin/tenants/{tenant.slug}/provisioning-readiness",
     })
 
+@admin_tenant_bp.route('/api/admin/tenants/<slug>/whatsapp-meta-claims', methods=['GET', 'PUT'])
+@token_requerido
+@require_tenant
+def tenant_whatsapp_meta_claims(current_user, slug):
+    """Switch: neighbours can register claims from WhatsApp (Meta). Organization admins only."""
+    from services import meta_native_claims_setting as setting
+
+    tenant = _resolve_admin_tenant(current_user, slug)
+    if not tenant:
+        return jsonify({"error": "Tenant not found"}), 404
+    if not _is_authorized_for_tenant(current_user, tenant) or not can_manage_tenant_control_plane(current_user, tenant):
+        return jsonify({"error": "Unauthorized", "reason_code": "tenant_admin_required"}), 403
+    if getattr(tenant, "tipo", None) != "municipio":
+        return jsonify({"error": "Solo para municipios.", "reason_code": "municipality_required"}), 409
+    if request.method == "PUT":
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or set(data) != {"enabled"} or type(data["enabled"]) is not bool:
+            return jsonify({"error": "Enviá {\"enabled\": true|false}.", "reason_code": "invalid_body"}), 400
+        db.session.refresh(tenant, with_for_update=True)
+        before = setting.status(tenant.configuracion)["enabled"]
+        tenant.configuracion = setting.apply(tenant.configuracion, data["enabled"])
+        flag_modified(tenant, "configuracion")
+        db.session.add(AuditEvent(tenant_id=tenant.id, actor_user_id=current_user.id,
+                                  event_type="tenant.whatsapp_meta_claims.updated",
+                                  resource_type="tenant", resource_id=str(tenant.id),
+                                  details={"before": before, "after": data["enabled"]}))
+        db.session.commit()
+    response = jsonify({"contract_version": "tenant.whatsapp_meta_claims.v1",
+                        **setting.status(tenant.configuracion)})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @admin_tenant_bp.route('/api/admin/tenants/<slug>/assign-whatsapp-number', methods=['POST'])
 @token_requerido
 @require_tenant
