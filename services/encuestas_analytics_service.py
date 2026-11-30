@@ -4829,9 +4829,11 @@ def get_heatmap(
         if survey_tenant_id is not None
         else None
     )
+    # A demonstration's simulated participants are not citizens of any jurisdiction: the
+    # official-boundary evidence that guards real government data does not apply to them.
     government_evidence_required = tenant_requires_government_survey_evidence(
         tenant
-    )
+    ) and _response_data_mode(filtros) != "synthetic"
     jurisdiction = (
         resolve_tenant_jurisdiction(tenant)
         if government_evidence_required and tenant is not None

@@ -69,8 +69,8 @@ def test_quality_flags_straight_lining_copied_answers_and_bursts():
     lazy = R(2, {}, {1: frozenset({10})}, positions={1: 0, 2: 0, 3: 0, 4: 0}, submitted_at=t0)
     copies = [R(10 + i, {}, {1: frozenset({11})}, texts={9: "Voten por el cambio que necesita la ciudad!"},
                 submitted_at=t0 + timedelta(hours=i)) for i in range(3)]
-    burst = [R(20 + i, {}, {1: frozenset({12}), 2: frozenset({22})}, submitted_at=t0 + timedelta(seconds=30 * i))
-             for i in range(5)]
+    burst = [R(20 + i, {}, {1: frozenset({12}), 2: frozenset({22}), 3: frozenset({31})},
+               submitted_at=t0 + timedelta(seconds=30 * i)) for i in range(5)]
     report = inf.quality([careful, lazy, *copies, *burst])
     assert 1 not in report["flagged_ids"]
     assert report["reasons"] == {"straight_lining": 1, "copied_open_answer": 3, "identical_burst": 5}
@@ -115,3 +115,10 @@ def test_population_tables_can_say_mujer_while_the_form_stored_femenino():
     assert round(raked["weights"][0], 4) == round(50 / 70, 4)
     shown = inf.composition(people)["genero"]
     assert shown[0] == {"category": "Mujeres", "key": "femenino", "count": 70, "share": 0.7}
+
+
+def test_a_quick_popular_vote_is_not_a_burst():
+    """One question, many people choosing the same option within minutes: that is a vote, not fraud."""
+    t0 = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
+    voters = [R(i, {}, {1: frozenset({10})}, submitted_at=t0 + timedelta(seconds=10 * i)) for i in range(40)]
+    assert inf.quality(voters)["flagged"] == 0
