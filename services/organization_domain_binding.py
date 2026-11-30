@@ -467,3 +467,21 @@ def build_host_readiness(session, tenant_model, *, host, tenant_id, tenant_slug,
         'backend_source': backend_source, 'observed_at': now,
         'scope': 'pending_domain_infrastructure_only', 'active': False,
         'auth_e2e_verified': False, 'private_assets_included': False}
+
+
+def tenant_public_base_url(tenant, fallback=None, *, now=None):
+    """Public links (tracking, receipts) on the organization's own verified domain.
+
+    Only an active, verified binding on an entitled plan replaces the platform
+    host, so people see the municipality's or company's own address
+    (white label). Anything else keeps ``fallback``.
+    """
+    try:
+        from services.plan_access import tenant_allows_custom_domains
+        record = read_record(tenant)
+        if (tenant_allows_custom_domains(tenant) and getattr(tenant, 'is_active', False) is True
+                and _active(record, _now(now)) and record['host']):
+            return 'https://' + record['host']
+    except Exception:
+        pass
+    return fallback

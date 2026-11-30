@@ -1,5 +1,6 @@
 from services.contact_service import read_contact_projection, current_contact_phone
 # services/actions/municipio_actions.py
+from services.organization_domain_binding import tenant_public_base_url
 import logging
 import hashlib
 import os
@@ -1541,7 +1542,8 @@ class CrearReclamoActionHandler(MunicipalUnitAction):
         def _confirmation_replay_response(ticket: MunicipioTicket) -> Dict[str, Any]:
             ticket_code = _format_ticket_code("M", ticket.nro_ticket)
             replay_pin = str(ticket.consulta_pin or "").strip() or None
-            base_chat_url = municipio_config.get("base_chat_url", "https://www.chatboc.ar/chat")
+            base_chat_url = tenant_public_base_url(
+                (self.context or {}).get("tenant_profile"), municipio_config.get("base_chat_url", "https://www.chatboc.ar/chat"))
             tracking_url = build_claim_tracking_url(base_chat_url, ticket_code, replay_pin)
             message = build_claim_replay_text(
                 ticket_nro=ticket_code,
@@ -1905,7 +1907,8 @@ class CrearReclamoActionHandler(MunicipalUnitAction):
 
             # Formatear respuesta y obtener el botón de contacto
             municipio_config = self.context.get('municipio_config_actual', {})
-            base_chat_url = municipio_config.get('base_chat_url', 'https://www.chatboc.ar/chat')
+            base_chat_url = tenant_public_base_url(
+                (self.context or {}).get("tenant_profile"), municipio_config.get("base_chat_url", "https://www.chatboc.ar/chat"))
             promo_image_url = _resolve_promo_image_url(municipio_config)
             channel_value = (self.context.get("channel") or "").strip().lower()
             is_whatsapp_channel = channel_value.startswith("whatsapp")
@@ -2255,7 +2258,8 @@ class ConsultarEstadoTicketActionHandler(BaseActionHandler):
         )
         botones = [{"texto": "Consultar otro ticket", "id_accion": "consultar_estado_ticket"}]
         municipio_config = self.context.get("municipio_config_actual", {}) if isinstance(self.context, dict) else {}
-        base_chat_url = municipio_config.get("base_chat_url", "https://www.chatboc.ar")
+        base_chat_url = tenant_public_base_url(
+                (self.context or {}).get("tenant_profile"), municipio_config.get("base_chat_url", "https://www.chatboc.ar"))
         tracking_url = build_claim_tracking_url(base_chat_url, ticket.nro_ticket, ticket.consulta_pin)
         return {
             "success": True,
@@ -2492,7 +2496,8 @@ class HacerSugerenciaActionHandler(MunicipalUnitAction):
 
             # Obtener la URL base del chat del contexto para el botón "Ver mi Ticket"
             municipio_config = self.context.get('municipio_config_actual', {})
-            base_chat_url = municipio_config.get('base_chat_url', 'https://www.chatboc.ar/chat')
+            base_chat_url = tenant_public_base_url(
+                (self.context or {}).get("tenant_profile"), municipio_config.get("base_chat_url", "https://www.chatboc.ar/chat"))
             promo_image_url = _resolve_promo_image_url(municipio_config)
 
             respuesta_formateada, botones_generados = formatear_ticket_respuesta(
