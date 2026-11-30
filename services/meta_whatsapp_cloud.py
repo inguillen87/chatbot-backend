@@ -211,6 +211,32 @@ def cta_url_payload(*, recipient: str, body: str, label: str, url: str) -> dict:
             "action": {"name": "cta_url", "parameters": {"display_text": label, "url": url}}})
 
 
+_REPLY_ID = re.compile(r"[a-z][a-z0-9_]{0,23}:[a-z0-9_]{1,40}")
+
+
+def reply_buttons_payload(*, recipient: str, body: str, buttons: tuple[tuple[str, str], ...]) -> dict:
+    """Up to three quick-reply buttons: a small menu under the message."""
+    if (not isinstance(recipient, str) or not _RECIPIENT.fullmatch(recipient)
+            or not isinstance(body, str) or not body.strip() or len(body) > 1024
+            or not isinstance(buttons, tuple) or not 1 <= len(buttons) <= 3):
+        raise MetaContractError("meta_buttons_payload_invalid")
+    seen_ids, seen_titles, items = set(), set(), []
+    for pair in buttons:
+        if not isinstance(pair, tuple) or len(pair) != 2:
+            raise MetaContractError("meta_buttons_payload_invalid")
+        reply_id, title = pair
+        if (not isinstance(reply_id, str) or not _REPLY_ID.fullmatch(reply_id) or reply_id in seen_ids
+                or not isinstance(title, str) or not title.strip() or len(title) > 20
+                or any(ord(c) < 32 for c in title) or title in seen_titles):
+            raise MetaContractError("meta_buttons_payload_invalid")
+        seen_ids.add(reply_id)
+        seen_titles.add(title)
+        items.append({"type": "reply", "reply": {"id": reply_id, "title": title}})
+    return dict(messaging_product="whatsapp", recipient_type="individual", to=recipient,
+        type="interactive", interactive={"type": "button", "body": {"text": body},
+            "action": {"buttons": items}})
+
+
 def media_payload(*, recipient: str, kind: str, media_id: str) -> dict:
     """Native media ID only; asset authority is a separate server/outbox fence.
 
@@ -309,6 +335,13 @@ def send_once(*, binding_loader: Callable[[], VerifiedMetaBinding], payload: dic
                 safe = flow_payload(recipient=payload["to"], body=item["body"]["text"],
                     flow_id=params["flow_id"], cta=params["flow_cta"], token=params["flow_token"],
                     screen=params["flow_action_payload"]["screen"], draft=params.get("mode") == "draft")
+            elif item["type"] == "cta_url":
+                params = item["action"]["parameters"]
+                safe = cta_url_payload(recipient=payload["to"], body=item["body"]["text"],
+                    label=params["display_text"], url=params["url"])
+            elif item["type"] == "button":
+                safe = reply_buttons_payload(recipient=payload["to"], body=item["body"]["text"],
+                    buttons=tuple((b["reply"]["id"], b["reply"]["title"]) for b in item["action"]["buttons"]))
             else:
                 sections = item["action"]["sections"]
                 if len(sections) != 1 or item["type"] != "list":
