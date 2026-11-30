@@ -153,8 +153,20 @@ def process_signed_post(app_id, raw, signature, *, secret=None):
         current_app.logger.warning("Meta WhatsApp callback batch not acknowledged reason=%s",
                                    _safe_reason(exc))
         return _error("meta_callback_batch_held", 503)
-    _drain_now()
+    if _carries_messages(raw):
+        _drain_now()
     return "", 200
+
+
+def _carries_messages(raw):
+    """Delivery/read receipts need no immediate answer; only people's messages do."""
+    import json
+    try:
+        document = json.loads(raw)
+        return any((change.get("value") or {}).get("messages")
+                   for entry in document.get("entry") or [] for change in entry.get("changes") or [])
+    except (ValueError, TypeError, AttributeError):
+        return False
 
 
 _INLINE_DRAIN_SECONDS = 12

@@ -132,6 +132,13 @@ class MetaConversationSink:
                 self.unit.fail("meta_configured_header_unverified")
             if (isinstance(explicit, dict) and explicit.get("enabled", True) is True and not header):
                 self.unit.fail("meta_configured_header_unverified")
+        # The branded header goes only when its Meta upload is verified; an
+        # unregistered image must never cancel the claim itself.
+        if header and not (isinstance(explicit, dict) and explicit.get("enabled", True) is True):
+            try:
+                load_verified_media_reference(identity, "receipt_header", session=db.session(), now=self.unit.clock())
+            except Exception:
+                header = None
         additions = [self._media("receipt_header", header)] if header else []
         # Keep the full primary receipt (tracking with PIN) and its distinct
         # followup. No caption limit, truncation or primary-message omission.
