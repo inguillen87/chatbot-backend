@@ -14,6 +14,15 @@ from services.encuestas_service import EncuestaError
 
 SHOWCASE_COUNT = 100
 GEO_PROFILE = "mendoza"  # Real map, fictional organization: the heat map has streets to paint.
+# Real organizations get their own city on the map.
+GEO_BY_SLUG = {"junin": "junin", "tierra-del-fuego": "tierra_del_fuego"}
+
+
+def _geo_for(tenant_id: int) -> str:
+    from models import TenantProfile
+
+    tenant = db.session.get(TenantProfile, int(tenant_id))
+    return GEO_BY_SLUG.get(str(getattr(tenant, "slug", "") or ""), GEO_PROFILE)
 
 # Neutral, generic content: no real people, parties or brands.
 SHOWCASES: dict[str, dict[str, Any]] = {
@@ -89,16 +98,25 @@ SHOWCASES: dict[str, dict[str, Any]] = {
 GENDER_WEIGHTS = (62, 33, 2, 3)
 
 
-def available(tenant_id: int | None) -> bool:
+def available(tenant_id: int | None, user: Any = None) -> bool:
+    """Demo organizations offer showcases to their admins; real ones (allowlisted too) only to the
+    platform's superadmin, so a client's own staff never finds demo drafts appearing on their own."""
     if not tenant_id or not surveys._synthetic_seed_canary_enabled():
         return False
     allowlist = surveys._synthetic_seed_tenant_allowlist() or frozenset()
-    return int(tenant_id) in allowlist
+    if int(tenant_id) not in allowlist:
+        return False
+    from flask import current_app
+    from utils.roles import is_authorized_superadmin_user
+
+    open_ids = {int(x) for x in str(current_app.config.get("SURVEY_SHOWCASE_OPEN_TENANT_IDS", "48") or "").split(",")
+                if x.strip().isdigit()}
+    return int(tenant_id) in open_ids or bool(user is not None and is_authorized_superadmin_user(user))
 
 
-def catalog(tenant_id: int | None) -> dict[str, Any]:
+def catalog(tenant_id: int | None, user: Any = None) -> dict[str, Any]:
     return {
-        "available": available(tenant_id),
+        "available": available(tenant_id, user),
         "count": SHOWCASE_COUNT,
         "kinds": [{"kind": kind, "label": item["label"], "summary": item["summary"]}
                   for kind, item in SHOWCASES.items()],
@@ -123,12 +141,12 @@ def create(kind: str, user: Any, tenant_id: int) -> dict[str, Any]:
     if kind not in SHOWCASES:
         raise EncuestaError("Elegí una demostración válida.", status_code=400,
                             payload={"reason_code": "survey_showcase_kind_invalid"})
-    if not available(tenant_id):
+    if not available(tenant_id, user):
         raise EncuestaError("Las demostraciones están disponibles solo en organizaciones de prueba.",
                             status_code=403, payload={"reason_code": "survey_showcase_not_available"})
     survey = surveys.create_encuesta(_payload(kind), user, content_origin="manual")
     result = surveys.seed_encuesta_respuestas_demo(
-        survey.id, user, cantidad=SHOWCASE_COUNT, geo_profile_key=GEO_PROFILE, scenario="realtime",
+        survey.id, user, cantidad=SHOWCASE_COUNT, geo_profile_key=_geo_for(tenant_id), scenario="realtime",
         option_weights=SHOWCASES[kind]["weights"], gender_weights=GENDER_WEIGHTS)
     survey = db.session.get(EncEncuesta, survey.id)
     return {"survey_id": survey.id, "kind": kind, "title": survey.titulo,
@@ -141,7 +159,7 @@ PULSE_MAX = 10
 
 def pulse(survey_id: int, user: Any, tenant_id: int, count: int = 3) -> dict[str, Any]:
     """A few more simulated votes «right now», so a demo board moves live during a presentation."""
-    if not available(tenant_id):
+    if not available(tenant_id, user):
         raise EncuestaError("Las demostraciones están disponibles solo en organizaciones de prueba.",
                             status_code=403, payload={"reason_code": "survey_showcase_not_available"})
     survey = db.session.get(EncEncuesta, int(survey_id))
@@ -153,6 +171,6 @@ def pulse(survey_id: int, user: Any, tenant_id: int, count: int = 3) -> dict[str
                             payload={"reason_code": "survey_showcase_pulse_not_demo"})
     count = max(1, min(int(count or 3), PULSE_MAX))
     result = surveys.seed_encuesta_respuestas_demo(
-        survey.id, user, cantidad=count, geo_profile_key=GEO_PROFILE, scenario="live",
+        survey.id, user, cantidad=count, geo_profile_key=_geo_for(tenant_id), scenario="live",
         option_weights=SHOWCASES[kind]["weights"], gender_weights=GENDER_WEIGHTS)
     return {"survey_id": survey.id, "added": int((result or {}).get("creadas") or 0)}

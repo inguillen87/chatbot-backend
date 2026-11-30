@@ -1513,6 +1513,52 @@
           "barrio": "Lagunas del Rosario"
         }
       ]
+    },
+    "tierra_del_fuego": {
+      "municipality": "Tierra del Fuego",
+      "state": "Tierra del Fuego",
+      "country": "AR",
+      "center": [
+        -54.8019,
+        -68.303
+      ],
+      "bounds": [
+        -68.4,
+        -54.86,
+        -67.6,
+        -53.74
+      ],
+      "districts": [
+        "Ushuaia",
+        "Río Grande"
+      ],
+      "neighborhoods": [
+        "Ushuaia",
+        "Río Grande"
+      ],
+      "otros_label": "Otra ciudad / dirección",
+      "coordinates": [
+        {
+          "lat": -54.8019,
+          "lng": -68.303,
+          "barrio": "Ushuaia"
+        },
+        {
+          "lat": -54.81,
+          "lng": -68.33,
+          "barrio": "Ushuaia"
+        },
+        {
+          "lat": -53.7877,
+          "lng": -67.7095,
+          "barrio": "Río Grande"
+        },
+        {
+          "lat": -53.795,
+          "lng": -67.69,
+          "barrio": "Río Grande"
+        }
+      ]
     }
   }
 }

@@ -323,7 +323,7 @@ def _create_admin_blueprint(name: str, url_prefix: str) -> Blueprint:
             tenant_id = surveys._determine_tenant_id(current_user)
         except EncuestaError:
             tenant_id = None
-        return jsonify(catalog(tenant_id)), 200
+        return jsonify(catalog(tenant_id, current_user)), 200
 
     @bp.route("/demos", methods=["POST"])
     @limiter.limit("10 per minute")
