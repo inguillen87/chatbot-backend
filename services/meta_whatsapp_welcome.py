@@ -18,7 +18,7 @@ MENU_RECLAMO_ID = "menu:reclamo"
 MENU_BUTTON_IDS = {"iniciar_reclamo": MENU_RECLAMO_ID, "mostrar_menu_encuestas": "encuesta:encuestas"}
 
 
-MENU_ICONS = {MENU_RECLAMO_ID: "📝 ", "encuesta:encuestas": "🗳️ "}
+MENU_ICONS = {MENU_RECLAMO_ID: "📝 ", "encuesta:encuestas": "🗳️ ", "menu:mis_reclamos": "📋 "}
 
 
 def _menu_list(sink, buttons, topics):
@@ -133,7 +133,8 @@ def try_execute_meta_welcome(turn, sink):
         unit.fail("meta_welcome_context_invalid")
     survey_active = (SURVEY_NAVIGATION_KEY in municipal
                      or WHATSAPP_SURVEY_FLOW_STATE_KEY in municipal)
-    if normalized in RETURN_TO_MAIN_MENU_NORMALIZED and (survey_active or flow.get("state")):
+    native_draft = bool(flow.get("state")) and flow.get("meta_text_draft_v1") is True
+    if normalized in RETURN_TO_MAIN_MENU_NORMALIZED and (survey_active or (flow.get("state") and not native_draft)):
         # Keep the existing survey/draft exit commands with their own handlers.
         return False
     # The common producer receives a detached copy: a greeting must never clear
@@ -156,22 +157,28 @@ def try_execute_meta_welcome(turn, sink):
     if survey_active:
         menu = ("Tu participación sigue en curso. Respondé la opción o pregunta anterior "
                 "para continuar, o escribí Cancelar para salir.")
-    elif flow.get("state") and flow.get("meta_text_draft_v1") is True:
-        menu = ("Conservo el borrador de tu reclamo. Respondé la consulta anterior "
-                "para continuar, o escribí Cancelar.")
+    elif native_draft:
+        menu = ("Tenés un reclamo a medio cargar. ¿Seguimos con ese reclamo o lo cancelás "
+                "para ver el menú?")
     elif flow.get("state") or data.get("pending_sensitive_action"):
         # An unported state cannot be reset or advertised as a native flow.
         menu = "Conservo tu gestión pendiente. Este saludo no cambió los datos que ya cargaste."
     else:
         menu = "Podés usar estas opciones:\n\n" + "\n".join(
             f"• Escribí {option['texto']}." for option in options
-        )
+        ) + "\n• Escribí Mis reclamos."
     # Do not read/clear WELCOME_MEDIA_URL: native callers selecting media still
     # require verified MediaRefs. The menu itself becomes tappable buttons when
     # nothing is pending; typing the same words keeps working.
     content = MetaReplyContent("text", menu)
     buttons = tuple((MENU_BUTTON_IDS[option["action_id"]], option["texto"]) for option in options
                     if option["action_id"] in MENU_BUTTON_IDS)
+    if MENU_RECLAMO_ID in {reply_id for reply_id, _ in buttons}:
+        buttons += (("menu:mis_reclamos", "Mis reclamos"),)
+    if native_draft and not survey_active:
+        # Two clear ways forward instead of a dead end (typing still works).
+        content = _tappable_menu(sink, menu, (("reclamo:seguir", "▶️ Seguir reclamo"),
+                                              ("reclamo:cancelar", "❌ Cancelar reclamo"))) or content
     if menu.startswith("Podés usar estas opciones"):
         from services.meta_whatsapp_knowledge import start_topics
         topics = start_topics(turn.owner_user)

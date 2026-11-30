@@ -70,11 +70,11 @@ def test_fresh_hello_has_exact_text_outbox_and_duplicate_does_not_repeat(environ
     assert _bodies(turn_id) == [
         "¡Hola! Soy JUNI, asistente virtual de Junín.",
         "[sticker] https://api.chatboc.ar/static/welcome/juni-saludo-sticker.webp",
-        MENU + "• Escribí Iniciar reclamo.\n• Escribí Encuestas.",
+        MENU + "• Escribí Iniciar reclamo.\n• Escribí Encuestas.\n• Escribí Mis reclamos.",
     ]
     buttons = rows[2].payload_json["message"]["interactive"]["action"]["buttons"]
     assert [(b["reply"]["id"], b["reply"]["title"]) for b in buttons] == [
-        ("menu:reclamo", "Iniciar reclamo"), ("encuesta:encuestas", "Encuestas")]
+        ("menu:reclamo", "Iniciar reclamo"), ("encuesta:encuestas", "Encuestas"), ("menu:mis_reclamos", "Mis reclamos")]
     assert all(row.payload_json["message"]["to"] == CONTACT for row in rows)
     assert [row.payload_json["message"]["type"] for row in rows] == ["text", "sticker", "interactive"]
     assert db.session.get(ChatSessionContext, _turn(turn_id).chat_session_id).context_data == before
@@ -101,7 +101,7 @@ def test_existing_greetings_use_institutional_identity_without_owner_impersonati
     _process(tenant_id, turn_id)
     assert _bodies(turn_id) == [
         "¡Hola! Soy JUNI, asistente virtual de Junín.",
-        MENU + "• Escribí Iniciar reclamo.",
+        MENU + "• Escribí Iniciar reclamo.\n• Escribí Mis reclamos.",
     ]
 
 
@@ -133,7 +133,7 @@ def test_hello_does_not_reset_or_answer_active_state(environment, active):
         assert "Tu participación sigue en curso" in _bodies(turn_id)[1]
         assert "Iniciar reclamo" not in _bodies(turn_id)[1]
     elif active == "draft":
-        assert "Conservo el borrador" in _bodies(turn_id)[1]
+        assert "reclamo a medio cargar" in _bodies(turn_id)[1]
         assert "Encuestas" not in _bodies(turn_id)[1]
     assert environment.calls["post"] == []
 
