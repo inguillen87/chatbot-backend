@@ -579,7 +579,8 @@ def compare_waves(current: Mapping[str, Any], previous: Mapping[str, Any]) -> di
     questions = []
     for question in current.get("results") or []:
         before = old_questions.get(_norm(question.get("question")))
-        if before is None:
+        # A wave with no answers to this question has nothing to compare against.
+        if before is None or not question.get("answered") or not before.get("answered"):
             continue
         old_options = {_norm(o.get("label")): o for o in before.get("options") or []}
         n1, n2 = float(question.get("effective_n") or 0), float(before.get("effective_n") or 0)

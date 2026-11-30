@@ -153,3 +153,9 @@ def test_waves_match_by_text_and_certify_only_probability_samples():
     assert noise["questions"][0]["options"][0]["significant"] is False
     other = inf.compare_waves(_wave(0.5, 100, True), {**_wave(0.5, 100, True), "results": []})
     assert other["matched_questions"] == 0
+
+
+def test_an_empty_wave_is_not_compared():
+    empty = _wave(0.0, 0, False)
+    empty["results"][0]["options"] = [{"label": "Plaza", "share": 0.0}, {"label": "Calles", "share": 0.0}]
+    assert inf.compare_waves(_wave(0.5, 100, False), empty)["matched_questions"] == 0
