@@ -8491,12 +8491,18 @@ def _native_meta_claim_policy_enabled(config):
             and policy["enabled"] is True and policy["domain_effects"] == "municipal_existing")
 
 
+def _claim_candidate_blocked(code):
+    """Why a complete WhatsApp draft could not become a claim (fixed code only)."""
+    logger.info("[META_CLAIM] draft not registrable reason=%s", code)
+    return None
+
+
 def _native_meta_claim_candidate(handler, values, shared_location):
     """Build only explicitly approved, validated municipal claim fields."""
     tenant = handler.context["tenant_profile"]
     config = tenant.configuracion if isinstance(tenant.configuracion, dict) else {}
     if not _native_meta_claim_policy_enabled(config):
-        return None
+        return _claim_candidate_blocked("check_1")
     # Serialize the native confirmation against policy/catalog changes.
     with db.session.no_autoflush:
         db.session.refresh(tenant, with_for_update=True)
@@ -8508,13 +8514,13 @@ def _native_meta_claim_candidate(handler, values, shared_location):
                 or not all(isinstance(field, str) and field in allowed for field in required)
                 or len(set(required)) != len(required)
                 or not {"descripcion", "ubicacion", "telefono"}.issubset(required)):
-            return None
+            return _claim_candidate_blocked("check_2")
         CategoriaTicket.query.filter_by(tenant_id=tenant.id).with_for_update().populate_existing().all()
         category = handler._resolve_current_category(values.get("categoria"))
     draft = handler.flow_context
     if (not category or category.get("source") != "tenant_ticket_catalog"
             or draft.get("category_authority") != category):
-        return None
+        return _claim_candidate_blocked("check_3")
     description = values.get("descripcion")
     address = _meta_declared_address(values.get("direccion") or "")
     confirmation_id = draft.get("confirmation_id")
@@ -8522,7 +8528,7 @@ def _native_meta_claim_candidate(handler, values, shared_location):
             or bool(address) == shared_location
             or not isinstance(confirmation_id, str)
             or not re.fullmatch(r"[0-9a-f]{32}", confirmation_id)):
-        return None
+        return _claim_candidate_blocked("check_4")
     phone = handler.unit_of_work.contact_identity
     ticket_data = {
         "tenant_id": tenant.id,
