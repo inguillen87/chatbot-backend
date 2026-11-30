@@ -381,9 +381,9 @@ def send_once(*, binding_loader: Callable[[], VerifiedMetaBinding], payload: dic
             safe = text_payload(recipient=payload["to"], body=payload["text"]["body"])
         elif payload.get("type") == "interactive":
             safe = rebuild_interactive(payload["interactive"], payload["to"])
-        elif payload.get("type") == "audio":
+        elif payload.get("type") == "audio" and isinstance(payload.get("audio"), dict) and set(payload["audio"]) == {"link"}:
             safe = audio_link_payload(recipient=payload["to"], link=payload["audio"]["link"])
-        elif payload.get("type") == "sticker" and "link" in (payload.get("sticker") or {}):
+        elif payload.get("type") == "sticker" and isinstance(payload.get("sticker"), dict) and set(payload["sticker"]) == {"link"}:
             safe = sticker_link_payload(recipient=payload["to"], link=payload["sticker"]["link"])
         elif payload.get("type") in {"image", "sticker"}:
             kind = payload["type"]
