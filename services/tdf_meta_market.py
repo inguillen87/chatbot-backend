@@ -93,9 +93,12 @@ def _with_cart(order):
     return market.cart_text(order)
 
 
-def answer(event, context, contact_key, clear):
-    """(body, context, revision, buttons) for a store message, or None if it is not one."""
-    tenant = store_tenant()
+def answer(event, context, contact_key, clear, tenant=None):
+    """(body, context, revision, buttons) for a store message, or None if it is not one.
+
+    ``tenant`` is the organization whose store this is; by default the one the
+    Conversa test number hosts. Any organization's own number passes its own."""
+    tenant = tenant if tenant is not None else store_tenant()
     if tenant is None:
         return None
     command = None
