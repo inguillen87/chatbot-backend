@@ -7840,7 +7840,11 @@ def seed_encuesta_respuestas_demo(
     seed: Optional[int] = None,
     reset_data: bool = False,
     scenario: str = "balanced",
+    option_weights: Optional[Mapping[int, Mapping[str, Sequence[float]]]] = None,
+    gender_weights: Optional[Sequence[float]] = None,
 ) -> Dict[str, Any]:
+    """``option_weights`` (by question order, then by gender or "default") and ``gender_weights``
+    (femenino, masculino, no_binario, sin dato) let a showcase look like a real, uneven result."""
     _require_demo_seed_control_plane_available(user)
     cantidad = _validate_demo_seed_count(cantidad)
 
@@ -8055,7 +8059,8 @@ def seed_encuesta_respuestas_demo(
         if phone in phone_usados:
             continue
 
-        genero = rng.choice(generos)
+        genero = (rng.choices(generos, weights=list(gender_weights))[0]
+                  if gender_weights and len(gender_weights) == len(generos) else rng.choice(generos))
         edad = rng.randint(18, 72)
         anio_nacimiento = datetime.now(timezone.utc).year - edad
         rango_etario = _compute_age_group(edad)
@@ -8134,7 +8139,11 @@ def seed_encuesta_respuestas_demo(
                 continue
 
             if pregunta.tipo in {"opcion_unica", "rating_emoji"} and pregunta.opciones:
-                opcion = rng.choice(pregunta.opciones)
+                bias = (option_weights or {}).get(pregunta.orden) or {}
+                weights = bias.get(genero or "") or bias.get("default")
+                ordered = sorted(pregunta.opciones, key=lambda item: item.orden)
+                opcion = (rng.choices(ordered, weights=list(weights))[0]
+                          if weights and len(weights) == len(ordered) else rng.choice(pregunta.opciones))
                 respuestas_items.append({"pregunta_id": pregunta.id, "opcion_ids": [opcion.id]})
                 selected_orders_by_question_order[pregunta.orden] = {opcion.orden}
                 if pregunta.logical_ref is not None:

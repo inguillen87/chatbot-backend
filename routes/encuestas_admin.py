@@ -311,6 +311,37 @@ def _create_admin_blueprint(name: str, url_prefix: str) -> Blueprint:
 
         return jsonify(payload), 200
 
+    @bp.route("/demos", methods=["GET"])
+    @token_requerido
+    @require_role("admin", "super_admin")
+    def survey_showcase_catalog(current_user):
+        """Which one-click demonstrations this organization offers (demo organizations only)."""
+        from services import encuestas_service as surveys
+        from services.encuestas_showcase import catalog
+
+        try:
+            tenant_id = surveys._determine_tenant_id(current_user)
+        except EncuestaError:
+            tenant_id = None
+        return jsonify(catalog(tenant_id)), 200
+
+    @bp.route("/demos", methods=["POST"])
+    @limiter.limit("10 per minute")
+    @token_requerido
+    @require_role("admin", "super_admin")
+    def survey_showcase_create(current_user):
+        """A ready survey, vote or poll with 100 simulated participants, kept apart from real data."""
+        from services import encuestas_service as surveys
+        from services.encuestas_showcase import create
+
+        kind = str((request.get_json(silent=True) or {}).get("kind") or "")
+        try:
+            result = create(kind, current_user, surveys._determine_tenant_id(current_user))
+        except EncuestaError as err:
+            db.session.rollback()
+            return jsonify(err.to_dict()), err.status_code
+        return jsonify(result), 201
+
     @bp.route("/templates", methods=["GET"])
     @token_requerido
     @require_role("admin", "super_admin")

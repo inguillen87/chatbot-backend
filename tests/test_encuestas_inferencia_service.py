@@ -47,6 +47,7 @@ def test_weighting_moves_the_result_and_the_sheet_follows_the_declared_design(cl
     share = weighted["results"][0]["options"][0]["share"]
     # 0.52 × 56/70 + 0.48 × 6/30 = 0.416 + 0.096 = 0.512
     assert share == 0.512 and weighted["weighting"]["applied"] is True
+    assert weighted["results"][0]["options"][0]["raw_share"] == 0.62  # What people said, before correcting.
     lines = {line["label"]: line["value"] for line in weighted["technical_sheet"]["lines"]}
     assert lines["Ponderación"] == "Por sexo" and lines["Universo"] == "Mayores de 16"
 
