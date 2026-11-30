@@ -114,3 +114,10 @@ def test_a_failed_showcase_leaves_no_empty_draft(client, monkeypatch, admin_user
     assert client.post("/admin/encuestas/demos", headers=headers, json={"kind": "sondeo"}).status_code == 409
     with client.application.app_context():
         assert EncEncuesta.query.count() == before
+
+
+def test_an_admin_stored_under_a_legacy_alias_can_seed():
+    from services.encuestas_service import _demo_seed_actor_is_authorized
+    from types import SimpleNamespace
+    assert _demo_seed_actor_is_authorized(SimpleNamespace(rol="admin_municipio")) is True
+    assert _demo_seed_actor_is_authorized(SimpleNamespace(rol="empleado")) is False
