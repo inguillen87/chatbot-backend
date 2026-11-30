@@ -470,6 +470,26 @@ def _response_status_code(response: Any) -> int:
     return 200
 
 
+_MEDIA_PAUSE_SECONDS = 2.0
+
+
+def _pause_after_media(attempt_id, deadline_monotonic, clock) -> None:
+    """Meta fetches a sticker/audio link before delivering it; a short pause keeps
+    the next message (the menu) from overtaking it on the person's phone."""
+    if current_app.config.get("TESTING") is True:
+        return
+    try:
+        row = WhatsAppOutboundAttempt.query.filter_by(attempt_id=attempt_id).first()
+        message = ((row.payload_json or {}).get("message") or {}) if row is not None else {}
+        if message.get("type") not in {"sticker", "audio", "image"}:
+            return
+        remaining = (deadline_monotonic - clock()) if deadline_monotonic is not None else _MEDIA_PAUSE_SECONDS + 1
+        if remaining > _MEDIA_PAUSE_SECONDS + 1:
+            time.sleep(_MEDIA_PAUSE_SECONDS)
+    except Exception:
+        return
+
+
 def _inbound_worker_providers(tenant_id: int) -> tuple[str, ...]:
     providers = ("twilio",) if tenant_id in resolve_whatsapp_inbound_queue_tenants(
         current_app.config) else ()
@@ -1247,6 +1267,8 @@ def dispatch_whatsapp_outbound_attempts(
         if result.status == "idle":
             break
         results.append(asdict(result))
+        if result.status == "accepted":
+            _pause_after_media(result.attempt_id, deadline_monotonic, clock)
         if result.status != "accepted":
             code = result.error_code if isinstance(result.error_code, str) else None
             logger.warning(

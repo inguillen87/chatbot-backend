@@ -75,7 +75,7 @@ class MetaConversationSink:
         return MetaReplyContent("sticker" if role == "welcome_sticker" else "image", "", media=reference)
 
     def emit_welcome(self, *, greeting, menu: MetaReplyContent, configured_sticker_url=None,
-                     sticker: MetaReplyContent | None = None):
+                     sticker: MetaReplyContent | None = None, audio: MetaReplyContent | None = None):
         """Explicit current greeting -> configured sticker -> complete menu.
 
         Greeting/menu come from the existing server welcome producer. No intent
@@ -90,6 +90,8 @@ class MetaConversationSink:
         if not isinstance(menu, MetaReplyContent) or not isinstance(menu.kind, str) or menu.kind not in {"text", "interactive_list", "interactive_buttons"}:
             self.unit.fail("meta_welcome_menu_projection_required")
         additions.append(menu)
+        if isinstance(audio, MetaReplyContent) and audio.kind == "audio_link":
+            additions.append(audio)
         self._extend(additions)
 
     def emit_claim_receipt(self, *, ticket_id, callback_requested=False, text_only_followup=False):
