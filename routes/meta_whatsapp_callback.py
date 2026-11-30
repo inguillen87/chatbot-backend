@@ -54,7 +54,8 @@ def _safe_reason(exc):
     if isinstance(exc, (MetaBatchAdmissionError, MetaContractError, ProviderCredentialError)):
         code = getattr(exc, "code", None) or (exc.args[0] if exc.args else None)
         if isinstance(code, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,79}", code):
-            return code
+            cause = getattr(exc, "cause", None)
+            return code + ("/" + cause if isinstance(cause, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,79}", cause) else "")
     return "unclassified:" + type(exc).__name__
 
 
