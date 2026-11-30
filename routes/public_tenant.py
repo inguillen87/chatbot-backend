@@ -78,7 +78,7 @@ def public_voucher(code):
 
 
 @public_tenant_bp.route('/api/public/vouchers/<code>/qr.svg', methods=['GET'])
-@limiter.limit('30 per minute')
+@limiter.limit('20 per minute')
 def public_voucher_qr(code):
     from flask import Response
     from services import market_vouchers as vouchers
@@ -87,7 +87,8 @@ def public_voucher_qr(code):
     if svg is None:
         return jsonify({"error": "voucher_not_found"}), 404
     response = Response(svg, mimetype="image/svg+xml")
-    response.headers["Cache-Control"] = "private, max-age=300"
+    # It changes every 30 s: never cached.
+    response.headers["Cache-Control"] = "no-store"
     response.headers["X-Robots-Tag"] = "noindex"
     return response
 
