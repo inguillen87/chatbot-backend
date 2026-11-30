@@ -4063,7 +4063,15 @@ def _marketplace_error(exc):
     return response
 
 
+def _voucher_limit(view):
+    """Guessing codes at the counter is pointless (~50 bits), and also throttled."""
+    from extensions import limiter
+
+    return limiter.limit('60 per minute')(view)
+
+
 @admin_tenant_bp.route('/api/admin/tenants/<slug>/vouchers/redeem', methods=['POST'])
+@_voucher_limit
 @token_requerido
 @require_role("admin", "super_admin", "empleado")
 @require_tenant
@@ -4085,7 +4093,7 @@ def voucher_redeem(current_user, slug):
         response.status_code = 422
     else:
         response = jsonify({"result": outcome, "voucher": view})
-        response.status_code = 409 if outcome == "used" else 200
+        response.status_code = 409 if outcome in {"used", "expired"} else 200
     response.headers["Cache-Control"] = "no-store"
     return response
 
