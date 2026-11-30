@@ -576,6 +576,11 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
     )
 
     def result(status, error_code=None, outbound_count=0):
+        logger.info(
+            "[WHATSAPP_WORKER] Meta inbound turn status=%s outbound=%s error_code=%s",
+            status, outbound_count,
+            error_code if isinstance(error_code, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_.:-]{0,79}", error_code) else "-",
+        )
         return InboundProcessingResult(status, claim.turn_id, claim.tenant_id,
                                        outbound_count=outbound_count, error_code=error_code)
 
@@ -1238,6 +1243,12 @@ def dispatch_whatsapp_outbound_attempts(
             break
         results.append(asdict(result))
         if result.status != "accepted":
+            code = result.error_code if isinstance(result.error_code, str) else None
+            logger.warning(
+                "[WHATSAPP_WORKER] Outbound not accepted status=%s error_code=%s",
+                result.status,
+                code if code and re.fullmatch(r"[A-Za-z][A-Za-z0-9_.:-]{0,79}", code) else "-",
+            )
             break
     return {
         "contract_version": "whatsapp.outbound_worker.v1",
