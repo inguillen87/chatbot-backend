@@ -288,6 +288,19 @@ def sticker_link_payload(*, recipient: str, link: str) -> dict:
                 type="sticker", sticker={"link": link})
 
 
+# An accessible spoken version of a menu, by link from the same static welcome
+# folder (an MP3 the repository ships). Never an arbitrary URL.
+_AUDIO_LINK = re.compile(r"https://api\.chatboc\.ar/static/welcome/[a-z0-9][a-z0-9-]{0,63}\.mp3")
+
+
+def audio_link_payload(*, recipient: str, link: str) -> dict:
+    if (not isinstance(recipient, str) or not _RECIPIENT.fullmatch(recipient)
+            or not isinstance(link, str) or not _AUDIO_LINK.fullmatch(link)):
+        raise MetaContractError("meta_audio_payload_invalid")
+    return dict(messaging_product="whatsapp", recipient_type="individual", to=recipient,
+                type="audio", audio={"link": link})
+
+
 # A document is delivered by link, and only from the platform's own public
 # source route: tenant, published source and exact published revision.
 _DOCUMENT_LINK = re.compile(
@@ -368,6 +381,8 @@ def send_once(*, binding_loader: Callable[[], VerifiedMetaBinding], payload: dic
             safe = text_payload(recipient=payload["to"], body=payload["text"]["body"])
         elif payload.get("type") == "interactive":
             safe = rebuild_interactive(payload["interactive"], payload["to"])
+        elif payload.get("type") == "audio":
+            safe = audio_link_payload(recipient=payload["to"], link=payload["audio"]["link"])
         elif payload.get("type") == "sticker" and "link" in (payload.get("sticker") or {}):
             safe = sticker_link_payload(recipient=payload["to"], link=payload["sticker"]["link"])
         elif payload.get("type") in {"image", "sticker"}:

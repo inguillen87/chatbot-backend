@@ -54,6 +54,25 @@ def _welcome_sticker(sink, tenant):
     return item
 
 
+# Spoken menu for blind and low-vision neighbours (and anyone who prefers to listen).
+DEFAULT_WELCOME_AUDIO = {"junin": "/static/welcome/juni-menu-audio.mp3"}
+
+
+def _welcome_audio(sink, tenant):
+    from services.meta_whatsapp_outbox import _reply_messages
+
+    config = tenant.configuracion if isinstance(tenant.configuracion, dict) else {}
+    path = config.get("meta_welcome_audio_url", DEFAULT_WELCOME_AUDIO.get(getattr(tenant, "slug", None)))
+    if not isinstance(path, str) or not path.startswith("/static/welcome/") or not path.endswith(".mp3"):
+        return None
+    item = MetaReplyContent("audio_link", "", params={"url": STICKER_ORIGIN + path})
+    try:
+        _reply_messages(item, sink.unit.contact_identity[1:])
+    except Exception:
+        return None
+    return item
+
+
 def try_execute_meta_welcome(turn, sink):
     """Handle existing greeting/menu commands without consuming active answers."""
     from services.municipio_responder import (
@@ -130,7 +149,9 @@ def try_execute_meta_welcome(turn, sink):
                     if option["action_id"] in MENU_BUTTON_IDS)
     if menu.startswith("Podés usar estas opciones") and 1 <= len(buttons) <= 3:
         content = _tappable_menu(sink, menu, buttons) or content
-    sticker = _welcome_sticker(sink, tenant) if menu.startswith("Podés usar estas opciones") else None
-    sink.emit_welcome(greeting=payload["message_body"], menu=content, sticker=sticker)
+    fresh = menu.startswith("Podés usar estas opciones")
+    sticker = _welcome_sticker(sink, tenant) if fresh else None
+    audio = _welcome_audio(sink, tenant) if fresh else None
+    sink.emit_welcome(greeting=payload["message_body"], menu=content, sticker=sticker, audio=audio)
     unit.require_turn(turn)
     return True

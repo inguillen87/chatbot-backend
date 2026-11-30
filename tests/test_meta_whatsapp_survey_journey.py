@@ -63,7 +63,7 @@ def send(env, body, suffix, *, contact=CONTACT, completed=True):
 
 def _body(message):
     """Text messages and tappable ones both carry the words people read."""
-    if message["type"] == "sticker":
+    if message["type"] in {"sticker", "audio"}:
         return ""
     if message["type"] == "interactive":
         return message["interactive"]["body"]["text"]
@@ -397,7 +397,10 @@ def test_welcome_buttons_open_surveys_and_the_claim_draft_like_typing(study):
     """hola → buttons; tapping Encuestas lists surveys; tapping Iniciar reclamo opens the draft."""
     env, _, _, _ = study
     send(env, "hola", "welcome-buttons")
-    sent = WhatsAppOutboundAttempt.query.order_by(WhatsAppOutboundAttempt.id.desc()).first().payload_json["message"]
+    welcome = [row.payload_json["message"] for row in WhatsAppOutboundAttempt.query.order_by(WhatsAppOutboundAttempt.id).all()]
+    assert [m["type"] for m in welcome] == ["text", "sticker", "interactive", "audio"]
+    assert welcome[3]["audio"]["link"] == "https://api.chatboc.ar/static/welcome/juni-menu-audio.mp3"
+    sent = welcome[2]
     assert sent["type"] == "interactive" and sent["interactive"]["type"] == "button"
     ids = [b["reply"]["id"] for b in sent["interactive"]["action"]["buttons"]]
     assert ids[0] == "menu:reclamo" and "encuesta:encuestas" in ids

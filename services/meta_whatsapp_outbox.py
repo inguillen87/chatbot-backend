@@ -228,6 +228,9 @@ def _reply_payload(reply: MetaReplyContent, recipient: str):
     if reply.kind == "interactive_list" and reply.media is None:
         return cloud.list_payload(recipient=recipient, body=reply.body,
                                   rows=tuple(copy.deepcopy(reply.rows)))
+    if (reply.kind == "audio_link" and reply.body == "" and not reply.rows and reply.media is None
+            and isinstance(reply.params, Mapping) and set(reply.params) == {"url"}):
+        return cloud.audio_link_payload(recipient=recipient, link=reply.params["url"])
     if (reply.kind == "sticker_link" and reply.body == "" and not reply.rows and reply.media is None
             and isinstance(reply.params, Mapping) and set(reply.params) == {"url"}):
         return cloud.sticker_link_payload(recipient=recipient, link=reply.params["url"])
@@ -298,6 +301,8 @@ def _validate_envelope(payload, now):
             safe = cloud.rebuild_interactive(message["interactive"], source["recipient"])
         elif _is_sticker_link(message):
             safe = cloud.sticker_link_payload(recipient=source["recipient"], link=message["sticker"]["link"])
+        elif message.get("type") == "audio" and isinstance(message.get("audio"), dict) and set(message["audio"]) == {"link"}:
+            safe = cloud.audio_link_payload(recipient=source["recipient"], link=message["audio"]["link"])
         elif message.get("type") in {"image", "sticker"}:
             reference = parse_media_reference(payload["media_reference"], now=now)
             if ((reference.tenant_id, reference.connection_id, reference.sender_id,
