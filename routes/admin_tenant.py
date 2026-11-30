@@ -3921,7 +3921,8 @@ def set_mercadopago_credentials(current_user, slug):
     if not access_token:
         return jsonify({"error": "access_token es requerido"}), 400
 
-    cfg = tenant.configuracion or {}
+    # A new dict, so the JSON column is saved (the same dict mutated in place may not be).
+    cfg = dict(tenant.configuracion or {})
     cfg['mercadopago_access_token'] = access_token
     cfg['mercadopago_status'] = 'configured'
     cfg['mercadopago_tested_at'] = None
@@ -3969,13 +3970,13 @@ def test_mercadopago_credentials(current_user, slug):
             details = {
                 "id": body.get("id"),
                 "site_id": body.get("site_id"),
-                "email": body.get("email"),
             }
         else:
             details = {"status_code": resp.status_code}
-    except Exception as exc:
-        details = {"error": str(exc)}
+    except Exception:
+        details = {"error": "mercadopago_unreachable"}
 
+    cfg = dict(cfg)
     cfg['mercadopago_status'] = 'ok' if ok else 'error'
     cfg['mercadopago_tested_at'] = datetime.now(timezone.utc).isoformat()
     tenant.configuracion = cfg
