@@ -32,6 +32,11 @@ def test_a_demo_organization_gets_a_vote_with_100_uneven_simulated_participants(
     listing = client.get("/admin/encuestas/demos", headers=headers).get_json()
     assert listing["available"] is True and [k["kind"] for k in listing["kinds"]] == ["encuesta", "votacion", "sondeo"]
 
+    survey = client.post("/admin/encuestas/demos", headers=headers, json={"kind": "encuesta"}).get_json()
+    quality = client.get(f"/api/encuestas/{survey['survey_id']}/analytics/inference?data_mode=synthetic",
+                         headers=headers).get_json()["quality"]
+    assert quality["score"] >= 0.9, quality  # A demo must not look like a fraud case.
+
     made = client.post("/admin/encuestas/demos", headers=headers, json={"kind": "votacion"})
     assert made.status_code == 201, made.get_json()
     body = made.get_json()
