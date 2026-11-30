@@ -7754,6 +7754,9 @@ def _pick_seed_submitted_at(
     """
 
     normalized = (scenario or "balanced").strip().lower()
+    if normalized == "live":
+        # A demonstration «happening now»: the vote just arrived.
+        return now - timedelta(seconds=rng.randint(0, 20))
     if normalized == "realtime":
         roll = rng.random()
         if roll < 0.7:
@@ -7946,10 +7949,10 @@ def seed_encuesta_respuestas_demo(
     generos = ["femenino", "masculino", "no_binario", None]
 
     scenario_normalized = (scenario or "balanced").strip().lower()
-    if scenario_normalized not in {"balanced", "realtime"}:
+    if scenario_normalized not in {"balanced", "realtime", "live"}:
         raise EncuestaError("Scenario inválido. Valores soportados: balanced, realtime")
 
-    if scenario_normalized == "realtime":
+    if scenario_normalized in {"realtime", "live"}:
         canales = ["web", "whatsapp", "presencial"]
         canales_weights = [0.62, 0.28, 0.10]
         utm_sources = ["web", "qr", "campana"]
