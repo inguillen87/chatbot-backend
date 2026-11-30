@@ -8472,7 +8472,14 @@ def _try_start_explicit_reclamo_from_text(
 def _meta_declared_address(value: str) -> str | None:
     if not isinstance(value, str):
         return None
+    from services.meta_claim_address import is_vague_place, understand_address
+
     candidate = value.strip()
+    if is_vague_place(candidate):
+        return None
+    understood = understand_address(candidate)
+    if understood:
+        return understood["text"]
     if (not 5 <= len(candidate) <= 255 or re.search(r"https?://|@", candidate, re.IGNORECASE)
             or not any(character.isalpha() for character in candidate)
             or not _looks_like_address(candidate)):
@@ -8616,7 +8623,11 @@ def _advance_native_meta_claim_confirmation(handler, candidate, body, sink):
         "issued_at": now,
         "code_digest": hashlib.sha256(code.encode("ascii")).hexdigest(),
     }
-    location = ticket_data["direccion"] or "Ubicación compartida por WhatsApp"
+    location = ticket_data["direccion"]
+    if not location and ticket_data.get("latitud") is not None:
+        location = (f"📍 tu ubicación de WhatsApp (https://maps.google.com/?q="
+                    f"{ticket_data['latitud']:.6f},{ticket_data['longitud']:.6f})")
+    location = location or "📍 tu ubicación de WhatsApp"
     review = (f"📋 *Revisá tu reclamo*\n\n*Categoría:* {ticket_data['categoria']}"
               f"\n*Qué pasa:* {ticket_data['detalles']}\n*Dónde:* {location}"
               f"\n\nSi está bien, tocá *Confirmar* (o escribí CONFIRMAR {code}). Para descartarlo, tocá *Cancelar*.")
@@ -8775,6 +8786,7 @@ def try_execute_municipal_meta_claim_draft(turn, sink) -> bool:
     draft["meta_text_draft_v1"] = True
     draft["state"] = draft.get("state") or ReclamoState.ESPERANDO_DESCRIPCION.name
     state = draft["state"]
+    address_unclear = False
     if active and classify_reclamo_confirmation_turn(body).intent is ReclamoTurnIntent.CANCEL:
         handler.municipal_ctx.pop("reclamo_flow_v2", None)
         handler.municipal_ctx.pop("estado_conversacion", None)
@@ -8809,6 +8821,8 @@ def try_execute_municipal_meta_claim_draft(turn, sink) -> bool:
                 address = _meta_declared_address(body)
                 if address:
                     values["direccion"] = address
+                else:
+                    address_unclear = True
         # Existing case follow-up must not consume turns after this new draft.
         if not active:
             from services.whatsapp_conversation_turn import _clear_municipal_ticket_followup
@@ -8837,6 +8851,10 @@ def try_execute_municipal_meta_claim_draft(turn, sink) -> bool:
         elif not values.get("descripcion"):
             draft["state"] = ReclamoState.ESPERANDO_DESCRIPCION.name
             reply = "Contame brevemente qué está pasando."
+        elif not (values.get("direccion") or shared_location) and address_unclear:
+            from services.meta_claim_address import ADDRESS_HELP
+            draft["state"] = ReclamoState.ESPERANDO_DIRECCION.name
+            reply = ADDRESS_HELP
         elif not (values.get("direccion") or shared_location):
             draft["state"] = ReclamoState.ESPERANDO_DIRECCION.name
             reply = (f"Reclamo por *{values['categoria']}*. ¿Dónde ocurre? Escribí la dirección "
