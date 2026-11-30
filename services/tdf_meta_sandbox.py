@@ -622,7 +622,7 @@ def _answer(event, context, *, audio_text=None):
         # Shown on the opening menu only, and never at the cost of the list.
         body += "\n\n" + NEWS_HINT
     if (isinstance(question, str) and question.strip().casefold() in {"menu", "menú", "inicio"}
-            and market_store.enabled()
+            and market_store.enabled() and market_store.belongs_to(TENANT_SLUG)
             and len(body) + len(market_store.MENU_HINT) + 2 <= (1024 if len(body) <= 1024 else 4096)):
         body += "\n\n" + market_store.MENU_HINT
     knowledge = session.context_data.get("institutional_knowledge")
@@ -655,6 +655,12 @@ def _reply_payload(recipient, body, buttons, revision):
                 draft=current_app.config.get(market_store.DRAFT_KEY) is True)
         except cloud.MetaContractError:
             return cloud.text_payload(recipient=recipient, body=body)
+    if len(buttons) == 1 and isinstance(buttons[0], dict) and market_store.MENU_KEY in buttons[0]:
+        try:
+            return cloud.reply_buttons_payload(recipient=recipient, body=buttons[0]["body"],
+                                               buttons=buttons[0][market_store.MENU_KEY])
+        except cloud.MetaContractError:
+            return cloud.text_payload(recipient=recipient, body=body)  # the text names the same commands
     if len(buttons) == 1 and isinstance(buttons[0], dict) and market_store.LINK_KEY in buttons[0]:
         link = buttons[0]
         try:

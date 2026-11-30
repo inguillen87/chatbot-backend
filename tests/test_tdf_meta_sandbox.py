@@ -1718,7 +1718,8 @@ def test_store_opens_adds_finishes_and_tracks_without_storing_the_number(environ
     _, ids = _store(environment)
     clear = pilot.clear_source_scope
     menu, _, _, _ = pilot._answer(SimpleNamespace(content_type="text", text="menu"), {})
-    assert menu.endswith(store.MENU_HINT)
+    # Another organization's store on this shared test number: reachable by TIENDA, never offered in TDF's menu.
+    assert store.MENU_HINT not in menu
 
     body, _, _, buttons = store.answer(SimpleNamespace(content_type="text", text="Canjear"), {}, "pseudo-1", clear)
     payload = pilot._reply_payload("5492901000000", body, buttons, None)
@@ -1730,7 +1731,7 @@ def test_store_opens_adds_finishes_and_tracks_without_storing_the_number(environ
     body, _, _, buttons = store.answer(SimpleNamespace(content_type="interactive", selection=kit), {}, "pseudo-1", clear)
     # A benefit is one per person: asking for two leaves one, and says so.
     assert "1 x Kit escolar solidario · 1.500 puntos" in body and "uno por persona" in body
-    assert buttons == (store.FLOW_MARKER,)
+    assert [title for _, title in buttons[0][store.MENU_KEY]] == ["Enviar pedido", "Seguir eligiendo", "Ver pedido"]
     again, _, _, _ = store.answer(SimpleNamespace(content_type="interactive", selection=kit), {}, "pseudo-1", clear)
     assert "máximo permitido por persona" in again
     bolson = 'flow:{"cantidad":"5","producto":"p%d"}' % ids["Bolsón saludable"]
@@ -1855,3 +1856,55 @@ def test_a_link_button_only_opens_payment_receipt_and_voucher_pages():
             cloud.cta_url_payload(recipient="5492901000000", body="Hola", label="Pagar", url=url)
     with pytest.raises(cloud.MetaContractError):
         cloud.cta_url_payload(recipient="5492901000000", body="x" * 1025, label="Pagar", url=ok[0])
+
+
+def test_the_cart_has_a_small_menu_of_buttons(environment):
+    from models import MarketOrder
+    from services import meta_whatsapp_cloud as cloud, tdf_meta_market as store
+    _, ids = _store(environment)
+    clear = pilot.clear_source_scope
+    arbol = 'flow:{"cantidad":"1","producto":"p%d"}' % ids["Árbol nativo"]
+    body, _, _, buttons = store.answer(SimpleNamespace(content_type="interactive", selection=arbol), {}, "p-7", clear)
+    assert "LISTO" in body  # the words still work without buttons
+    message = pilot._reply_payload("5492901000000", body, buttons, None)
+    assert message["interactive"]["type"] == "button"
+    assert [b["reply"]["title"] for b in message["interactive"]["action"]["buttons"]] == [
+        "Enviar pedido", "Seguir eligiendo", "Ver pedido"]
+    # The send check accepts it as it is.
+    assert cloud.reply_buttons_payload(recipient="5492901000000", body=message["interactive"]["body"]["text"],
+        buttons=tuple((b["reply"]["id"], b["reply"]["title"]) for b in message["interactive"]["action"]["buttons"])) == message
+
+    # Each button is a command.
+    seen, _, _, again = store.answer(SimpleNamespace(content_type="interactive", selection="tienda:pedido"), {}, "p-7", clear)
+    assert "Tu pedido (sin enviar)" in seen and [t for _, t in again[0][store.MENU_KEY]][-1] == "Vaciar pedido"
+    gone, _, _, _ = store.answer(SimpleNamespace(content_type="interactive", selection="tienda:vaciar"), {}, "p-7", clear)
+    assert "vaciamos tu pedido" in gone
+    empty, _, _, _ = store.answer(SimpleNamespace(content_type="interactive", selection="tienda:listo"), {}, "p-7", clear)
+    assert "Todavía no sumaste nada" in empty
+    nothing, _, _, _ = store.answer(SimpleNamespace(content_type="text", text="pedido"), {}, "p-7", clear)
+    assert "Todavía no tenés pedidos" in nothing
+    store.answer(SimpleNamespace(content_type="interactive", selection=arbol), {}, "p-7", clear)
+    sent, _, _, _ = store.answer(SimpleNamespace(content_type="interactive", selection="tienda:listo"), {}, "p-7", clear)
+    assert "Enviamos tu pedido" in sent and MarketOrder.query.filter_by(status="pending").count() == 1
+
+
+def test_every_reply_the_store_builds_passes_the_send_check(environment):
+    """What the store answers must survive the last check before Meta, or the person hears nothing."""
+    from services import meta_whatsapp_cloud as cloud, tdf_meta_market as store
+    _, ids = _store(environment)
+    clear = pilot.clear_source_scope
+    kit = 'flow:{"producto":"p%d"}' % ids["Kit escolar solidario"]
+    steps = [SimpleNamespace(content_type="text", text="tienda"),
+             SimpleNamespace(content_type="interactive", selection=kit),
+             SimpleNamespace(content_type="interactive", selection="tienda:pedido"),
+             SimpleNamespace(content_type="interactive", selection="tienda:listo"),
+             SimpleNamespace(content_type="text", text="pedido")]
+    for event in steps:
+        body, _, revision, buttons = store.answer(event, {}, "p-8", clear)
+        payload = pilot._reply_payload("5492901000000", body, buttons, revision)
+        # Rebuild exactly as send_once does: an invalid body raises meta_message_payload_invalid.
+        try:
+            cloud.send_once(binding_loader=lambda: (_ for _ in ()).throw(RuntimeError("no binding in tests")),
+                            payload=payload, now=1, policy_check=lambda *a, **k: True, post=lambda *a, **k: None)
+        except cloud.MetaContractError as error:
+            assert str(error) != "meta_message_payload_invalid", (event, payload["type"])

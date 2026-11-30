@@ -35,7 +35,18 @@ MENU_HINT = "🛍️ Escribí TIENDA para comprar, canjear tus puntos o donar."
 
 _OPEN = {"tienda", "catalogo", "donar", "donacion", "donaciones", "canjear", "canje", "puntos", "comprar"}
 _FINISH = {"listo", "terminar", "finalizar", "enviar pedido", "confirmar pedido"}
-_STATUS = {"pedido", "mi pedido", "carrito", "mi carrito", "estado del pedido"}
+_STATUS = {"pedido", "mi pedido", "carrito", "mi carrito", "estado del pedido", "ver pedido"}
+_EMPTY = {"vaciar", "vaciar pedido", "vaciar carrito", "borrar pedido"}
+# Quick-reply buttons answer with one of these ids; each is a store command.
+_BUTTONS = {"tienda:listo": "listo", "tienda:abrir": "tienda", "tienda:pedido": "pedido", "tienda:vaciar": "vaciar"}
+SEND, KEEP, SHOW, EMPTY = (("tienda:listo", "Enviar pedido"), ("tienda:abrir", "Seguir eligiendo"),
+                           ("tienda:pedido", "Ver pedido"), ("tienda:vaciar", "Vaciar pedido"))
+MENU_KEY = "tdf_market_menu"
+
+
+def menu(body: str, *choices: tuple[str, str]) -> dict:
+    """A reply shown with up to three quick buttons; the text says the same in words."""
+    return {MENU_KEY: tuple(choices), "body": body[:1024]}
 
 
 def _plain(text):
@@ -60,6 +71,15 @@ def enabled():
     return store_tenant() is not None
 
 
+def belongs_to(slug):
+    """The store is only advertised in an organization's own menu.
+
+    On a shared test number (Conversa TDF hosting the Ciudad Demo store) it
+    stays reachable by TIENDA for demos, but TDF's menu does not offer it."""
+    tenant = store_tenant()
+    return tenant is not None and tenant.slug == slug
+
+
 def _store_name(tenant):
     return str(getattr(tenant, "nombre", "") or "la tienda")[:60]
 
@@ -78,8 +98,11 @@ def answer(event, context, contact_key, clear):
     tenant = store_tenant()
     if tenant is None:
         return None
+    command = None
     if event.content_type == "interactive":
         selection = event.selection if isinstance(event.selection, str) else ""
+        command = _BUTTONS.get(selection)
+    if event.content_type == "interactive" and command is None:
         if not selection.startswith("flow:"):
             return None
         try:
@@ -106,13 +129,13 @@ def answer(event, context, contact_key, clear):
         capped = line is not None and int(line.quantity or 0) < choice[1]
         note = "Es uno por persona, así que lo dejamos así.\n" if capped and int(line.quantity or 0) == 1 else (
             f"Hasta {int(line.quantity)} por persona, así que lo dejamos así.\n" if capped else "")
-        lead = ("✅ Agregado. " + note + "Tu pedido:\n" + _with_cart(order)
-                + "\n\nEscribí LISTO para enviarlo, o sumá algo más.")
-        body, buttons = _open(tenant, lead)
-        return body, clear(context), None, buttons
-    if event.content_type != "text":
-        return None
-    command = _plain(event.text)
+        body = ("✅ Agregado. " + note + "Tu pedido:\n" + _with_cart(order)
+                + "\n\n¿Lo enviamos o seguís eligiendo? (También podés escribir LISTO o TIENDA.)")
+        return body[:4096], clear(context), None, (menu(body, SEND, KEEP, SHOW),)
+    if command is None:
+        if event.content_type != "text":
+            return None
+        command = _plain(event.text)
     if command in _OPEN:
         body, buttons = _open(tenant)
         return body, clear(context), None, buttons
@@ -135,8 +158,13 @@ def answer(event, context, contact_key, clear):
             body, buttons = _open(tenant, "Todavía no tenés pedidos.")
             return body, clear(context), None, buttons
         if order.status == "draft":
-            body, buttons = _open(tenant, "Tu pedido (sin enviar):\n" + _with_cart(order) + "\n\nEscribí LISTO para enviarlo.")
-            return body, clear(context), None, buttons
+            body = ("🛒 Tu pedido (sin enviar):\n" + _with_cart(order)
+                    + "\n\n¿Lo enviamos? (También podés escribir LISTO, TIENDA o VACIAR.)")
+            return body[:4096], clear(context), None, (menu(body, SEND, KEEP, EMPTY),)
         button = market.status_button(order)
         return market.status_text(order), clear(context), None, ((link_button(button),) if button else ())
+    if command in _EMPTY:
+        emptied = market.empty_draft(tenant_id=tenant.id, pseudonym=contact_key)
+        body, buttons = _open(tenant, "Listo, vaciamos tu pedido." if emptied else "Tu pedido ya estaba vacío.")
+        return body, clear(context), None, buttons
     return None

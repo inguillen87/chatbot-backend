@@ -374,9 +374,11 @@ def draft_order(tenant_id: int, pseudonym: str) -> Any:
 def latest_order(tenant_id: int, pseudonym: str) -> Any:
     from models import MarketOrder
 
-    return (MarketOrder.query.filter_by(tenant_id=int(tenant_id), channel="whatsapp",
-                                        contact_key=_contact_key(pseudonym))
-            .order_by(MarketOrder.id.desc()).first())
+    recent = (MarketOrder.query.filter_by(tenant_id=int(tenant_id), channel="whatsapp",
+                                          contact_key=_contact_key(pseudonym))
+              .order_by(MarketOrder.id.desc()).limit(5).all())
+    # A cart the person emptied is not an order to report.
+    return next((order for order in recent if not (order.status == "cancelled" and not order.items)), None)
 
 
 def cart_text(order: Any) -> str:
@@ -474,6 +476,24 @@ def _refresh_totals(order: Any) -> None:
     order.total_monetary = money
     if hasattr(order, "total_points"):
         order.total_points = points
+
+
+def empty_draft(*, tenant_id: int, pseudonym: str) -> bool:
+    """Drop what is in this contact's unsent order. True when there was something."""
+    from models import db, MarketOrder
+
+    order = (MarketOrder.query.filter_by(tenant_id=int(tenant_id), status="draft", channel="whatsapp",
+                                         contact_key=_contact_key(pseudonym))
+             .order_by(MarketOrder.id.desc()).first())
+    if order is None or not order.items:
+        return False
+    for line in list(order.items):
+        db.session.delete(line)
+    order.status = "cancelled"
+    db.session.add(order)
+    db.session.flush()
+    db.session.expire(order, ["items"])
+    return True
 
 
 def finish(*, tenant_id: int, pseudonym: str) -> Any:
