@@ -25,6 +25,7 @@ from services.encuestas_analytics_service import (
     get_forecast,
     get_fieldwork_coverage_counts,
     get_inference,
+    compare_inference_waves,
     save_inference_config,
     get_heatmap,
     get_segment_compare,
@@ -396,6 +397,29 @@ def _create_blueprint(name: str, url_prefix: str, *, spanish_aliases: bool) -> B
         return jsonify({"config": config})
 
     bp.add_url_rule("/inference/config", view_func=inference_config, methods=["PUT"])
+
+    @token_requerido
+    @require_role("admin", "empleado", "super_admin")
+    def inference_waves(current_user, encuesta_id: int):
+        """Change against an earlier wave (?con=<id>), matched by question and option text."""
+        filtros = _parse_filtros(current_user)
+        previous = request.args.get("con", type=int) or request.args.get("with", type=int)
+        if not previous:
+            return jsonify({"error": "Indicá la oleada anterior (con=<id>)."}), 400
+        try:
+            _authorize_encuesta(current_user, encuesta_id)
+            _authorize_encuesta(current_user, previous)
+            denied = _require_survey_capabilities(current_user, SURVEY_PII_READ_CAPABILITY)
+            if denied is not None:
+                return denied
+            data = compare_inference_waves(encuesta_id, previous, filtros)
+        except EncuestaError as err:
+            return _encuesta_error_response(err)
+        response = jsonify(data)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    bp.add_url_rule("/inference/waves", view_func=inference_waves, methods=["GET"])
     if spanish_aliases:
         bp.add_url_rule("/resumen", view_func=summary, methods=["GET"], endpoint="summary_resumen")
 

@@ -562,3 +562,43 @@ def build_inference(encuesta: Any, responses: Sequence[Any], config: Mapping[str
         "technical_sheet": sheet,
         "config": dict(config),
     }
+
+
+# ---------------------------------------------------------------- waves
+
+
+def compare_waves(current: Mapping[str, Any], previous: Mapping[str, Any]) -> dict[str, Any]:
+    """Tracking between two waves of the same questionnaire, matched by question and option text.
+
+    The change is in percentage points. Whether it exceeds sampling noise (a two-proportion test on
+    the effective sizes) is only stated when both waves are declared probability samples; for open
+    participation the change is described, never certified.
+    """
+    certify = bool(current.get("inference_authorized")) and bool(previous.get("inference_authorized"))
+    old_questions = {_norm(q.get("question")): q for q in previous.get("results") or []}
+    questions = []
+    for question in current.get("results") or []:
+        before = old_questions.get(_norm(question.get("question")))
+        if before is None:
+            continue
+        old_options = {_norm(o.get("label")): o for o in before.get("options") or []}
+        n1, n2 = float(question.get("effective_n") or 0), float(before.get("effective_n") or 0)
+        rows = []
+        for option in question.get("options") or []:
+            old = old_options.get(_norm(option.get("label")))
+            if old is None:
+                continue
+            p1, p2 = float(option.get("share") or 0), float(old.get("share") or 0)
+            significant = None
+            if certify and n1 > 0 and n2 > 0:
+                pooled = (p1 * n1 + p2 * n2) / (n1 + n2)
+                se = math.sqrt(pooled * (1 - pooled) * (1 / n1 + 1 / n2)) if 0 < pooled < 1 else 0
+                z = abs(p1 - p2) / se if se else 0.0
+                significant = z >= Z.get(float(current.get("sample", {}).get("confidence") or 0.95), 1.96)
+            rows.append({"label": option.get("label"), "current": round(p1, 4), "previous": round(p2, 4),
+                         "change": round(p1 - p2, 4), "significant": significant})
+        if rows:
+            questions.append({"question": question.get("question"), "current_n": question.get("answered"),
+                              "previous_n": before.get("answered"), "options": rows})
+    return {"contract_version": "surveys.waves.v1", "certified": certify, "questions": questions,
+            "matched_questions": len(questions)}

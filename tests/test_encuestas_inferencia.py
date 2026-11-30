@@ -134,3 +134,22 @@ def test_crosstab_reads_each_group_and_hides_tiny_ones():
     assert next(row for row in table if row["category"] == "Varones")["options"][1]["share"] == 1.0
     tiny = next(row for row in table if row["n"] == 2)
     assert tiny["too_few"] is True and tiny["options"] == []
+
+
+def _wave(share_a, n, authorized):
+    return {"inference_authorized": authorized, "sample": {"confidence": 0.95}, "results": [{
+        "question": "¿Qué obra querés?", "answered": n, "effective_n": n,
+        "options": [{"label": "Plaza", "share": share_a}, {"label": "Calles", "share": 1 - share_a}]}]}
+
+
+def test_waves_match_by_text_and_certify_only_probability_samples():
+    open_call = inf.compare_waves(_wave(0.55, 400, False), {**_wave(0.45, 400, False),
+                                  "results": [{**_wave(0.45, 400, False)["results"][0], "question": "¿QUÉ OBRA QUERÉS?"}]})
+    row = open_call["questions"][0]["options"][0]
+    assert row["change"] == 0.1 and row["significant"] is None and open_call["certified"] is False
+    certified = inf.compare_waves(_wave(0.55, 400, True), _wave(0.45, 400, True))
+    assert certified["questions"][0]["options"][0]["significant"] is True
+    noise = inf.compare_waves(_wave(0.52, 100, True), _wave(0.50, 100, True))
+    assert noise["questions"][0]["options"][0]["significant"] is False
+    other = inf.compare_waves(_wave(0.5, 100, True), {**_wave(0.5, 100, True), "results": []})
+    assert other["matched_questions"] == 0

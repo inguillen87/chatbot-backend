@@ -121,3 +121,20 @@ def test_an_admin_stored_under_a_legacy_alias_can_seed():
     from types import SimpleNamespace
     assert _demo_seed_actor_is_authorized(SimpleNamespace(rol="admin_municipio")) is True
     assert _demo_seed_actor_is_authorized(SimpleNamespace(rol="empleado")) is False
+
+
+def test_two_waves_of_a_demo_vote_can_be_compared(client, monkeypatch, admin_user):  # noqa: F811
+    headers = _auth_headers(client, admin_user)
+    _enable(client, monkeypatch, "")
+    tenant_id = _tenant_id(client, headers)
+    _enable(client, monkeypatch, str(tenant_id))
+    first = client.post("/admin/encuestas/demos", headers=headers, json={"kind": "votacion"}).get_json()
+    second = client.post("/admin/encuestas/demos", headers=headers, json={"kind": "votacion"}).get_json()
+    waves = client.get(f"/api/encuestas/{second['survey_id']}/analytics/inference/waves?con={first['survey_id']}"
+                       "&data_mode=synthetic", headers=headers)
+    assert waves.status_code == 200, waves.get_json()
+    body = waves.get_json()
+    assert body["matched_questions"] == 1 and len(body["questions"][0]["options"]) == 3
+    assert body["previous"]["id"] == first["survey_id"] and body["certified"] is False
+    same = client.get(f"/api/encuestas/{first['survey_id']}/analytics/inference/waves?con={first['survey_id']}", headers=headers)
+    assert same.status_code == 422

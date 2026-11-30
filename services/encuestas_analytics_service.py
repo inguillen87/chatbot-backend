@@ -5973,3 +5973,21 @@ def _declared_design(encuesta: EncEncuesta) -> str:
         return "unknown"
     design = (payload.get("profile") or {}).get("fields", {}).get("design")
     return design if design in {"probability", "nonprobability", "census"} else "unknown"
+
+
+def compare_inference_waves(encuesta_id: int, previous_id: int, filtros: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """This survey against an earlier wave of the same organization (both pass the same access check)."""
+    from services import encuestas_inferencia as inference
+
+    if int(previous_id) == int(encuesta_id):
+        raise EncuestaError("Elegí otra oleada para comparar.", status_code=422)
+    current_survey = get_encuesta(encuesta_id)
+    previous_survey = get_encuesta(previous_id)
+    if int(previous_survey.tenant_id) != int(current_survey.tenant_id):
+        raise EncuestaError("Encuesta no encontrada", status_code=404)
+    current = get_inference(encuesta_id, filtros)
+    previous = get_inference(previous_id, filtros)
+    result = inference.compare_waves(current, previous)
+    result["current"] = {"id": current_survey.id, "title": current_survey.titulo, "responses": current["sample"]["responses"]}
+    result["previous"] = {"id": previous_survey.id, "title": previous_survey.titulo, "responses": previous["sample"]["responses"]}
+    return result
