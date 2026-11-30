@@ -184,7 +184,7 @@ def test_meta_text_draft_keeps_separate_contact_and_rejects_bare_number_as_addre
     assert other_reply.payload_json["message"]["to"] == "5491198765432"
     bare_number = _post(environment, body="123456", message_id="wamid.draft/number+=")
     _, same_draft, reply = _drain_draft(tenant_id, bare_number)
-    assert same_draft == draft and "Escribí la dirección" in reply
+    assert same_draft == draft and "Rivadavia y Arias" in reply
 
 
 def test_signed_shared_location_completes_draft_step_without_geocoding_or_address(environment, monkeypatch):

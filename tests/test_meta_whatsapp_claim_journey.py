@@ -234,3 +234,37 @@ def test_resuming_an_expired_review_shows_it_fresh_and_one_tap_registers(study):
     receipt = person.taps("reclamo:confirmar", "✅ Confirmar")
     assert_registered(person, receipt, description="Hay un pozo enorme que rompe los autos",
                       where="Av. Arias 245, Junín")
+@pytest.mark.parametrize("said, stored", [
+    ("Rivadavia y Arias", "Rivadavia y Arias"),
+    ("en la esquina de Rivadavia y Arias", "Rivadavia y Arias"),
+    ("Rivadavia esq. Arias", "Rivadavia y Arias"),
+    ("cruce de Arias con Rivadavia", "Arias y Rivadavia"),
+    ("Arias entre Rivadavia y Primera Junta", "Arias entre Rivadavia y Primera Junta"),
+    ("frente a la plaza 25 de Mayo", "frente a la plaza 25 de Mayo"),
+])
+def test_corners_between_streets_and_landmarks_are_understood(study, said, stored):
+    person = Person(study.environment)
+    start_until_review(person, where=None)
+    review = person.says(said)
+    assert person.state() == "ESPERANDO_CONFIRMACION", words(review)
+    assert stored in words(review)
+    receipt = person.taps("reclamo:confirmar", "✅ Confirmar")
+    assert_registered(person, receipt, description="Hay un pozo enorme que rompe los autos", where=stored)
+
+
+@pytest.mark.parametrize("vague", ["acá", "en mi casa", "la plaza"])
+def test_a_vague_place_gets_clear_examples_and_the_draft_waits(study, vague):
+    person = Person(study.environment)
+    start_until_review(person, where=None)
+    help_text = words(person.says(vague))
+    assert person.state() == "ESPERANDO_DIRECCION"
+    assert "Rivadavia y Arias" in help_text and "Ubicación" in help_text and "audio" in help_text
+    review = person.says("Rivadavia 300")
+    assert buttons(review[-1]) == ["reclamo:confirmar", "reclamo:cancelar"]
+
+
+def test_shared_location_review_shows_a_map_link(study):
+    person = Person(study.environment)
+    start_until_review(person, where=None)
+    review = person.shares_location(-34.5871, -60.9455)
+    assert "maps.google.com/?q=-34.587100,-60.945500" in words(review)
