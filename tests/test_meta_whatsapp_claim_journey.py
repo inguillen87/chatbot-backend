@@ -52,7 +52,7 @@ class Person:
         return self._deliver("text", {"body": text})
 
     def taps(self, reply_id, title="Opción"):
-        kind = "list_reply" if reply_id.startswith(("reclamo_cat:", "encuesta:")) else "button_reply"
+        kind = "list_reply" if reply_id.startswith(("reclamo_cat:", "encuesta:", "news:", "knowledge:")) else "button_reply"
         return self._deliver("interactive", {"type": kind, kind: {"id": reply_id, "title": title}})
 
     def shares_location(self, lat, lon):
