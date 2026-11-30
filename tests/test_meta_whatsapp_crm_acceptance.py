@@ -304,7 +304,8 @@ def test_signed_native_welcome_creates_one_contact_and_interaction_then_emits_af
     assert Contact.query.count() == InteractionEvent.query.count() == 0
     turn_id = _post(env, body="Hola", message_id=message_id)
     report = worker.process_whatsapp_inbound_stream(tenant_id=tenant_id, limit=1)
-    assert report["completed"] == 1 and report["results"][0]["outbound_count"] == 2, report
+    # Greeting, welcome sticker and tappable menu.
+    assert report["completed"] == 1 and report["results"][0]["outbound_count"] == 3, report
     contact = Contact.query.filter_by(tenant_id=tenant_id).one()
     assert Contact.query.count() == 1 and contact.phone == "+" + CONTACT
     events = _contact_events(tenant_id)
@@ -313,7 +314,7 @@ def test_signed_native_welcome_creates_one_contact_and_interaction_then_emits_af
                          message_id=message_id, kind="text", content="Hola")
     assert emitted == [(tenant_id, contact.id)]
     assert _native_turn(turn_id).status == "completed"
-    assert WhatsAppOutboundAttempt.query.count() == 2
+    assert WhatsAppOutboundAttempt.query.count() == 3
     assert all(row.provider == "meta" and row.status == "pending" for row in WhatsAppOutboundAttempt.query.all())
     assert env.app.config["META_WHATSAPP_OUTBOUND_ENABLED"] is False
     assert MunicipioTicket.query.count() == DomainEffectOutbox.query.count() == 0
@@ -357,7 +358,7 @@ def test_duplicate_signed_native_callback_and_empty_drain_do_not_duplicate_crm(c
         assert report["processed"] == 0 and report["completed"] == 0, report
     assert Contact.query.count() == InteractionEvent.query.count() == 1
     assert Contact.query.one().id == contact_id and InteractionEvent.query.one().id == event_id
-    assert WhatsAppInboundTurn.query.count() == 1 and WhatsAppOutboundAttempt.query.count() == 2
+    assert WhatsAppInboundTurn.query.count() == 1 and WhatsAppOutboundAttempt.query.count() == 3
     assert env.app.config["META_WHATSAPP_OUTBOUND_ENABLED"] is False
 
 

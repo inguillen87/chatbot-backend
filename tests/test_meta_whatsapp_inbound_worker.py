@@ -111,7 +111,11 @@ def _drain_draft(tenant_id, turn_id):
     draft = context.context_data[CONTEXTO_MUNICIPIO].get("reclamo_flow_v2")
     attempt = WhatsAppOutboundAttempt.query.filter_by(inbound_turn_id=row.id).one()
     assert attempt.provider == "meta" and attempt.status == "pending"
-    return row.chat_session_id, draft, attempt.payload_json["message"]["text"]["body"]
+    message = attempt.payload_json["message"]
+    # Category choice is a tappable list; its body carries the same words.
+    body = (message["interactive"]["body"]["text"] if message["type"] == "interactive"
+            else message["text"]["body"])
+    return row.chat_session_id, draft, body
 
 
 def _set_draft_category(tenant_id):

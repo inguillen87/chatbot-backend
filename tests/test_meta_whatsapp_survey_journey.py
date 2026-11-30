@@ -63,6 +63,8 @@ def send(env, body, suffix, *, contact=CONTACT, completed=True):
 
 def _body(message):
     """Text messages and tappable ones both carry the words people read."""
+    if message["type"] == "sticker":
+        return ""
     if message["type"] == "interactive":
         return message["interactive"]["body"]["text"]
     return message["text"]["body"]
@@ -408,6 +410,16 @@ def test_welcome_buttons_open_surveys_and_the_claim_draft_like_typing(study):
     flow_state = (context(row).context_data.get("contexto_municipio_v2") or {}).get("reclamo_flow_v2") or {}
     assert flow_state.get("meta_text_draft_v1") is True and flow_state.get("state")
     assert draft and "No pude leer" not in _body(draft[0])
+
+    if flow_state.get("state") == "ESPERANDO_CATEGORIA":
+        listing = draft[-1]
+        assert listing["type"] == "interactive" and listing["interactive"]["type"] == "list"
+        first = listing["interactive"]["action"]["sections"][0]["rows"][0]
+        assert first["id"] == "reclamo_cat:0"
+        row, chosen = tap(env, "reclamo_cat:0", "welcome-tap-category", title=first["title"])
+        db.session.expire_all()
+        after = (context(row).context_data.get("contexto_municipio_v2") or {}).get("reclamo_flow_v2") or {}
+        assert after.get("state") != "ESPERANDO_CATEGORIA" and "No pude leer" not in _body(chosen[0])
 
     _, again = tap(env, "menu:reclamo", "welcome-tap-claim-again", title="Iniciar reclamo")
     assert "Ya tenés un reclamo en curso" in _body(again[0])

@@ -228,11 +228,19 @@ def _reply_payload(reply: MetaReplyContent, recipient: str):
     if reply.kind == "interactive_list" and reply.media is None:
         return cloud.list_payload(recipient=recipient, body=reply.body,
                                   rows=tuple(copy.deepcopy(reply.rows)))
+    if (reply.kind == "sticker_link" and reply.body == "" and not reply.rows and reply.media is None
+            and isinstance(reply.params, Mapping) and set(reply.params) == {"url"}):
+        return cloud.sticker_link_payload(recipient=recipient, link=reply.params["url"])
     if (reply.kind in {"image", "sticker"} and reply.body == "" and not reply.rows
             and isinstance(reply.media, MetaMediaReference)
             and reply.kind == ("sticker" if reply.media.role == "welcome_sticker" else "image")):
         return cloud.media_payload(recipient=recipient, kind=reply.kind, media_id=reply.media.media_id)
     raise MetaRuntimeError("meta_outbound_media_unsupported")
+
+
+def _is_sticker_link(message):
+    return (isinstance(message, dict) and message.get("type") == "sticker"
+            and isinstance(message.get("sticker"), dict) and set(message["sticker"]) == {"link"})
 
 
 def _reply_messages(reply, recipient):
@@ -261,7 +269,7 @@ def _durable_outbound_kind(message):
 def _validate_envelope(payload, now):
     required = {"contract_version", "identity", "credential_revision", "source",
                 "authorization_kind", "message", "sequence_no", "bundle_size"}
-    media_keys = {"media_reference"} if isinstance(payload, dict) and isinstance(payload.get("message"), dict) and isinstance(payload["message"].get("type"), str) and payload["message"]["type"] in {"image", "sticker"} else set()
+    media_keys = {"media_reference"} if isinstance(payload, dict) and isinstance(payload.get("message"), dict) and isinstance(payload["message"].get("type"), str) and payload["message"]["type"] in {"image", "sticker"} and not _is_sticker_link(payload["message"]) else set()
     canary_keys = {"canary_scope_digest"} if isinstance(payload, dict) and "canary_scope_digest" in payload else set()
     if (not isinstance(payload, dict) or set(payload) != required | media_keys | canary_keys
             or payload.get("contract_version") != CONTRACT
@@ -288,6 +296,8 @@ def _validate_envelope(payload, now):
             safe = cloud.text_payload(recipient=source["recipient"], body=message["text"]["body"])
         elif message.get("type") == "interactive":
             safe = cloud.rebuild_interactive(message["interactive"], source["recipient"])
+        elif _is_sticker_link(message):
+            safe = cloud.sticker_link_payload(recipient=source["recipient"], link=message["sticker"]["link"])
         elif message.get("type") in {"image", "sticker"}:
             reference = parse_media_reference(payload["media_reference"], now=now)
             if ((reference.tenant_id, reference.connection_id, reference.sender_id,
