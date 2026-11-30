@@ -296,6 +296,14 @@ def outbox_reconciliation():
         return response
 
     if not _outbox_cron_is_enabled():
+        if current_app.config.get("VERCEL_CANARY_DRAIN_CRON_ENABLED") is True:
+            # Global reconciliation stays off; only allow-listed canary queues drain.
+            from services.canary_drain import drain_canary_queues
+            report = drain_canary_queues(current_app._get_current_object(), seconds=40)
+            current_app.logger.info("Canary queue drain %s", report)
+            return _json_no_store({"contract_version": "internal.canary_drain.v1",
+                                   "executed": True, "ok": not report["errors"],
+                                   "status": "canary_drain"}, 200)
         current_app.logger.warning("Outbox reconciliation disabled; reason_code=vercel_outbox_cron_disabled")
         response = jsonify(
             {
