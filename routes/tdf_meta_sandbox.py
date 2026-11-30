@@ -1,4 +1,5 @@
 """A separate Meta test-number callback; never aliases the Twilio webhook."""
+import json
 from flask import Blueprint, current_app, jsonify, request
 from models import db
 from services import tdf_meta_sandbox as pilot
@@ -20,6 +21,20 @@ POST_DENIAL_REASONS = frozenset({
     "meta_webhook_contact_schema_invalid", "meta_webhook_contact_conflict",
     "meta_webhook_contact_phone_not_allowed", "meta_webhook_contact_identity_unavailable",
 })
+
+
+def _for_other_numbers(raw):
+    """True when every message in the batch is for a number other than the TDF test number."""
+    try:
+        document = json.loads(raw)
+        numbers = {
+            ((change.get("value") or {}).get("metadata") or {}).get("phone_number_id")
+            for entry in document.get("entry") or [] for change in entry.get("changes") or []
+        }
+    except (ValueError, TypeError, AttributeError):
+        return False
+    numbers.discard(None)
+    return bool(numbers) and pilot.TEST_PHONE not in numbers
 
 
 def _log_post_denial(reason):
@@ -64,8 +79,8 @@ def no_store(response):
 @tdf_meta_sandbox_bp.route("/webhook/meta/tdf-sandbox", methods=["GET", "POST"])
 def callback():
     try:
-        cfg = pilot.settings(current_app.config)
         if request.method == "GET":
+            cfg = pilot.settings(current_app.config)
             query = _challenge_query()
             result = verify_challenge(mode=query["hub.mode"], token=query["hub.verify_token"],
                 challenge=query["hub.challenge"], verify_token=cfg["VERIFY_TOKEN"])
@@ -77,6 +92,12 @@ def callback():
         raw = request.stream.read(MAX_BODY_BYTES + 1)
         if len(raw) > MAX_BODY_BYTES:
             raise pilot.PilotError("tdf_meta_body_too_large", 413)
+        if _for_other_numbers(raw):
+            # Meta has one callback URL per app: messages to the app's other numbers (Junín,
+            # Inmovar) arrive here too. They go to the production pipeline, never to the TDF pilot.
+            from routes.meta_whatsapp_callback import process_signed_post
+            return process_signed_post(pilot.TEST_APP, raw, request.headers.get("X-Hub-Signature-256", ""))
+        pilot.settings(current_app.config)
         result = pilot.process(raw, request.headers.get("X-Hub-Signature-256", ""))
         if isinstance(result, dict) and result.get("result") == ACKNOWLEDGED_RESULT:
             # Fixed codes only: field names come from the closed list, never
