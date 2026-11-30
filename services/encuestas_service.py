@@ -1527,8 +1527,23 @@ def _pick_geo_point(
 
     coordinates = list(geo_metadata.get("coordinates") or [])
     if coordinates:
+        # Simulated people live around the known points, not on them: a spread with hot spots
+        # (most near an anchor, some across the city) is what a heat map of real answers looks like.
         sample = rng.choice(coordinates)
-        return sample.get("lat"), sample.get("lng"), sample.get("barrio")
+        lat, lng = sample.get("lat"), sample.get("lng")
+        if isinstance(lat, (int, float)) and isinstance(lng, (int, float)):
+            center = geo_metadata.get("center")
+            if rng.random() < 0.25 and isinstance(center, (list, tuple)) and len(center) == 2:
+                lat, lng = center[0] + rng.gauss(0, 0.018), center[1] + rng.gauss(0, 0.022)
+            else:
+                lat, lng = lat + rng.gauss(0, 0.006), lng + rng.gauss(0, 0.007)
+            bounds = geo_metadata.get("bounds")
+            if isinstance(bounds, (list, tuple)) and len(bounds) == 4:
+                west, south, east, north = bounds
+                lat = min(max(lat, min(south, north)), max(south, north))
+                lng = min(max(lng, min(west, east)), max(west, east))
+            lat, lng = round(lat, 6), round(lng, 6)
+        return lat, lng, sample.get("barrio")
 
     bounds = geo_metadata.get("bounds")
     if isinstance(bounds, (list, tuple)) and len(bounds) == 4:
