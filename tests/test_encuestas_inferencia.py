@@ -107,3 +107,11 @@ def test_open_participation_gets_no_margin_of_error():
     people = [R(i, {}, {1: frozenset({10 if i < 60 else 11})}) for i in range(100)]
     row = inf.estimates(people, {}, 1, [10, 11], weighted=False, intervals=False)
     assert row["options"][0]["share"] == 0.6 and row["options"][0]["low"] is None and row["leader_is_clear"] is None
+
+
+def test_population_tables_can_say_mujer_while_the_form_stored_femenino():
+    people = [R(i, {"genero": "femenino" if i < 70 else "masculino"}, {1: frozenset({10})}) for i in range(100)]
+    raked = inf.rake(people, [{"field": "genero", "targets": {"Mujer": 50, "Varón": 50}}])
+    assert round(raked["weights"][0], 4) == round(50 / 70, 4)
+    shown = inf.composition(people)["genero"]
+    assert shown[0] == {"category": "Mujeres", "key": "femenino", "count": 70, "share": 0.7}
