@@ -768,7 +768,7 @@ def dispatch_meta_outbound_claim(claim, *, on_post_started, runtime=None):
             state = dead_whatsapp_outbound_attempt(claim.attempt_id, claim.lease_token,
                                                   "meta_provider_rejected")
             return MetaDispatchOutcome(state or "lost_lease", claim.attempt_id, claim.tenant_id,
-                                       error_code="meta_provider_rejected")
+                                       error_code="meta_provider_rejected:" + str(result.error_code))
         # 4xx {} / malformed error has no demonstrable provider rejection.
         if started:
             saved = uncertain_whatsapp_outbound_attempt(claim.attempt_id, claim.lease_token,
