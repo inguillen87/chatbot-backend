@@ -8559,6 +8559,13 @@ def _native_meta_claim_candidate(handler, values, shared_location):
 
 
 _META_CLAIM_CONFIRMATION_TEXT = re.compile(r"confirmar\s+([a-f0-9]{8})", re.IGNORECASE)
+# Plain consent after the review (no code) while the draft is fresh: the
+# person already saw the summary; the code stays valid for those who type it.
+_META_CLAIM_PLAIN_CONFIRMATION = re.compile(
+    r"\s*(?:confirmar|confirmo|confirmado|s[ií]|si,? confirmo|ok|dale|listo)[\s.!]*", re.IGNORECASE)
+META_CLAIM_CONFIRM_ID = "reclamo:confirmar"
+META_CLAIM_CANCEL_ID = "reclamo:cancelar"
+META_CLAIM_RESUME_ID = "reclamo:seguir"
 
 
 def _advance_native_meta_claim_confirmation(handler, candidate, body, sink):
@@ -8577,10 +8584,13 @@ def _advance_native_meta_claim_confirmation(handler, candidate, body, sink):
             and now < pending["issued_at"] + 600
             and isinstance(pending.get("code_digest"), str)):
         inbound_at = unit.claim.payload["reference"]["source"]["timestamp"]
-        if (not text or inbound_at < pending["issued_at"] or not secrets.compare_digest(
+        plain = _META_CLAIM_PLAIN_CONFIRMATION.fullmatch(body) is not None
+        if inbound_at < pending["issued_at"] or not (plain or (text and secrets.compare_digest(
                 hashlib.sha256(text.group(1).upper().encode("ascii")).hexdigest(),
-                pending["code_digest"])):
-            return "El reclamo sigue como borrador. Para registrarlo, escribí CONFIRMAR y el código del mensaje anterior."
+                pending["code_digest"]))):
+            _emit_claim_review(sink, "El reclamo todavía no fue registrado. Tocá *Confirmar* para "
+                               "registrarlo o *Cancelar* para descartarlo.")
+            return None
         ticket_data["consulta_pin"] = f"{secrets.randbelow(1_000_000):06d}"
         ticket = servicio_tickets.crear_nuevo_ticket(
             "municipio", ticket_data, return_object=True, municipal_category_id=category_id,
@@ -8607,9 +8617,49 @@ def _advance_native_meta_claim_confirmation(handler, candidate, body, sink):
         "code_digest": hashlib.sha256(code.encode("ascii")).hexdigest(),
     }
     location = ticket_data["direccion"] or "Ubicación compartida por WhatsApp"
-    return (f"Revisá el borrador de tu reclamo.\nCategoría: {ticket_data['categoria']}"
-            f"\nDescripción: {ticket_data['detalles']}\nUbicación: {location}"
-            f"\n\nPara registrarlo, escribí CONFIRMAR {code}. El código vence en 10 minutos.")
+    review = (f"📋 *Revisá tu reclamo*\n\n*Categoría:* {ticket_data['categoria']}"
+              f"\n*Qué pasa:* {ticket_data['detalles']}\n*Dónde:* {location}"
+              f"\n\nSi está bien, tocá *Confirmar* (o escribí CONFIRMAR {code}). Para descartarlo, tocá *Cancelar*.")
+    if _emit_claim_review(sink, review):
+        return None
+    return review + f"\n\nTambién podés escribir CONFIRMAR {code}. Vence en 10 minutos."
+
+
+def _reprompt_native_claim(handler, flow, sink):
+    """Repeat the question the draft is waiting for (after a greeting or MENÚ)."""
+    state = flow.get("state")
+    values = flow.get("datos_reclamo") or {}
+    if state == ReclamoState.ESPERANDO_CATEGORIA.name:
+        names = [row["name"] for row in ((handler._current_category_authority() or {}).get("options") or ())][:10]
+        if not (names and _emit_category_list(sink, names)):
+            sink.emit_text("Seguimos. Escribí la categoría de tu reclamo (por ejemplo: Bacheo, Arbolado, Alumbrado).")
+    elif state == ReclamoState.ESPERANDO_DESCRIPCION.name:
+        sink.emit_text("Seguimos. Contame brevemente qué está pasando.")
+    elif state == ReclamoState.ESPERANDO_DIRECCION.name:
+        sink.emit_text(f"Seguimos con tu reclamo por *{values.get('categoria') or 'tu reclamo'}*. ¿Dónde ocurre? "
+                       "Escribí la dirección o mandá tu ubicación 📍.")
+    elif state == ReclamoState.ESPERANDO_CONFIRMACION.name:
+        _emit_claim_review(sink, f"Tu reclamo por *{values.get('categoria') or 'tu reclamo'}* está listo. "
+                           "Tocá *Confirmar* para registrarlo o *Cancelar* para descartarlo.")
+    else:
+        sink.emit_text("Seguimos con tu reclamo. Respondé la consulta anterior o escribí Cancelar.")
+
+
+def _emit_claim_review(sink, body) -> bool:
+    """Confirm / Cancel as buttons (typing keeps working). False when they do not fit."""
+    from services.meta_whatsapp_outbox import MetaReplyContent, _reply_messages
+
+    item = MetaReplyContent("interactive_buttons", body[:1024], rows=(
+        {"id": META_CLAIM_CONFIRM_ID, "title": "✅ Confirmar"},
+        {"id": META_CLAIM_CANCEL_ID, "title": "❌ Cancelar"},
+    ))
+    try:
+        _reply_messages(item, sink.unit.contact_identity[1:])
+    except Exception:
+        sink.emit_text(body)
+        return True
+    sink._extend((item,))
+    return True
 
 
 def _emit_category_list(sink, names) -> bool:
@@ -8642,9 +8692,10 @@ def try_execute_municipal_meta_claim_draft(turn, sink) -> bool:
         if unit.claim.message_kind == "interactive" else None
     menu_tap = selection == "menu:reclamo"
     category_tap = isinstance(selection, str) and re.fullmatch(r"reclamo_cat:\d{1,2}", selection) is not None
+    review_tap = selection in {META_CLAIM_CONFIRM_ID, META_CLAIM_CANCEL_ID, META_CLAIM_RESUME_ID}
     voice = unit.claim.message_kind == "audio" and isinstance(getattr(unit, "voice_transcript", None), str)
     if not private or (unit.claim.message_kind not in {"text", "location"} and not menu_tap
-                       and not category_tap and not voice):
+                       and not category_tap and not review_tap and not voice):
         return False
     unit.require_turn(turn)
     tenant = turn.tenant_profile
@@ -8687,7 +8738,14 @@ def try_execute_municipal_meta_claim_draft(turn, sink) -> bool:
     if category_tap and (not active or flow.get("state") != ReclamoState.ESPERANDO_CATEGORIA.name):
         sink.emit_text("Esa opción ya no corresponde. Escribí MENÚ para empezar de nuevo.")
         return True
-    body = "iniciar reclamo" if menu_tap else turn.message_body.strip()
+    if review_tap and (not active or (selection == META_CLAIM_CONFIRM_ID
+                                      and flow.get("state") != ReclamoState.ESPERANDO_CONFIRMACION.name)):
+        sink.emit_text("Ese borrador ya no está activo. Escribí MENÚ para empezar de nuevo.")
+        return True
+    if review_tap:
+        body = {META_CLAIM_CONFIRM_ID: "confirmar", META_CLAIM_CANCEL_ID: "cancelar"}.get(selection, "")
+    else:
+        body = "iniciar reclamo" if menu_tap else turn.message_body.strip()
     if not active:
         if _META_CLAIM_CONFIRMATION_TEXT.fullmatch(body):
             sink.emit_text("Ese código ya no corresponde a un borrador activo. No se registró otro reclamo.")
@@ -8700,6 +8758,9 @@ def try_execute_municipal_meta_claim_draft(turn, sink) -> bool:
         if started is None:
             return False
     handler = municipal_handler(ReclamoFlowHandler, context, session, **private)
+    if selection == META_CLAIM_RESUME_ID:
+        _reprompt_native_claim(handler, flow, sink)
+        return True
     if category_tap:
         # A tapped category is the same as typing its current name.
         names = [row["name"] for row in ((handler._current_category_authority() or {}).get("options") or ())][:10]
@@ -8716,7 +8777,7 @@ def try_execute_municipal_meta_claim_draft(turn, sink) -> bool:
     if active and classify_reclamo_confirmation_turn(body).intent is ReclamoTurnIntent.CANCEL:
         handler.municipal_ctx.pop("reclamo_flow_v2", None)
         handler.municipal_ctx.pop("estado_conversacion", None)
-        reply = "Borrador cancelado. No se registró ningún reclamo."
+        reply = "Listo, cancelé el borrador. No se registró ningún reclamo. Escribí MENÚ para ver las opciones."
     else:
         if not active:
             issue = _extract_reclamo_issue_phrase(body)
@@ -8777,7 +8838,8 @@ def try_execute_municipal_meta_claim_draft(turn, sink) -> bool:
             reply = "Contame brevemente qué está pasando."
         elif not (values.get("direccion") or shared_location):
             draft["state"] = ReclamoState.ESPERANDO_DIRECCION.name
-            reply = f"Reclamo por *{values['categoria']}*. ¿Dónde ocurre? Escribí la dirección."
+            reply = (f"Reclamo por *{values['categoria']}*. ¿Dónde ocurre? Escribí la dirección "
+                     "o mandá tu ubicación 📍.")
         else:
             candidate = _native_meta_claim_candidate(handler, values, shared_location)
             if candidate is None:

@@ -32,7 +32,7 @@ def test_hola_isolated_meta_keeps_twilio_history_and_commits_exact_text_bundle(e
     _process(tenant_id, turn_id)
     assert _bodies(turn_id) == [
         "¡Hola! Soy JUNI, asistente virtual de Junín.",
-        "¿Qué querés hacer? Tocá una opción o escribila:\n\n• Escribí Iniciar reclamo.\n• Escribí Encuestas.",
+        "¿Qué querés hacer? Tocá una opción o escribila:\n\n• Escribí Iniciar reclamo.\n• Escribí Encuestas.\n• Escribí Mis reclamos.",
     ]
     assert env.calls["post"] == [] and env.calls["twilio"] == 0
     assert _post(env, body="hola") == turn_id
