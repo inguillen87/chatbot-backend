@@ -7845,6 +7845,22 @@ def _require_synthetic_seed_sandbox(encuesta: EncEncuesta) -> None:
         )
 
 
+_DEMO_COMMENT_OPENINGS = ("Me gustaría", "Propongo", "Sería bueno", "Hace falta", "Pido", "Ojalá puedan",
+                         "Sugiero", "Necesitamos")
+_DEMO_COMMENT_TOPICS = ("más luminarias", "arreglar las veredas", "una plaza con juegos", "más patrullaje de noche",
+                       "recolección los sábados", "bicisendas seguras", "un punto limpio", "semáforos en la esquina",
+                       "más árboles", "talleres para jóvenes", "un centro de salud abierto de tarde",
+                       "controlar la velocidad")
+_DEMO_COMMENT_PLACES = ("en mi cuadra", "cerca de la escuela", "en el barrio {barrio}", "frente a la plaza",
+                        "sobre la avenida", "en la zona de {barrio}")
+
+
+def _synthetic_comment(rng: random.Random, barrio: Optional[str]) -> str:
+    """Varied open answers for demonstrations (identical text would look like a copy campaign)."""
+    place = rng.choice(_DEMO_COMMENT_PLACES).format(barrio=barrio or "centro")
+    return f"{rng.choice(_DEMO_COMMENT_OPENINGS)} {rng.choice(_DEMO_COMMENT_TOPICS)} {place}."
+
+
 def seed_encuesta_respuestas_demo(
     encuesta_id: int,
     user: Any,
@@ -8203,7 +8219,7 @@ def seed_encuesta_respuestas_demo(
                     }
                 continue
 
-            texto = rng.choice(comentarios)
+            texto = _synthetic_comment(rng, barrio_label)
             respuestas_items.append({
                 "pregunta_id": pregunta.id,
                 "texto_libre": texto,
