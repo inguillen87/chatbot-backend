@@ -389,3 +389,25 @@ def test_a_tap_from_another_feature_is_not_taken_as_a_vote(study):
     _, reply = tap(env, "tienda:listo", "foreign-tap")
     assert counts(survey) == (0, 0, 0)
     assert "MENÚ" in _body(reply[0])
+
+
+def test_welcome_buttons_open_surveys_and_the_claim_draft_like_typing(study):
+    """hola → buttons; tapping Encuestas lists surveys; tapping Iniciar reclamo opens the draft."""
+    env, _, _, _ = study
+    send(env, "hola", "welcome-buttons")
+    sent = WhatsAppOutboundAttempt.query.order_by(WhatsAppOutboundAttempt.id.desc()).first().payload_json["message"]
+    assert sent["type"] == "interactive" and sent["interactive"]["type"] == "button"
+    ids = [b["reply"]["id"] for b in sent["interactive"]["action"]["buttons"]]
+    assert ids[0] == "menu:reclamo" and "encuesta:encuestas" in ids
+
+    _, listing = tap(env, "encuesta:encuestas", "welcome-tap-surveys", title="Encuestas")
+    assert listing[-1]["type"] == "interactive" and listing[-1]["interactive"]["type"] == "list"
+
+    row, draft = tap(env, "menu:reclamo", "welcome-tap-claim", title="Iniciar reclamo")
+    db.session.expire_all()
+    flow_state = (context(row).context_data.get("contexto_municipio_v2") or {}).get("reclamo_flow_v2") or {}
+    assert flow_state.get("meta_text_draft_v1") is True and flow_state.get("state")
+    assert draft and "No pude leer" not in _body(draft[0])
+
+    _, again = tap(env, "menu:reclamo", "welcome-tap-claim-again", title="Iniciar reclamo")
+    assert "Ya tenés un reclamo en curso" in _body(again[0])

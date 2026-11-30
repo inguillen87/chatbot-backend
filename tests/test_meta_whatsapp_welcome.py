@@ -29,8 +29,17 @@ def _attempts(turn_id):
         WhatsAppOutboundAttempt.sequence_no).all()
 
 
+def _body(message):
+    if message["type"] == "interactive":
+        return message["interactive"]["body"]["text"]
+    return message["text"]["body"]
+
+
 def _bodies(turn_id):
-    return [attempt.payload_json["message"]["text"]["body"] for attempt in _attempts(turn_id)]
+    return [_body(attempt.payload_json["message"]) for attempt in _attempts(turn_id)]
+
+
+MENU = "¿Qué querés hacer? Tocá una opción o escribila:\n\n"
 
 
 def _process(tenant_id, turn_id):
@@ -58,10 +67,13 @@ def test_fresh_hello_has_exact_text_outbox_and_duplicate_does_not_repeat(environ
     ]
     assert _bodies(turn_id) == [
         "¡Hola! Soy JUNI, asistente virtual de Junín.",
-        "Podés usar estas opciones:\n\n• Escribí Iniciar reclamo.\n• Escribí Encuestas.",
+        MENU + "• Escribí Iniciar reclamo.\n• Escribí Encuestas.",
     ]
+    buttons = rows[1].payload_json["message"]["interactive"]["action"]["buttons"]
+    assert [(b["reply"]["id"], b["reply"]["title"]) for b in buttons] == [
+        ("menu:reclamo", "Iniciar reclamo"), ("encuesta:encuestas", "Encuestas")]
     assert all(row.payload_json["message"]["to"] == CONTACT for row in rows)
-    assert all(row.payload_json["message"]["type"] == "text" for row in rows)
+    assert [row.payload_json["message"]["type"] for row in rows] == ["text", "interactive"]
     assert db.session.get(ChatSessionContext, _turn(turn_id).chat_session_id).context_data == before
     assert environment.app.config["WELCOME_MEDIA_URL"] == configured_media
     assert environment.calls["post"] == [] and environment.calls["twilio"] == 0
@@ -73,7 +85,7 @@ def test_fresh_hello_has_exact_text_outbox_and_duplicate_does_not_repeat(environ
     assert worker.dispatch_next_whatsapp_outbound_attempt(tenant_id=tenant_id).status == "accepted"
     assert worker.dispatch_next_whatsapp_outbound_attempt(tenant_id=tenant_id).status == "accepted"
     assert worker.dispatch_next_whatsapp_outbound_attempt(tenant_id=tenant_id).status == "idle"
-    assert [call["json"]["text"]["body"] for call in environment.calls["post"]] == _bodies(turn_id)
+    assert [_body(call["json"]) for call in environment.calls["post"]] == _bodies(turn_id)
     assert environment.calls["twilio"] == 0
 
 
@@ -86,7 +98,7 @@ def test_existing_greetings_use_institutional_identity_without_owner_impersonati
     _process(tenant_id, turn_id)
     assert _bodies(turn_id) == [
         "¡Hola! Soy JUNI, asistente virtual de Junín.",
-        "Podés usar estas opciones:\n\n• Escribí Iniciar reclamo.",
+        MENU + "• Escribí Iniciar reclamo.",
     ]
 
 

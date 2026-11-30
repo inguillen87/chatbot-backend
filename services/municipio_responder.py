@@ -8608,7 +8608,10 @@ def try_execute_municipal_meta_claim_draft(turn, sink) -> bool:
     """Advance an explicit text draft with declared text or signed GPS."""
     unit = turn.unit_of_work
     private = private_municipal_arguments(unit, turn.durable_claim.turn_id)
-    if not private or unit.claim.message_kind not in {"text", "location"}:
+    # The welcome button "Iniciar reclamo" opens the same draft as typing it.
+    menu_tap = (unit.claim.message_kind == "interactive"
+                and (unit.claim.payload.get("input") or {}).get("selection") == "menu:reclamo")
+    if not private or (unit.claim.message_kind not in {"text", "location"} and not menu_tap):
         return False
     unit.require_turn(turn)
     tenant = turn.tenant_profile
@@ -8639,12 +8642,16 @@ def try_execute_municipal_meta_claim_draft(turn, sink) -> bool:
     municipal = data.get(CONTEXTO_MUNICIPIO) or {}
     flow = municipal.get("reclamo_flow_v2") or {}
     active = flow.get("meta_text_draft_v1") is True and bool(flow.get("state"))
+    if menu_tap and active:
+        sink.emit_text("Ya tenés un reclamo en curso. Respondé la consulta anterior para continuar, "
+                       "o escribí Cancelar.")
+        return True
     location_turn = unit.claim.message_kind == "location"
     if location_turn and (
         not active or flow.get("state") != ReclamoState.ESPERANDO_DIRECCION.name
     ):
         return False
-    body = turn.message_body.strip()
+    body = "iniciar reclamo" if menu_tap else turn.message_body.strip()
     if not active:
         if _META_CLAIM_CONFIRMATION_TEXT.fullmatch(body):
             sink.emit_text("Ese código ya no corresponde a un borrador activo. No se registró otro reclamo.")
