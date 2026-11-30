@@ -30,6 +30,8 @@ def _attempts(turn_id):
 
 
 def _body(message):
+    if message["type"] == "sticker":
+        return "[sticker] " + message["sticker"]["link"]
     if message["type"] == "interactive":
         return message["interactive"]["body"]["text"]
     return message["text"]["body"]
@@ -63,17 +65,18 @@ def test_fresh_hello_has_exact_text_outbox_and_duplicate_does_not_repeat(environ
     _process(tenant_id, turn_id)
     rows = _attempts(turn_id)
     assert [(row.provider, row.status, row.sequence_no) for row in rows] == [
-        ("meta", "pending", 1), ("meta", "pending", 2),
+        ("meta", "pending", 1), ("meta", "pending", 2), ("meta", "pending", 3),
     ]
     assert _bodies(turn_id) == [
         "¡Hola! Soy JUNI, asistente virtual de Junín.",
+        "[sticker] https://api.chatboc.ar/static/welcome/juni-saludo-sticker.webp",
         MENU + "• Escribí Iniciar reclamo.\n• Escribí Encuestas.",
     ]
-    buttons = rows[1].payload_json["message"]["interactive"]["action"]["buttons"]
+    buttons = rows[2].payload_json["message"]["interactive"]["action"]["buttons"]
     assert [(b["reply"]["id"], b["reply"]["title"]) for b in buttons] == [
         ("menu:reclamo", "Iniciar reclamo"), ("encuesta:encuestas", "Encuestas")]
     assert all(row.payload_json["message"]["to"] == CONTACT for row in rows)
-    assert [row.payload_json["message"]["type"] for row in rows] == ["text", "interactive"]
+    assert [row.payload_json["message"]["type"] for row in rows] == ["text", "sticker", "interactive"]
     assert db.session.get(ChatSessionContext, _turn(turn_id).chat_session_id).context_data == before
     assert environment.app.config["WELCOME_MEDIA_URL"] == configured_media
     assert environment.calls["post"] == [] and environment.calls["twilio"] == 0
@@ -81,9 +84,9 @@ def test_fresh_hello_has_exact_text_outbox_and_duplicate_does_not_repeat(environ
     duplicate = _post(environment, body="hola")
     assert duplicate == turn_id
     assert worker.process_whatsapp_inbound_stream(tenant_id=tenant_id, limit=1)["processed"] == 0
-    assert len(_attempts(turn_id)) == 2
-    assert worker.dispatch_next_whatsapp_outbound_attempt(tenant_id=tenant_id).status == "accepted"
-    assert worker.dispatch_next_whatsapp_outbound_attempt(tenant_id=tenant_id).status == "accepted"
+    assert len(_attempts(turn_id)) == 3
+    for _ in range(3):
+        assert worker.dispatch_next_whatsapp_outbound_attempt(tenant_id=tenant_id).status == "accepted"
     assert worker.dispatch_next_whatsapp_outbound_attempt(tenant_id=tenant_id).status == "idle"
     assert [_body(call["json"]) for call in environment.calls["post"]] == _bodies(turn_id)
     assert environment.calls["twilio"] == 0

@@ -74,7 +74,8 @@ class MetaConversationSink:
             self.unit.fail(error.code if isinstance(error, MetaRuntimeError) else "meta_configured_media_unverified")
         return MetaReplyContent("sticker" if role == "welcome_sticker" else "image", "", media=reference)
 
-    def emit_welcome(self, *, greeting, menu: MetaReplyContent, configured_sticker_url=None):
+    def emit_welcome(self, *, greeting, menu: MetaReplyContent, configured_sticker_url=None,
+                     sticker: MetaReplyContent | None = None):
         """Explicit current greeting -> configured sticker -> complete menu.
 
         Greeting/menu come from the existing server welcome producer. No intent
@@ -84,6 +85,8 @@ class MetaConversationSink:
         additions = [MetaReplyContent("text", greeting)]
         if configured_sticker_url:
             additions.append(self._media("welcome_sticker", configured_sticker_url))
+        elif isinstance(sticker, MetaReplyContent) and sticker.kind == "sticker_link":
+            additions.append(sticker)
         if not isinstance(menu, MetaReplyContent) or not isinstance(menu.kind, str) or menu.kind not in {"text", "interactive_list", "interactive_buttons"}:
             self.unit.fail("meta_welcome_menu_projection_required")
         additions.append(menu)

@@ -32,6 +32,28 @@ def _tappable_menu(sink, menu, buttons):
     return item
 
 
+STICKER_ORIGIN = "https://api.chatboc.ar"
+
+
+def _welcome_sticker(sink, tenant):
+    """The organization's welcome sticker by link from our own static folder, or None."""
+    from flask import current_app
+    from services.meta_whatsapp_outbox import _reply_messages
+
+    config = tenant.configuracion if isinstance(tenant.configuracion, dict) else {}
+    if config.get("meta_welcome_sticker_enabled") is False:
+        return None
+    path = config.get("WELCOME_MEDIA_URL") or current_app.config.get("WELCOME_MEDIA_URL")
+    if not isinstance(path, str) or not path.startswith("/static/welcome/") or not path.endswith(".webp"):
+        return None
+    item = MetaReplyContent("sticker_link", "", params={"url": STICKER_ORIGIN + path})
+    try:
+        _reply_messages(item, sink.unit.contact_identity[1:])
+    except Exception:
+        return None
+    return item
+
+
 def try_execute_meta_welcome(turn, sink):
     """Handle existing greeting/menu commands without consuming active answers."""
     from services.municipio_responder import (
@@ -108,6 +130,7 @@ def try_execute_meta_welcome(turn, sink):
                     if option["action_id"] in MENU_BUTTON_IDS)
     if menu.startswith("Podés usar estas opciones") and 1 <= len(buttons) <= 3:
         content = _tappable_menu(sink, menu, buttons) or content
-    sink.emit_welcome(greeting=payload["message_body"], menu=content)
+    sticker = _welcome_sticker(sink, tenant) if menu.startswith("Podés usar estas opciones") else None
+    sink.emit_welcome(greeting=payload["message_body"], menu=content, sticker=sticker)
     unit.require_turn(turn)
     return True

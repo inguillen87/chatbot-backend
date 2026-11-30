@@ -647,7 +647,8 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
                             and try_execute_meta_survey(turn, sink)):
                         pass  # A tap on a survey list or answer button: same path as typing it.
                     elif (tenant.tipo == "municipio"
-                          and incoming.get("selection") == "menu:reclamo"
+                          and (incoming.get("selection") == "menu:reclamo"
+                               or str(incoming.get("selection") or "").startswith("reclamo_cat:"))
                           and try_execute_municipal_meta_claim_draft(turn, sink)):
                         pass  # The welcome "Iniciar reclamo" button: same draft as typing it.
                     elif not try_execute_meta_store(turn, sink):

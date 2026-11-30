@@ -8604,14 +8604,37 @@ def _advance_native_meta_claim_confirmation(handler, candidate, body, sink):
             f"\n\nPara registrarlo, escribí CONFIRMAR {code}. El código vence en 10 minutos.")
 
 
+def _emit_category_list(sink, names) -> bool:
+    """Categories as a tappable list (typing the name keeps working). False when it does not fit."""
+    from services.meta_whatsapp_outbox import MetaReplyContent, _reply_messages
+
+    def short(text, limit):
+        text = " ".join(str(text).split())
+        return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+    rows = tuple({"id": f"reclamo_cat:{index}", "title": short(name, 24)}
+                 | ({"description": short(name, 72)} if len(name) > 24 else {})
+                 for index, name in enumerate(names[:10]))
+    item = MetaReplyContent("interactive_list", "¿De qué se trata tu reclamo? Elegí una categoría "
+                            "o escribila.", rows=rows)
+    try:
+        _reply_messages(item, sink.unit.contact_identity[1:])
+    except Exception:
+        return False
+    sink._extend((item,))
+    return True
+
+
 def try_execute_municipal_meta_claim_draft(turn, sink) -> bool:
     """Advance an explicit text draft with declared text or signed GPS."""
     unit = turn.unit_of_work
     private = private_municipal_arguments(unit, turn.durable_claim.turn_id)
     # The welcome button "Iniciar reclamo" opens the same draft as typing it.
-    menu_tap = (unit.claim.message_kind == "interactive"
-                and (unit.claim.payload.get("input") or {}).get("selection") == "menu:reclamo")
-    if not private or (unit.claim.message_kind not in {"text", "location"} and not menu_tap):
+    selection = (unit.claim.payload.get("input") or {}).get("selection") \
+        if unit.claim.message_kind == "interactive" else None
+    menu_tap = selection == "menu:reclamo"
+    category_tap = isinstance(selection, str) and re.fullmatch(r"reclamo_cat:\d{1,2}", selection) is not None
+    if not private or (unit.claim.message_kind not in {"text", "location"} and not menu_tap and not category_tap):
         return False
     unit.require_turn(turn)
     tenant = turn.tenant_profile
@@ -8651,6 +8674,9 @@ def try_execute_municipal_meta_claim_draft(turn, sink) -> bool:
         not active or flow.get("state") != ReclamoState.ESPERANDO_DIRECCION.name
     ):
         return False
+    if category_tap and (not active or flow.get("state") != ReclamoState.ESPERANDO_CATEGORIA.name):
+        sink.emit_text("Esa opción ya no corresponde. Escribí MENÚ para empezar de nuevo.")
+        return True
     body = "iniciar reclamo" if menu_tap else turn.message_body.strip()
     if not active:
         if _META_CLAIM_CONFIRMATION_TEXT.fullmatch(body):
@@ -8664,6 +8690,14 @@ def try_execute_municipal_meta_claim_draft(turn, sink) -> bool:
         if started is None:
             return False
     handler = municipal_handler(ReclamoFlowHandler, context, session, **private)
+    if category_tap:
+        # A tapped category is the same as typing its current name.
+        names = [row["name"] for row in ((handler._current_category_authority() or {}).get("options") or ())][:10]
+        index = int(selection.split(":", 1)[1])
+        if not 0 <= index < len(names):
+            sink.emit_text("Esa categoría ya no está disponible. Escribí el nombre de la categoría.")
+            return True
+        body = names[index]
     draft = handler.flow_context
     values = draft["datos_reclamo"]
     draft["meta_text_draft_v1"] = True
@@ -8721,10 +8755,13 @@ def try_execute_municipal_meta_claim_draft(turn, sink) -> bool:
             draft.pop("meta_claim_confirmation", None)
             draft["state"] = ReclamoState.ESPERANDO_CATEGORIA.name
             authority = handler._current_category_authority() or {}
-            options = ", ".join(row["name"] for row in authority.get("options", ())[:8])
+            names = [row["name"] for row in authority.get("options", ())][:10]
+            options = ", ".join(names[:8])
             reply = "Escribí el nombre de la categoría del reclamo."
             if options:
                 reply += f" Opciones: {options}."
+            if names and _emit_category_list(sink, names):
+                reply = None
         elif not values.get("descripcion"):
             draft["state"] = ReclamoState.ESPERANDO_DESCRIPCION.name
             reply = "Contame brevemente qué está pasando."

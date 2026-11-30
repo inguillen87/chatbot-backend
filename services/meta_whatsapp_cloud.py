@@ -275,6 +275,19 @@ def media_payload(*, recipient: str, kind: str, media_id: str) -> dict:
                 type=kind, **{kind: {"id": meta_id(media_id)}})
 
 
+# The welcome sticker is delivered by link, only from the platform's own static
+# welcome folder (a 512x512 WebP the repository ships). Never an arbitrary URL.
+_STICKER_LINK = re.compile(r"https://api\.chatboc\.ar/static/welcome/[a-z0-9][a-z0-9-]{0,63}\.webp")
+
+
+def sticker_link_payload(*, recipient: str, link: str) -> dict:
+    if (not isinstance(recipient, str) or not _RECIPIENT.fullmatch(recipient)
+            or not isinstance(link, str) or not _STICKER_LINK.fullmatch(link)):
+        raise MetaContractError("meta_sticker_payload_invalid")
+    return dict(messaging_product="whatsapp", recipient_type="individual", to=recipient,
+                type="sticker", sticker={"link": link})
+
+
 # A document is delivered by link, and only from the platform's own public
 # source route: tenant, published source and exact published revision.
 _DOCUMENT_LINK = re.compile(
@@ -355,6 +368,8 @@ def send_once(*, binding_loader: Callable[[], VerifiedMetaBinding], payload: dic
             safe = text_payload(recipient=payload["to"], body=payload["text"]["body"])
         elif payload.get("type") == "interactive":
             safe = rebuild_interactive(payload["interactive"], payload["to"])
+        elif payload.get("type") == "sticker" and "link" in (payload.get("sticker") or {}):
+            safe = sticker_link_payload(recipient=payload["to"], link=payload["sticker"]["link"])
         elif payload.get("type") in {"image", "sticker"}:
             kind = payload["type"]
             safe = media_payload(recipient=payload["to"], kind=kind, media_id=payload[kind]["id"])
