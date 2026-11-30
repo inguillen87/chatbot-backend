@@ -84,10 +84,12 @@ def try_execute_meta_welcome(turn, sink):
     if not isinstance(unit, ConversationUnitOfWork):
         raise ConversationUnitOfWorkError("meta_welcome_owner_required")
     unit.require_turn(turn)
-    if unit.claim.message_kind != "text":
+    from services.whatsapp_conversation_uow import claim_text
+    spoken = claim_text(unit)
+    if spoken is None:
         return False
     body = turn.message_body
-    if not isinstance(body, str) or body != unit.claim.payload["input"]["text"]:
+    if not isinstance(body, str) or body != spoken:
         unit.fail("meta_welcome_input_mismatch")
     normalized = normalizar_texto(body).strip()
     if normalized not in SIMPLE_GREETINGS | RETURN_TO_MAIN_MENU_NORMALIZED:

@@ -723,7 +723,8 @@ def execute_municipal_meta_text_followup(turn: ConversationTurn, sink: Conversat
     from services.whatsapp_conversation_uow import ConversationUnitOfWorkError
 
     unit = _conversation_unit(turn)
-    if unit is None or unit.claim.message_kind != "text":
+    if unit is None or not (unit.claim.message_kind == "text" or (
+            unit.claim.message_kind == "audio" and isinstance(getattr(unit, "voice_transcript", None), str))):
         raise ConversationUnitOfWorkError("meta_municipal_followup_unit_required")
     tenant = turn.tenant_profile
     if (tenant.tipo != "municipio" or tenant.municipio_id != turn.owner_user.id
