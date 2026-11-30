@@ -636,7 +636,12 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
                     )
                     unit.require_turn(turn)
                     sink = MetaConversationSink(unit)
-                    if not try_execute_meta_store(turn, sink):
+                    from services.meta_whatsapp_survey import selection_text
+                    if (tenant.tipo == "municipio"
+                            and selection_text(incoming.get("selection")) is not None
+                            and try_execute_meta_survey(turn, sink)):
+                        pass  # A tap on a survey list or answer button: same path as typing it.
+                    elif not try_execute_meta_store(turn, sink):
                         sink.emit_text("No pude leer esa opción. Escribí MENÚ para ver las opciones.")
                     committed = unit.commit_reply(sink.bundle(), runtime=runtime)
                     return result("completed", outbound_count=len(committed.receipt.outbound_attempt_ids))
