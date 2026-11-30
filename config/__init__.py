@@ -1163,6 +1163,8 @@ class Config:
         "SURVEY_SYNTHETIC_SEED_TENANT_IDS",
         "",
     )
+    # Organizations whose own admins see one-click demonstrations (others: only the superadmin).
+    SURVEY_SHOWCASE_OPEN_TENANT_IDS = os.getenv("SURVEY_SHOWCASE_OPEN_TENANT_IDS", "48")
     # Staged jurisdiction rollout. ``observe`` preserves legacy reads/writes;
     # enforcement is restricted to an explicit tenant-id canary allowlist.
     SURVEY_JURISDICTION_GATE_MODE = os.getenv(
