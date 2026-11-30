@@ -54,9 +54,16 @@ class Respondent:
     submitted_at: datetime | None = None
 
 
+# How people write a category in the population table vs how the form stored it.
+SYNONYMS = {"mujer": "femenino", "mujeres": "femenino", "f": "femenino", "female": "femenino",
+            "varon": "masculino", "varones": "masculino", "hombre": "masculino", "hombres": "masculino",
+            "m": "masculino", "male": "masculino", "no binario": "no_binario", "no binarie": "no_binario"}
+
+
 def _norm(value: Any) -> str:
     text = unicodedata.normalize("NFD", str(value or "")).encode("ascii", "ignore").decode()
-    return " ".join(text.casefold().split())
+    text = " ".join(text.casefold().split())
+    return SYNONYMS.get(text, text)
 
 
 # ---------------------------------------------------------------- weighting
@@ -446,6 +453,24 @@ def _respondents(encuesta: Any, responses: Sequence[Any]) -> list[Respondent]:
     return people
 
 
+COMPOSITION_FIELDS = ("genero", "rango_etario", "barrio")
+COMPOSITION_LABELS = {"femenino": "Mujeres", "masculino": "Varones", "no_binario": "No binarie"}
+
+
+def composition(sample: Sequence[Respondent], *, top: int = 10) -> dict[str, list[dict[str, Any]]]:
+    """Who answered, by sex, age and neighbourhood: what a population table is compared against."""
+    result: dict[str, list[dict[str, Any]]] = {}
+    for field in COMPOSITION_FIELDS:
+        counts = Counter(_norm(r.profile.get(field)) for r in sample if r.profile.get(field) not in (None, ""))
+        known = sum(counts.values())
+        if not known:
+            continue
+        result[field] = [{"category": COMPOSITION_LABELS.get(key, key.capitalize() if field == "genero" else key),
+                          "key": key, "count": count, "share": round(count / known, 4)}
+                         for key, count in counts.most_common(top)]
+    return result
+
+
 def build_inference(encuesta: Any, responses: Sequence[Any], config: Mapping[str, Any], *,
                     organization: str = "", design: str = "unknown") -> dict[str, Any]:
     """Weighted results with intervals, quality and the technical sheet for one survey."""
@@ -484,6 +509,7 @@ def build_inference(encuesta: Any, responses: Sequence[Any], config: Mapping[str
         weighting=[v.get("label") or FIELD_LABELS.get(v["field"], v["field"]) for v in variables],
         confidence=confidence, excluded=excluded, design=design)
     return {
+        "composition": composition(sample),
         "design": design,
         "inference_authorized": design == "probability",
         "contract_version": "surveys.inference.v1",
