@@ -5922,3 +5922,52 @@ def _calculate_live_results_impl(
     }
     _public_live_cache_put(cache_key, payload)
     return payload
+
+
+
+def get_inference(encuesta_id: int, filtros: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Weighted results, intervals, data quality and technical sheet (see encuestas_inferencia)."""
+    from models import TenantProfile
+    from services import encuestas_inferencia as inference
+
+    encuesta = get_encuesta(encuesta_id)
+    tenant = db.session.get(TenantProfile, int(encuesta.tenant_id))
+    config = inference.survey_config(tenant, encuesta.id) if tenant is not None else {}
+    snapshot = _get_response_snapshot(encuesta, filtros)
+    responses = list(snapshot["sample"])
+    payload = inference.build_inference(encuesta, responses, config,
+                                        organization=str(getattr(tenant, "nombre", "") or ""),
+                                        design=_declared_design(encuesta))
+    payload["sample"]["population_size"] = int(snapshot["population_size"])
+    payload["sample"]["sampled"] = int(snapshot["population_size"]) > len(responses)
+    return payload
+
+
+def save_inference_config(encuesta_id: int, raw: Dict[str, Any]) -> Dict[str, Any]:
+    from models import TenantProfile
+    from services import encuestas_inferencia as inference
+
+    encuesta = get_encuesta(encuesta_id)
+    tenant = db.session.get(TenantProfile, int(encuesta.tenant_id))
+    if tenant is None:
+        raise EncuestaError("Encuesta sin organización", status_code=404)
+    try:
+        config = inference.clean_config(raw, {q.id for q in encuesta.preguntas})
+    except ValueError as exc:
+        raise EncuestaError(str(exc), status_code=422) from exc
+    inference.save_config(tenant, encuesta.id, config)
+    return config
+
+
+def _declared_design(encuesta: EncEncuesta) -> str:
+    """The sample design the person responsible declared in the methodology sheet (verified history)."""
+    from services import survey_methodology
+
+    if not survey_methodology.methodology_enabled():
+        return "unknown"
+    try:
+        payload = survey_methodology._payload(encuesta, available=True)
+    except EncuestaError:
+        return "unknown"
+    design = (payload.get("profile") or {}).get("fields", {}).get("design")
+    return design if design in {"probability", "nonprobability", "census"} else "unknown"
