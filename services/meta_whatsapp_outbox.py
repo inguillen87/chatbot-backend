@@ -60,6 +60,9 @@ class MetaReplyContent:
     body: str
     rows: tuple[Mapping[str, str], ...] = ()
     media: MetaMediaReference | None = None
+    # interactive_flow: flow_id, cta, token, screen, draft · interactive_cta: label, url.
+    # interactive_buttons uses rows as [{"id", "title"}].
+    params: Mapping[str, object] | None = None
 
 
 @dataclass(frozen=True)
@@ -212,6 +215,16 @@ def _reply_payload(reply: MetaReplyContent, recipient: str):
         raise MetaRuntimeError("meta_reply_content_required")
     if reply.kind == "text" and not reply.rows and reply.media is None:
         return cloud.text_payload(recipient=recipient, body=reply.body)
+    if reply.kind == "interactive_flow" and reply.media is None and not reply.rows and isinstance(reply.params, Mapping):
+        p = reply.params
+        return cloud.flow_payload(recipient=recipient, body=reply.body, flow_id=p.get("flow_id"), cta=p.get("cta"),
+                                  token=p.get("token"), screen=p.get("screen"), draft=p.get("draft") is True)
+    if reply.kind == "interactive_cta" and reply.media is None and not reply.rows and isinstance(reply.params, Mapping):
+        return cloud.cta_url_payload(recipient=recipient, body=reply.body, label=reply.params.get("label"),
+                                     url=reply.params.get("url"))
+    if reply.kind == "interactive_buttons" and reply.media is None and reply.params is None:
+        return cloud.reply_buttons_payload(recipient=recipient, body=reply.body,
+            buttons=tuple((row.get("id"), row.get("title")) for row in reply.rows))
     if reply.kind == "interactive_list" and reply.media is None:
         return cloud.list_payload(recipient=recipient, body=reply.body,
                                   rows=tuple(copy.deepcopy(reply.rows)))
@@ -274,13 +287,7 @@ def _validate_envelope(payload, now):
         if message.get("type") == "text":
             safe = cloud.text_payload(recipient=source["recipient"], body=message["text"]["body"])
         elif message.get("type") == "interactive":
-            item = message["interactive"]
-            sections = item["action"]["sections"]
-            if item["type"] != "list" or len(sections) != 1:
-                raise ValueError
-            safe = cloud.list_payload(recipient=source["recipient"], body=item["body"]["text"],
-                rows=tuple(sections[0]["rows"]), button=item["action"]["button"],
-                section=sections[0]["title"])
+            safe = cloud.rebuild_interactive(message["interactive"], source["recipient"])
         elif message.get("type") in {"image", "sticker"}:
             reference = parse_media_reference(payload["media_reference"], now=now)
             if ((reference.tenant_id, reference.connection_id, reference.sender_id,

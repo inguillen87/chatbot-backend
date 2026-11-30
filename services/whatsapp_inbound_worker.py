@@ -609,7 +609,7 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
                     unit.fail("meta_inbound_payload_digest_mismatch")
                 source = claim.payload["reference"]["source"]
                 kind = claim.message_kind
-                if kind not in {"text", "location"} or source["content_type"] != kind:
+                if kind not in {"text", "location", "interactive"} or source["content_type"] != kind:
                     unit.fail("meta_inbound_worker_kind_unsupported")
                 tenant = session.get(TenantProfile, claim.tenant_id)
                 context = session.get(ChatSessionContext, claim.chat_session_id)
@@ -617,6 +617,29 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
                 if owner is None:
                     unit.fail("meta_inbound_owner_missing")
                 incoming = claim.payload["input"]
+                if kind == "interactive":
+                    # Buttons and Flows belong to the store (when this organization
+                    # turned it on). Anything else gets a plain way back.
+                    from services.meta_whatsapp_store import try_execute_meta_store
+                    tenant = session.get(TenantProfile, claim.tenant_id)
+                    context = session.get(ChatSessionContext, claim.chat_session_id)
+                    owner = session.get(User, context.user_id)
+                    if owner is None:
+                        unit.fail("meta_inbound_owner_missing")
+                    turn = ConversationTurn(
+                        owner_user=owner, tenant_profile=tenant, tenant_id=claim.tenant_id,
+                        end_user=None, session_context=context, chat_session_id=claim.chat_session_id,
+                        contact_identity=unit.contact_identity, message_body="",
+                        location=None, action_id=None,
+                        source_event_id=claim.provider_message_sid, durable_claim=claim,
+                        mode=ConversationMode(False, False), unit_of_work=unit,
+                    )
+                    unit.require_turn(turn)
+                    sink = MetaConversationSink(unit)
+                    if not try_execute_meta_store(turn, sink):
+                        sink.emit_text("No pude leer esa opción. Escribí MENÚ para ver las opciones.")
+                    committed = unit.commit_reply(sink.bundle(), runtime=runtime)
+                    return result("completed", outbound_count=len(committed.receipt.outbound_attempt_ids))
                 location = None
                 if kind == "location":
                     lat, lon = incoming["location"]
@@ -631,7 +654,10 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
                 )
                 unit.require_turn(turn)
                 sink = MetaConversationSink(unit)
-                if tenant.tipo == "pyme":
+                from services.meta_whatsapp_store import try_execute_meta_store
+                if kind == "text" and try_execute_meta_store(turn, sink):
+                    pass  # TIENDA, LISTO, PEDIDO, VACIAR: this organization's own store.
+                elif tenant.tipo == "pyme":
                     execute_pyme_meta_text_turn(turn, sink)
                 else:
                     context_data = context.context_data

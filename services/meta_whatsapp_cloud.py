@@ -237,6 +237,31 @@ def reply_buttons_payload(*, recipient: str, body: str, buttons: tuple[tuple[str
             "action": {"buttons": items}})
 
 
+def rebuild_interactive(item: dict, recipient: str) -> dict:
+    """The allowlisted interactive message rebuilt from its parts: list, flow, link button, buttons.
+
+    Every place that checks an interactive message before Meta (the outbox
+    envelope and the send) uses this one function, so they accept the same set."""
+    kind = item["type"]
+    if kind == "flow":
+        params = item["action"]["parameters"]
+        return flow_payload(recipient=recipient, body=item["body"]["text"],
+            flow_id=params["flow_id"], cta=params["flow_cta"], token=params["flow_token"],
+            screen=params["flow_action_payload"]["screen"], draft=params.get("mode") == "draft")
+    if kind == "cta_url":
+        params = item["action"]["parameters"]
+        return cta_url_payload(recipient=recipient, body=item["body"]["text"],
+            label=params["display_text"], url=params["url"])
+    if kind == "button":
+        return reply_buttons_payload(recipient=recipient, body=item["body"]["text"],
+            buttons=tuple((b["reply"]["id"], b["reply"]["title"]) for b in item["action"]["buttons"]))
+    sections = item["action"]["sections"]
+    if len(sections) != 1 or kind != "list":
+        raise ValueError
+    return list_payload(recipient=recipient, body=item["body"]["text"],
+        rows=tuple(sections[0]["rows"]), button=item["action"]["button"], section=sections[0]["title"])
+
+
 def media_payload(*, recipient: str, kind: str, media_id: str) -> dict:
     """Native media ID only; asset authority is a separate server/outbox fence.
 
@@ -329,26 +354,7 @@ def send_once(*, binding_loader: Callable[[], VerifiedMetaBinding], payload: dic
         if payload.get("type") == "text":
             safe = text_payload(recipient=payload["to"], body=payload["text"]["body"])
         elif payload.get("type") == "interactive":
-            item = payload["interactive"]
-            if item["type"] == "flow":
-                params = item["action"]["parameters"]
-                safe = flow_payload(recipient=payload["to"], body=item["body"]["text"],
-                    flow_id=params["flow_id"], cta=params["flow_cta"], token=params["flow_token"],
-                    screen=params["flow_action_payload"]["screen"], draft=params.get("mode") == "draft")
-            elif item["type"] == "cta_url":
-                params = item["action"]["parameters"]
-                safe = cta_url_payload(recipient=payload["to"], body=item["body"]["text"],
-                    label=params["display_text"], url=params["url"])
-            elif item["type"] == "button":
-                safe = reply_buttons_payload(recipient=payload["to"], body=item["body"]["text"],
-                    buttons=tuple((b["reply"]["id"], b["reply"]["title"]) for b in item["action"]["buttons"]))
-            else:
-                sections = item["action"]["sections"]
-                if len(sections) != 1 or item["type"] != "list":
-                    raise ValueError
-                safe = list_payload(recipient=payload["to"], body=item["body"]["text"],
-                    rows=tuple(sections[0]["rows"]), button=item["action"]["button"],
-                    section=sections[0]["title"])
+            safe = rebuild_interactive(payload["interactive"], payload["to"])
         elif payload.get("type") in {"image", "sticker"}:
             kind = payload["type"]
             safe = media_payload(recipient=payload["to"], kind=kind, media_id=payload[kind]["id"])
