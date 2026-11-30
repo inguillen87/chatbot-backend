@@ -128,16 +128,15 @@ class MetaConversationSink:
             header = resolve_whatsapp_receipt_header(tenant, public_base_url=base)
             config = tenant.configuracion if isinstance(tenant.configuracion, dict) else {}
             explicit = config.get("whatsapp_receipt_header")
-            if explicit is not None and (not isinstance(explicit, dict) or type(explicit.get("enabled", True)) is not bool):
-                self.unit.fail("meta_configured_header_unverified")
-            if (isinstance(explicit, dict) and explicit.get("enabled", True) is True and not header):
-                self.unit.fail("meta_configured_header_unverified")
-        # The branded header goes only when its Meta upload is verified; an
-        # unregistered image must never cancel the claim itself.
-        if header and not (isinstance(explicit, dict) and explicit.get("enabled", True) is True):
+        # The branded header goes only when its Meta upload is verified. A missing
+        # or unregistered image (even when configured) must never cancel the claim:
+        # the receipt with number and PIN is what the person needs.
+        if header:
             try:
                 load_verified_media_reference(identity, "receipt_header", session=db.session(), now=self.unit.clock())
             except Exception:
+                current_app.logger.warning("[META_RECEIPT] header skipped: media reference unverified explicit=%s",
+                                           isinstance(explicit, dict))
                 header = None
         additions = [self._media("receipt_header", header)] if header else []
         # Keep the full primary receipt (tracking with PIN) and its distinct
