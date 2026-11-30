@@ -1166,10 +1166,13 @@ def _synthetic_seed_tenant_allowlist() -> Optional[frozenset[int]]:
 
 
 def _demo_seed_actor_is_authorized(user: Any) -> bool:
-    role = str(getattr(user, "rol", "") or "").strip().lower()
-    if role == "admin":
+    # Canonical roles: an organization admin stored under a legacy alias is still its admin.
+    from utils.roles import ROLE_SUPERADMIN, ROLE_TENANT_ADMIN, canonical_role
+
+    role = canonical_role(getattr(user, "rol", None))
+    if role == ROLE_TENANT_ADMIN:
         return True
-    if role == "super_admin":
+    if role == ROLE_SUPERADMIN:
         return is_authorized_superadmin_user(user)
     return False
 
