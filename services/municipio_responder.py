@@ -8634,7 +8634,9 @@ def try_execute_municipal_meta_claim_draft(turn, sink) -> bool:
         if unit.claim.message_kind == "interactive" else None
     menu_tap = selection == "menu:reclamo"
     category_tap = isinstance(selection, str) and re.fullmatch(r"reclamo_cat:\d{1,2}", selection) is not None
-    if not private or (unit.claim.message_kind not in {"text", "location"} and not menu_tap and not category_tap):
+    voice = unit.claim.message_kind == "audio" and isinstance(getattr(unit, "voice_transcript", None), str)
+    if not private or (unit.claim.message_kind not in {"text", "location"} and not menu_tap
+                       and not category_tap and not voice):
         return False
     unit.require_turn(turn)
     tenant = turn.tenant_profile

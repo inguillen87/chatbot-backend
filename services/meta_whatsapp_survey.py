@@ -187,7 +187,8 @@ def try_execute_meta_survey(turn, sink):
     if not isinstance(unit, ConversationUnitOfWork):
         raise ConversationUnitOfWorkError("meta_survey_owner_required")
     unit.require_turn(turn)
-    if unit.claim.message_kind not in {"text", "interactive"} or turn.tenant_profile.tipo != "municipio":
+    voice = unit.claim.message_kind == "audio" and isinstance(getattr(unit, "voice_transcript", None), str)
+    if (unit.claim.message_kind not in {"text", "interactive"} and not voice) or turn.tenant_profile.tipo != "municipio":
         return False
     if unit.claim.message_kind == "interactive":
         text = selection_text((unit.claim.payload.get("input") or {}).get("selection"))

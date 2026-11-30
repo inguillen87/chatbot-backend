@@ -426,3 +426,43 @@ def test_welcome_buttons_open_surveys_and_the_claim_draft_like_typing(study):
 
     _, again = tap(env, "menu:reclamo", "welcome-tap-claim-again", title="Iniciar reclamo")
     assert "Ya tenés un reclamo en curso" in _body(again[0])
+
+
+def voice(env, suffix):
+    """A signed voice note: Meta sends only its media ID."""
+    import hashlib, hmac
+    from models import WhatsAppInboundTurn
+    from tests.test_meta_whatsapp_inbound_worker import APP_SECRETS_KEY
+
+    message = {"id": f"wamid.survey/{suffix}+=", "from": CONTACT, "timestamp": str(env.now - 30), "type": "audio",
+               "audio": {"id": "1234567890", "mime_type": "audio/ogg; codecs=opus",
+                         "sha256": "a" * 64, "voice": True}}
+    doc = {"object": "whatsapp_business_account", "entry": [{"id": WABA, "changes": [{"field": "messages", "value": {
+        "messaging_product": "whatsapp", "metadata": {"phone_number_id": PHONE}, "messages": [message]}}]}]}
+    raw = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode()
+    signature = "sha256=" + hmac.new(env.app.config[APP_SECRETS_KEY][APP].encode(), raw, hashlib.sha256).hexdigest()
+    response = env.app.test_client().post(f"/webhook/meta/whatsapp/{APP}", data=raw,
+                                          content_type="application/json", headers={"X-Hub-Signature-256": signature})
+    assert response.status_code == 200, response.get_json()
+    db.session.commit()
+    result = worker.process_whatsapp_inbound_stream(tenant_id=env.tenant.id, limit=1)
+    assert result["completed"] == 1, result
+    row = WhatsAppInboundTurn.query.filter_by(provider="meta", provider_message_sid=message["id"]).one()
+    attempts = WhatsAppOutboundAttempt.query.filter_by(inbound_turn_id=row.id).order_by(WhatsAppOutboundAttempt.id).all()
+    return row, [attempt.payload_json["message"] for attempt in attempts]
+
+
+def test_a_voice_note_is_answered_like_the_same_words_typed(study, monkeypatch):
+    env, _, _, _ = study
+    monkeypatch.setattr(worker, "_transcribe_meta_voice_note", lambda claim, runtime: ("hola", None))
+    row, replies = voice(env, "voice-hello")
+    assert row.status == "completed"
+    assert [m["type"] for m in replies][:3] == ["text", "sticker", "interactive"]
+
+
+def test_an_unreadable_voice_note_gets_a_clear_way_forward(study, monkeypatch):
+    env, _, _, _ = study
+    monkeypatch.setattr(worker, "_transcribe_meta_voice_note", lambda claim, runtime: (None, "tdf_audio_unavailable"))
+    row, replies = voice(env, "voice-unclear")
+    assert row.status == "completed" and len(replies) == 1
+    assert "nota de voz" in _body(replies[0]) and "MENÚ" in _body(replies[0])

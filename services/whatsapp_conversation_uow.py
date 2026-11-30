@@ -25,6 +25,16 @@ from services.whatsapp_inbound_turns import InboundTurnClaim
 from services.whatsapp_provider_policy import WhatsAppProviderPolicyError, whatsapp_provider_config
 
 
+def claim_text(unit):
+    """What the person said this turn: typed text, or the transcript of a voice note."""
+    claim = unit.claim
+    if claim.message_kind == "text":
+        return claim.payload["input"]["text"]
+    if claim.message_kind == "audio" and isinstance(getattr(unit, "voice_transcript", None), str):
+        return unit.voice_transcript
+    return None
+
+
 class ConversationUnitOfWorkError(RuntimeError):
     """A fixed reason code only; never raw SQL/provider input."""
 
@@ -69,6 +79,8 @@ class ConversationUnitOfWork:
             if getattr(driver, "in_transaction", None) is not True:
                 raise ConversationUnitOfWorkError("conversation_uow_physical_transaction_required")
         self.session, self.transaction, self.claim = session, transaction, claim
+        # In-memory transcript of this turn's voice note; never persisted.
+        self.voice_transcript = None
         self.clock = clock or (lambda: int(time.time()))
         self._phase, self._violation, self._entered = "created", None, False
         self._finalizer_savepoint = None

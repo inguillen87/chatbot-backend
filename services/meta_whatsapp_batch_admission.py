@@ -45,7 +45,7 @@ from services.whatsapp_inbound_turns import (
 
 CONTRACT = "meta.raw_batch_admission.v1"
 _PHONE = re.compile(r"[1-9][0-9]{7,14}\Z")
-_SUPPORTED = frozenset({"text", "interactive", "location"})
+_SUPPORTED = frozenset({"text", "interactive", "location", "audio"})
 _PROGRESS = {"accepted": 0, "sent": 1, "delivered": 2, "read": 3}
 _STATE_KEY = "chatboc.meta_raw_batch_admission.rollback_required.v1"
 _HOOK_KEY = "chatboc.meta_raw_batch_admission.guard_installed.v1"
@@ -154,8 +154,8 @@ def _projection(item, binding, now):
             or not cloud._WAMID.fullmatch(item.message_id)
             or not _PHONE.fullmatch(item.contact)
             or type(item.timestamp) is not int or not 0 <= item.timestamp <= now
-            or any(value is not None for value in
-                   (item.media_id, item.media_mime_type, item.media_sha256))):
+            or (item.content_type != "audio" and any(value is not None for value in
+                   (item.media_id, item.media_mime_type, item.media_sha256)))):
         raise MetaBatchAdmissionError("meta_batch_message_unsupported")
     incoming = {"text": item.text, "selection": item.selection,
                 "location": item.location, "media_id": item.media_id}
@@ -165,6 +165,11 @@ def _projection(item, binding, now):
     elif item.content_type == "interactive":
         valid = (isinstance(item.selection, str) and 1 <= len(item.selection) <= 256
                  and item.text is None and item.location is None)
+    elif item.content_type == "audio":
+        # A voice note: only Meta's media ID is kept; the recording is fetched
+        # (and its hash re-checked) when the turn is answered, never stored.
+        valid = (isinstance(item.media_id, str) and re.fullmatch(r"[1-9][0-9]{0,39}", item.media_id) is not None
+                 and item.text is None and item.selection is None and item.location is None)
     else:
         point = item.location
         valid = (isinstance(point, (tuple, list)) and len(point) == 2

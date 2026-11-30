@@ -102,7 +102,7 @@ def _download(url, token, *, deadline):
 
 def transcribe_meta_voice_note(event, *, cfg, binding_loader, now,
                                metadata_request, metadata_parser,
-                               download=None, transcriber=None):
+                               download=None, transcriber=None, expected_sender=None):
     """After receipt/allowlist/window checks, validate media and transcribe once.
 
     Every network stage re-reads the original credential revision and sender.
@@ -112,9 +112,10 @@ def transcribe_meta_voice_note(event, *, cfg, binding_loader, now,
     deadline = time.monotonic() + TOTAL_SECONDS
     if (event.content_type != "audio" or not isinstance(event.media_id, str)
             or not _ID.fullmatch(event.media_id)
-            or (event.sender.tenant_id, event.sender.app_id, event.sender.waba_id,
-                event.sender.phone_number_id, event.sender.environment) !=
-               (46, "1719510329487224", "2192778428137676", "1137550632773388", "sandbox")):
+            or ((event.sender != expected_sender) if expected_sender is not None else
+                ((event.sender.tenant_id, event.sender.app_id, event.sender.waba_id,
+                  event.sender.phone_number_id, event.sender.environment) !=
+                 (46, "1719510329487224", "2192778428137676", "1137550632773388", "sandbox")))):
         raise TdfAudioError("tdf_audio_binding_invalid")
     if not isinstance(event.media_mime_type, str) or event.media_mime_type.split(";", 1)[0].strip().lower() != _MIME:
         raise TdfAudioError("tdf_audio_format_unsupported")

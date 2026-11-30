@@ -573,6 +573,56 @@ def _stage_meta_contact_interaction(turn):
         unit.fail("meta_inbound_crm_write_failed", exc)
 
 
+def _transcribe_meta_voice_note(claim, runtime):
+    """(transcript, None) or (None, reason). Runs before the conversation transaction.
+
+    Same validated download/hash/Opus checks and private transcriber as the TDF pilot;
+    the recording and transcript stay in memory for this turn only.
+    """
+    from types import SimpleNamespace
+    from sqlalchemy.orm import Session
+    from services import tdf_meta_audio
+    from services.meta_whatsapp_outbox import _identity
+    from services.meta_whatsapp_runtime import GRAPH_VERSION_KEY, _object_response
+
+    try:
+        reference = claim.payload["reference"]
+        identity = _identity(reference["identity"])
+        source = reference["source"]
+        with Session(bind=db.engine) as active:
+            observed = runtime.load_binding(identity, session=active)
+
+        def binding_loader():
+            with Session(bind=db.engine) as active:
+                return runtime.recheck_local_binding(observed, session=active)
+
+        event = SimpleNamespace(content_type="audio", media_id=claim.payload["input"]["media_id"],
+                                media_mime_type="audio/ogg", media_sha256=None, sender=identity,
+                                timestamp=int(source["timestamp"]))
+        text = tdf_meta_audio.transcribe_meta_voice_note(
+            event, cfg={"GRAPH_VERSION": runtime.config.get(GRAPH_VERSION_KEY, "v25.0")},
+            binding_loader=binding_loader, now=runtime.now,
+            metadata_request=runtime.get, metadata_parser=_object_response,
+            expected_sender=identity)
+        return text, None
+    except tdf_meta_audio.TdfAudioError as error:
+        return None, str(error)
+    except Exception:
+        return None, "tdf_audio_unavailable"
+
+
+def _voice_note_problem_text(code):
+    if code == "tdf_audio_format_unsupported":
+        reason = "Puedo escuchar las notas de voz grabadas con el micrófono de WhatsApp."
+    elif code == "tdf_audio_too_large":
+        reason = "La nota de voz es muy larga. Probá con una más corta."
+    elif code == "tdf_audio_question_too_long":
+        reason = "Es mucho para una sola nota. Probá contarlo en notas más cortas."
+    else:
+        reason = "No pude entender la nota de voz. Probá de nuevo hablando cerca del teléfono."
+    return "🎙️ " + reason + " También podés escribirme o tocar una opción. Escribí MENÚ para ver las opciones."
+
+
 def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProcessingResult:
     """Run the supported native slices and stage their replies in one unit."""
     from models import ChatSessionContext, User
@@ -623,6 +673,9 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
         permanent = False
         try:
             runtime = _runtime()
+            voice_text, voice_problem = (None, None)
+            if claim.message_kind == "audio":
+                voice_text, voice_problem = _transcribe_meta_voice_note(claim, runtime)
             transaction = session.begin()
             connection = session.connection()
             if (connection.dialect.name == "sqlite"
@@ -634,8 +687,9 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
                     unit.fail("meta_inbound_payload_digest_mismatch")
                 source = claim.payload["reference"]["source"]
                 kind = claim.message_kind
-                if kind not in {"text", "location", "interactive"} or source["content_type"] != kind:
+                if kind not in {"text", "location", "interactive", "audio"} or source["content_type"] != kind:
                     unit.fail("meta_inbound_worker_kind_unsupported")
+                unit.voice_transcript = voice_text
                 tenant = session.get(TenantProfile, claim.tenant_id)
                 context = session.get(ChatSessionContext, claim.chat_session_id)
                 owner = session.get(User, context.user_id)
@@ -675,6 +729,14 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
                         sink.emit_text("No pude leer esa opción. Escribí MENÚ para ver las opciones.")
                     committed = unit.commit_reply(sink.bundle(), runtime=runtime)
                     return result("completed", outbound_count=len(committed.receipt.outbound_attempt_ids))
+                if kind == "audio" and (voice_text is None or tenant.tipo != "municipio"):
+                    # Unreadable note (or an organization without voice support yet):
+                    # a clear way forward, nothing else is done.
+                    sink = MetaConversationSink(unit)
+                    sink.emit_text(_voice_note_problem_text(voice_problem) if tenant.tipo == "municipio" else
+                                   "🎙️ Por ahora no puedo escuchar notas de voz. Escribime tu consulta, por favor.")
+                    committed = unit.commit_reply(sink.bundle(), runtime=runtime)
+                    return result("completed", outbound_count=len(committed.receipt.outbound_attempt_ids))
                 location = None
                 if kind == "location":
                     lat, lon = incoming["location"]
@@ -682,7 +744,8 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
                 turn = ConversationTurn(
                     owner_user=owner, tenant_profile=tenant, tenant_id=claim.tenant_id,
                     end_user=None, session_context=context, chat_session_id=claim.chat_session_id,
-                    contact_identity=unit.contact_identity, message_body=incoming["text"] or "",
+                    contact_identity=unit.contact_identity,
+                    message_body=(voice_text if kind == "audio" else incoming["text"]) or "",
                     location=location, action_id=None,
                     source_event_id=claim.provider_message_sid, durable_claim=claim,
                     mode=ConversationMode(False, False), unit_of_work=unit,
@@ -706,14 +769,15 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
                         handled_survey = try_execute_meta_survey(turn, sink)
                         if (not handled_survey
                                 and not try_execute_municipal_meta_claim_draft(turn, sink)):
-                            if kind != "text":
+                            if kind not in {"text", "audio"}:
                                 unit.fail("meta_inbound_worker_kind_unsupported")
                             execute_municipal_meta_text_followup(turn, sink)
                     unit.require_turn(turn)
                     # Survey answers/consent and greetings during a preserved survey
                     # stay out of the new phone-linked CRM history, even if the
                     # handler clears its final navigation/flow state on this turn.
-                    if not handled_survey and not survey_active_before:
+                    # A voice note's transcript is never written to the CRM history.
+                    if not handled_survey and not survey_active_before and kind != "audio":
                         _stage_meta_contact_interaction(turn)
                 committed = unit.commit_reply(sink.bundle(), runtime=runtime)
             return result("completed", outbound_count=len(committed.receipt.outbound_attempt_ids))

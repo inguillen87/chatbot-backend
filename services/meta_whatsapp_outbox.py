@@ -196,6 +196,10 @@ def _inbound_reference(value, now):
     elif kind == "interactive":
         valid = (isinstance(incoming["selection"], str) and 0 < len(incoming["selection"]) <= 256
                  and all(incoming[k] is None for k in ("text", "location", "media_id")))
+    elif kind == "audio":
+        valid = (isinstance(incoming["media_id"], str)
+                 and re.fullmatch(r"[1-9][0-9]{0,39}", incoming["media_id"]) is not None
+                 and all(incoming[k] is None for k in ("text", "selection", "location")))
     elif kind == "location":
         point = incoming["location"]
         valid = (isinstance(point, (tuple, list)) and len(point) == 2
