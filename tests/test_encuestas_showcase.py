@@ -12,6 +12,7 @@ def _enable(client, monkeypatch, tenant_ids):
     monkeypatch.setitem(client.application.config, "ALLOW_SURVEY_DEMO_SEEDING", False)
     monkeypatch.setitem(client.application.config, "ENABLE_SURVEY_SYNTHETIC_SEEDING_V1", bool(tenant_ids))
     monkeypatch.setitem(client.application.config, "SURVEY_SYNTHETIC_SEED_TENANT_IDS", tenant_ids)
+    monkeypatch.setitem(client.application.config, "SURVEY_SHOWCASE_OPEN_TENANT_IDS", tenant_ids)
 
 
 def _tenant_id(client, headers):
@@ -84,3 +85,14 @@ def test_a_demo_receives_live_votes_but_a_normal_draft_never_does(client, monkey
          "opciones": [{"orden": 1, "texto": "Sí"}, {"orden": 2, "texto": "No"}]}]}).get_json()
     refused = client.post(f"/admin/encuestas/demos/{other['id']}/pulso", headers=headers, json={"count": 3})
     assert refused.status_code == 409
+
+
+def test_a_real_client_staff_never_gets_showcases_even_if_allowlisted(client, monkeypatch, admin_user):  # noqa: F811
+    """Junín or TDF can host demos for the platform's superadmin; their own admins never see them."""
+    headers = _auth_headers(client, admin_user)
+    _enable(client, monkeypatch, "")
+    tenant_id = _tenant_id(client, headers)
+    _enable(client, monkeypatch, str(tenant_id))
+    monkeypatch.setitem(client.application.config, "SURVEY_SHOWCASE_OPEN_TENANT_IDS", "48")
+    assert client.get("/admin/encuestas/demos", headers=headers).get_json()["available"] is False
+    assert client.post("/admin/encuestas/demos", headers=headers, json={"kind": "sondeo"}).status_code == 403
