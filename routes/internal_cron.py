@@ -296,6 +296,7 @@ def outbox_reconciliation():
         return response
 
     if not _outbox_cron_is_enabled():
+        current_app.logger.warning("Outbox reconciliation disabled; reason_code=vercel_outbox_cron_disabled")
         response = jsonify(
             {
                 "contract_version": "internal.cron.activation.v1",
@@ -332,6 +333,13 @@ def outbox_reconciliation():
         )
     response = jsonify(payload)
     response.status_code = 200 if payload.get("ok") is True else 503
+    if response.status_code != 200:
+        failed = sorted(name for name, item in (payload.get("components") or {}).items()
+                        if isinstance(item, dict) and item.get("ok") is False)[:8]
+        current_app.logger.warning(
+            "Outbox reconciliation not ok; status=%s reason_code=%s failed_components=%s",
+            payload.get("status"), payload.get("reason_code"), ",".join(failed) or "-",
+        )
     response.headers["Cache-Control"] = "no-store"
     return response
 
