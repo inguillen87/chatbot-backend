@@ -136,6 +136,17 @@ def _payload(kind: str) -> dict[str, Any]:
             "politica_unicidad": "libre", "anonimo_permitido": True, "tags": ["demo"]}
 
 
+def _discard(survey_id: int) -> None:
+    """Remove a showcase draft whose simulated participants could not be generated."""
+    try:
+        survey = db.session.get(EncEncuesta, int(survey_id))
+        if survey is not None and survey.estado == "borrador":
+            db.session.delete(survey)
+            db.session.commit()
+    except Exception:
+        db.session.rollback()
+
+
 def create(kind: str, user: Any, tenant_id: int) -> dict[str, Any]:
     """A fresh draft of the chosen showcase with its 100 simulated participants."""
     if kind not in SHOWCASES:
@@ -145,10 +156,19 @@ def create(kind: str, user: Any, tenant_id: int) -> dict[str, Any]:
         raise EncuestaError("Las demostraciones están disponibles solo en organizaciones de prueba.",
                             status_code=403, payload={"reason_code": "survey_showcase_not_available"})
     survey = surveys.create_encuesta(_payload(kind), user, content_origin="manual")
-    result = surveys.seed_encuesta_respuestas_demo(
-        survey.id, user, cantidad=SHOWCASE_COUNT, geo_profile_key=_geo_for(tenant_id), scenario="realtime",
-        option_weights=SHOWCASES[kind]["weights"], gender_weights=GENDER_WEIGHTS)
-    survey = db.session.get(EncEncuesta, survey.id)
+    survey_id = survey.id
+    try:
+        result = surveys.seed_encuesta_respuestas_demo(
+            survey_id, user, cantidad=SHOWCASE_COUNT, geo_profile_key=_geo_for(tenant_id), scenario="realtime",
+            option_weights=SHOWCASES[kind]["weights"], gender_weights=GENDER_WEIGHTS)
+    except Exception as exc:
+        # Never leave an empty «Demo ·» draft behind in the organization's list.
+        db.session.rollback()
+        _discard(survey_id)
+        from flask import current_app
+        current_app.logger.warning("[showcase] seeding failed for survey %s: %s", survey_id, getattr(exc, "payload", exc))
+        raise
+    survey = db.session.get(EncEncuesta, survey_id)
     return {"survey_id": survey.id, "kind": kind, "title": survey.titulo,
             "responses": int((result or {}).get("creadas") or 0),
             "data_mode": "synthetic"}
