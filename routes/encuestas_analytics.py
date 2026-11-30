@@ -24,6 +24,8 @@ from services.encuestas_analytics_service import (
     get_executive_brief,
     get_forecast,
     get_fieldwork_coverage_counts,
+    get_inference,
+    save_inference_config,
     get_heatmap,
     get_segment_compare,
     get_segment_suggestions,
@@ -360,6 +362,40 @@ def _create_blueprint(name: str, url_prefix: str, *, spanish_aliases: bool) -> B
         return jsonify(data)
 
     bp.add_url_rule("/summary", view_func=summary, methods=["GET"])
+
+    @token_requerido
+    @require_role("admin", "empleado", "super_admin")
+    def inference(current_user, encuesta_id: int):
+        """Weighted results with intervals, data quality and the technical sheet."""
+        filtros = _parse_filtros(current_user)
+        try:
+            _authorize_encuesta(current_user, encuesta_id)
+            denied = _require_survey_capabilities(current_user, SURVEY_PII_READ_CAPABILITY)
+            if denied is not None:
+                return denied
+            data = get_inference(encuesta_id, filtros)
+        except EncuestaError as err:
+            return _encuesta_error_response(err)
+        response = jsonify(data)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    bp.add_url_rule("/inference", view_func=inference, methods=["GET"])
+    if spanish_aliases:
+        bp.add_url_rule("/inferencia", view_func=inference, methods=["GET"], endpoint="inference_inferencia")
+
+    @token_requerido
+    @require_role("admin", "super_admin")
+    def inference_config(current_user, encuesta_id: int):
+        """Universe, confidence, weighting targets and whether flagged responses are excluded."""
+        try:
+            _authorize_encuesta(current_user, encuesta_id)
+            config = save_inference_config(encuesta_id, request.get_json(silent=True) or {})
+        except EncuestaError as err:
+            return _encuesta_error_response(err)
+        return jsonify({"config": config})
+
+    bp.add_url_rule("/inference/config", view_func=inference_config, methods=["PUT"])
     if spanish_aliases:
         bp.add_url_rule("/resumen", view_func=summary, methods=["GET"], endpoint="summary_resumen")
 
