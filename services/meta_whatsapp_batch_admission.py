@@ -498,9 +498,14 @@ def stage_meta_webhook_batch(session: Session, transaction: SessionTransaction, 
     except MetaBatchAdmissionError:
         session.info[_STATE_KEY] = transaction
         raise
-    except Exception:
+    except Exception as exc:
         session.info[_STATE_KEY] = transaction
-        raise MetaBatchAdmissionError("meta_batch_rejected") from None
+        rejected = MetaBatchAdmissionError("meta_batch_rejected")
+        # Only our own fixed contract codes are kept, for operator logs.
+        cause = exc.args[0] if isinstance(exc, cloud.MetaContractError) and exc.args else None
+        rejected.cause = cause if isinstance(cause, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,79}", cause) \
+            else type(exc).__name__
+        raise rejected from None
     except BaseException:
         # Also poison on interruptions after a partial flush. The owner alone
         # rolls back/releases locks; a caught exception cannot commit half a batch.
