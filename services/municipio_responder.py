@@ -8518,7 +8518,9 @@ def _native_meta_claim_candidate(handler, values, shared_location):
         CategoriaTicket.query.filter_by(tenant_id=tenant.id).with_for_update().populate_existing().all()
         category = handler._resolve_current_category(values.get("categoria"))
     draft = handler.flow_context
-    if (not category or category.get("source") != "tenant_ticket_catalog"
+    # The tenant's own catalog when it has one; otherwise the published
+    # institutional menu labels (no catalog ID), as the previous WhatsApp did.
+    if (not category or category.get("source") not in {"tenant_ticket_catalog", "published_institutional_menu"}
             or draft.get("category_authority") != category):
         return _claim_candidate_blocked("check_3")
     description = values.get("descripcion")
