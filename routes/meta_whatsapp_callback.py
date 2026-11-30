@@ -1,6 +1,7 @@
 """Meta direct webhook admission, independent of the Twilio and TDF routes."""
 
 from collections.abc import Mapping
+import re
 import time
 
 from flask import Blueprint, current_app, jsonify, request
@@ -46,6 +47,15 @@ def _credentials(app_id):
             or not isinstance(token, str) or not 16 <= len(token) <= 256):
         return None
     return secret, token
+
+
+def _safe_reason(exc):
+    """A finite reason code from our own contract errors, or the bare error class."""
+    if isinstance(exc, (MetaBatchAdmissionError, MetaContractError, ProviderCredentialError)):
+        code = getattr(exc, "code", None) or (exc.args[0] if exc.args else None)
+        if isinstance(code, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,79}", code):
+            return code
+    return "unclassified:" + type(exc).__name__
 
 
 def _error(code, status):
@@ -135,9 +145,11 @@ def process_signed_post(app_id, raw, signature, *, secret=None):
                 stage_meta_webhook_batch(session, transaction, raw_body=raw, signature=signature,
                                          app_id=app_id, runtime=runtime)
                 require_outbox_time_remaining()
-    except Exception:
+    except Exception as exc:
         # Unknown/unadmitted events and uncertain commits both stay unacknowledged.
-        # Never expose an identifier, upstream exception, raw event or credential.
-        current_app.logger.warning("Meta WhatsApp callback batch not acknowledged")
+        # Never expose an identifier, upstream exception, raw event or credential:
+        # only a fixed reason code from our own contract errors is logged.
+        current_app.logger.warning("Meta WhatsApp callback batch not acknowledged reason=%s",
+                                   _safe_reason(exc))
         return _error("meta_callback_batch_held", 503)
     return "", 200
