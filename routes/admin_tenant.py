@@ -4204,6 +4204,60 @@ def payment_links_update(current_user, slug, code):
     return jsonify(link)
 
 
+@admin_tenant_bp.route('/api/admin/tenants/<slug>/whatsapp-store', methods=['GET'])
+@token_requerido
+@require_role("admin", "super_admin")
+@require_tenant
+def whatsapp_store_setup_status(current_user, slug):
+    """The WhatsApp store setup checklist: catalog, number, Mercado Pago, store published."""
+    from services import whatsapp_store_setup as setup
+
+    tenant, error = _payment_links_tenant(current_user, slug)
+    if error:
+        return error
+    response = jsonify(setup.status(tenant))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@admin_tenant_bp.route('/api/admin/tenants/<slug>/whatsapp-store/publish', methods=['POST'])
+@token_requerido
+@require_role("admin", "super_admin")
+@require_tenant
+def whatsapp_store_setup_publish(current_user, slug):
+    """Publish this organization's store on its own WhatsApp (a published Flow cannot be undone)."""
+    from services import whatsapp_store_setup as setup
+
+    tenant, error = _payment_links_tenant(current_user, slug)
+    if error:
+        return error
+    if (request.get_json(silent=True) or {}).get("confirm") is not True:
+        return jsonify({"error": "confirmation_required"}), 422
+    try:
+        return jsonify(setup.publish(tenant))
+    except setup.StoreSetupError as exc:
+        return jsonify({"error": exc.code}), exc.status
+
+
+@admin_tenant_bp.route('/api/admin/tenants/<slug>/whatsapp-store', methods=['PATCH'])
+@token_requerido
+@require_role("admin", "super_admin")
+@require_tenant
+def whatsapp_store_setup_toggle(current_user, slug):
+    from services import whatsapp_store_setup as setup
+
+    tenant, error = _payment_links_tenant(current_user, slug)
+    if error:
+        return error
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body.get("enabled"), bool):
+        return jsonify({"error": "enabled_required"}), 422
+    try:
+        return jsonify(setup.set_enabled(tenant, body["enabled"]))
+    except setup.StoreSetupError as exc:
+        return jsonify({"error": exc.code}), exc.status
+
+
 @admin_tenant_bp.route('/api/admin/tenants/<slug>/marketplace/whatsapp-flow', methods=['GET'])
 @token_requerido
 @require_role("admin", "super_admin")
