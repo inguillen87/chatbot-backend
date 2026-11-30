@@ -153,4 +153,35 @@ def process_signed_post(app_id, raw, signature, *, secret=None):
         current_app.logger.warning("Meta WhatsApp callback batch not acknowledged reason=%s",
                                    _safe_reason(exc))
         return _error("meta_callback_batch_held", 503)
+    _drain_now()
     return "", 200
+
+
+_INLINE_DRAIN_SECONDS = 12
+
+
+def _drain_now():
+    """Answer the turn that was just committed instead of waiting for the cron.
+
+    The batch is already durable, so this is best effort: a failure here never
+    changes the acknowledgement, and the cron/worker still owns retries. The same
+    durable worker claims turns with leases, so a concurrent cron cannot double-process.
+    """
+    config = current_app.config
+    if config.get("META_WHATSAPP_INLINE_DRAIN_DISABLED") is True:
+        return
+    # Test suites drive the worker explicitly, step by step.
+    if config.get("TESTING") is True and config.get("META_WHATSAPP_INLINE_DRAIN_IN_TESTS") is not True:
+        return
+    try:
+        from services.whatsapp_inbound_worker import run_whatsapp_durable_worker
+        report = run_whatsapp_durable_worker(
+            current_app._get_current_object(), once=True, standby_when_legacy=True,
+            inbound_limit=5, outbound_limit=10,
+            deadline_monotonic=time.monotonic() + _INLINE_DRAIN_SECONDS)
+        current_app.logger.info(
+            "Meta WhatsApp inline drain mode=%s inbound=%s outbound=%s failures=%s",
+            report.get("mode"), report.get("inbound_processed"),
+            report.get("outbound_processed"), report.get("cycle_failures"))
+    except Exception as exc:
+        current_app.logger.warning("Meta WhatsApp inline drain skipped error_type=%s", type(exc).__name__)
