@@ -41,6 +41,9 @@ STRAIGHT_LINE_MIN_QUESTIONS = 4
 COPIED_TEXT_MIN_REPEATS = 3
 BURST_WINDOW_SECONDS = 300
 BURST_MIN_RESPONSES = 5
+# With one or two questions many honest people answer the same: only longer identical patterns
+# arriving together look like one person (or a script) voting many times.
+BURST_MIN_QUESTIONS = 3
 
 
 @dataclass(frozen=True)
@@ -269,7 +272,7 @@ def quality(respondents: Sequence[Respondent]) -> dict[str, Any]:
 
     signature = defaultdict(list)
     for r in respondents:
-        if r.submitted_at is None or not r.answers:
+        if r.submitted_at is None or len(r.answers) < BURST_MIN_QUESTIONS:
             continue
         key = tuple(sorted((q, tuple(sorted(o))) for q, o in r.answers.items()))
         signature[key].append(r)
