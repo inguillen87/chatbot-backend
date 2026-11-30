@@ -42,6 +42,8 @@ def test_a_demo_organization_gets_a_vote_with_100_uneven_simulated_participants(
         rows = EncRespuesta.query.filter_by(encuesta_id=survey.id).all()
         assert len(rows) == 100 and {r.response_origin for r in rows} == {SURVEY_RESPONSE_ORIGIN_SYNTHETIC_DEMO}
         assert sum(1 for r in rows if r.lat is not None) > 50
+        # Spread like real answers, not stacked on three dots: the heat map needs many distinct places.
+        assert len({(round(r.lat, 3), round(r.lng, 3)) for r in rows if r.lat is not None}) > 40
         women = sum(1 for r in rows if (r.genero or "").startswith("f"))
         assert women > 45  # The skew the weighting panel then corrects.
 
