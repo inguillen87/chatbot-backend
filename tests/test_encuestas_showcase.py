@@ -1,0 +1,62 @@
+"""One-click showcases: only on demo organizations, 100 simulated participants, apart from real data."""
+from models import EncEncuesta, EncRespuesta
+from services.survey_response_provenance import SURVEY_RESPONSE_ORIGIN_SYNTHETIC_DEMO
+import config.feature_flags as feature_flags
+import routes.encuestas_admin as encuestas_admin_routes
+from tests.test_encuestas_admin_legacy_endpoint import _auth_headers, admin_user  # noqa: F401
+
+
+def _enable(client, monkeypatch, tenant_ids):
+    monkeypatch.setattr(feature_flags, "FEATURE_ENCUESTAS", True)
+    monkeypatch.setattr(encuestas_admin_routes, "FEATURE_ENCUESTAS", True)
+    monkeypatch.setitem(client.application.config, "ALLOW_SURVEY_DEMO_SEEDING", False)
+    monkeypatch.setitem(client.application.config, "ENABLE_SURVEY_SYNTHETIC_SEEDING_V1", bool(tenant_ids))
+    monkeypatch.setitem(client.application.config, "SURVEY_SYNTHETIC_SEED_TENANT_IDS", tenant_ids)
+
+
+def _tenant_id(client, headers):
+    created = client.post("/admin/encuestas", headers=headers, json={"titulo": "Sonda", "preguntas": [
+        {"orden": 1, "tipo": "opcion_unica", "texto": "¿?", "obligatoria": True,
+         "opciones": [{"orden": 1, "texto": "Sí"}, {"orden": 2, "texto": "No"}]}]})
+    assert created.status_code == 201, created.get_json()
+    with client.application.app_context():
+        return EncEncuesta.query.get(created.get_json()["id"]).tenant_id
+
+
+def test_a_demo_organization_gets_a_vote_with_100_uneven_simulated_participants(client, monkeypatch, admin_user):  # noqa: F811
+    headers = _auth_headers(client, admin_user)
+    _enable(client, monkeypatch, "")
+    tenant_id = _tenant_id(client, headers)
+    _enable(client, monkeypatch, str(tenant_id))
+
+    listing = client.get("/admin/encuestas/demos", headers=headers).get_json()
+    assert listing["available"] is True and [k["kind"] for k in listing["kinds"]] == ["encuesta", "votacion", "sondeo"]
+
+    made = client.post("/admin/encuestas/demos", headers=headers, json={"kind": "votacion"})
+    assert made.status_code == 201, made.get_json()
+    body = made.get_json()
+    assert body["responses"] == 100 and body["data_mode"] == "synthetic"
+    with client.application.app_context():
+        survey = EncEncuesta.query.get(body["survey_id"])
+        assert survey.estado == "borrador" and survey.tenant_id == tenant_id
+        rows = EncRespuesta.query.filter_by(encuesta_id=survey.id).all()
+        assert len(rows) == 100 and {r.response_origin for r in rows} == {SURVEY_RESPONSE_ORIGIN_SYNTHETIC_DEMO}
+        assert sum(1 for r in rows if r.lat is not None) > 50
+        women = sum(1 for r in rows if (r.genero or "").startswith("f"))
+        assert women > 45  # The skew the weighting panel then corrects.
+
+    inference = client.get(f"/api/encuestas/{body['survey_id']}/analytics/inference?data_mode=synthetic",
+                           headers=headers)
+    assert inference.status_code == 200, inference.get_json()
+    assert inference.get_json()["sample"]["responses"] == 100
+
+
+def test_real_organizations_never_get_showcases(client, monkeypatch, admin_user):  # noqa: F811
+    headers = _auth_headers(client, admin_user)
+    _enable(client, monkeypatch, "")
+    assert client.get("/admin/encuestas/demos", headers=headers).get_json()["available"] is False
+    refused = client.post("/admin/encuestas/demos", headers=headers, json={"kind": "encuesta"})
+    assert refused.status_code == 403
+    assert refused.get_json()["reason_code"] == "survey_showcase_not_available"
+    _enable(client, monkeypatch, "999999")
+    assert client.post("/admin/encuestas/demos", headers=headers, json={"kind": "encuesta"}).status_code == 403

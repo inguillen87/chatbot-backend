@@ -223,6 +223,7 @@ def estimates(respondents: Sequence[Respondent], weights: Mapping[int, float], q
                 fpc = math.sqrt((universe - n) / (universe - 1))
                 low, high = share - (share - low) * fpc, share + (high - share) * fpc
         rows.append({"option_id": option_id, "count": len(chosen), "share": round(share, 4),
+                     "raw_share": round(len(chosen) / n, 4) if n else 0.0,
                      "low": round(low, 4) if intervals else None, "high": round(high, 4) if intervals else None})
     return {"question_id": question_id, "answered": n, "effective_n": round(n_eff, 1), "options": rows,
             "leader_is_clear": _leader_is_clear(rows) if intervals else None}
