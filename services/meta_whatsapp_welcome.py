@@ -18,6 +18,29 @@ MENU_RECLAMO_ID = "menu:reclamo"
 MENU_BUTTON_IDS = {"iniciar_reclamo": MENU_RECLAMO_ID, "mostrar_menu_encuestas": "encuesta:encuestas"}
 
 
+MENU_ICONS = {MENU_RECLAMO_ID: "📝 ", "encuesta:encuestas": "🗳️ "}
+
+
+def _menu_list(sink, buttons, topics):
+    """Iniciar reclamo, Encuestas and the published topics as one tappable list."""
+    from services.meta_whatsapp_outbox import _reply_messages
+
+    def short(text, limit=24):
+        text = " ".join(str(text).split())
+        return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+    rows = [{"id": reply_id, "title": short(MENU_ICONS.get(reply_id, "") + title)} for reply_id, title in buttons]
+    rows += [{"id": row_id, "title": short(title)} for row_id, title in topics]
+    body = ("¿Qué querés hacer? Tocá «Ver opciones» y elegí, o escribime lo que necesitás. "
+            "También podés mandarme un audio.")
+    item = MetaReplyContent("interactive_list", body, rows=tuple(rows[:10]))
+    try:
+        _reply_messages(item, sink.unit.contact_identity[1:])
+    except Exception:
+        return None
+    return item
+
+
 def _tappable_menu(sink, menu, buttons):
     """The menu as reply buttons, or None when the provider contract would not take them."""
     from services.meta_whatsapp_outbox import _reply_messages
@@ -149,8 +172,14 @@ def try_execute_meta_welcome(turn, sink):
     content = MetaReplyContent("text", menu)
     buttons = tuple((MENU_BUTTON_IDS[option["action_id"]], option["texto"]) for option in options
                     if option["action_id"] in MENU_BUTTON_IDS)
-    if menu.startswith("Podés usar estas opciones") and 1 <= len(buttons) <= 3:
-        content = _tappable_menu(sink, menu, buttons) or content
+    if menu.startswith("Podés usar estas opciones"):
+        from services.meta_whatsapp_knowledge import start_topics
+        topics = start_topics(turn.owner_user)
+        if topics:
+            # The full menu: own actions plus the municipality's published topics.
+            content = _menu_list(sink, buttons, topics) or content
+        elif 1 <= len(buttons) <= 3:
+            content = _tappable_menu(sink, menu, buttons) or content
     fresh = menu.startswith("Podés usar estas opciones")
     sticker = _welcome_sticker(sink, tenant) if fresh else None
     audio = _welcome_audio(sink, tenant) if fresh else None

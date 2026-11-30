@@ -292,7 +292,9 @@ def test_other_contact_has_no_access_to_active_survey_answers(study):
          "tenant_id": env.tenant.id, "contact": contact}
         for contact in (CONTACT, second)])
     other, output = send(env, "1", "other-answer", contact=second, completed=False)
-    assert other.chat_session_id != row.chat_session_id and output == []
+    # The other person only gets a way forward; nothing of the first person's survey.
+    assert other.chat_session_id != row.chat_session_id
+    assert all("MENÚ" in text and "Pregunta" not in text for text in output)
     assert flow(row) == previous and counts(survey) == (0, 0, 0)
 
 

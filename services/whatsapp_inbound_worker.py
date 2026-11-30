@@ -635,6 +635,7 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
         STATE_KEY as SURVEY_NAVIGATION_KEY, try_execute_meta_survey,
     )
     from services.meta_whatsapp_welcome import try_execute_meta_welcome
+    from services.meta_whatsapp_knowledge import try_execute_meta_knowledge
     from services.meta_whatsapp_pyme_text import execute_pyme_meta_text_turn
     from services.whatsapp_survey_conversation import WHATSAPP_SURVEY_FLOW_STATE_KEY
     from services.whatsapp_conversation_contract import ConversationMode, ConversationTurn
@@ -721,6 +722,10 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
                             and try_execute_meta_survey(turn, sink)):
                         pass  # A tap on a survey list or answer button: same path as typing it.
                     elif (tenant.tipo == "municipio"
+                          and str(incoming.get("selection") or "").startswith("knowledge:")
+                          and try_execute_meta_knowledge(turn, sink, incoming["selection"])):
+                        pass  # A published topic: same as choosing it on the web menu.
+                    elif (tenant.tipo == "municipio"
                           and (incoming.get("selection") == "menu:reclamo"
                                or str(incoming.get("selection") or "").startswith("reclamo_cat:"))
                           and try_execute_municipal_meta_claim_draft(turn, sink)):
@@ -771,7 +776,12 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
                                 and not try_execute_municipal_meta_claim_draft(turn, sink)):
                             if kind not in {"text", "audio"}:
                                 unit.fail("meta_inbound_worker_kind_unsupported")
-                            execute_municipal_meta_text_followup(turn, sink)
+                            if isinstance((context.context_data or {}).get("active_ticket_followup"), dict):
+                                execute_municipal_meta_text_followup(turn, sink)
+                            elif not try_execute_meta_knowledge(turn, sink, turn.message_body):
+                                # Never leave a person without an answer.
+                                sink.emit_text("No llegué a entender tu mensaje. Escribí MENÚ para ver las "
+                                               "opciones, o contame qué necesitás con otras palabras.")
                     unit.require_turn(turn)
                     # Survey answers/consent and greetings during a preserved survey
                     # stay out of the new phone-linked CRM history, even if the

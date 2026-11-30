@@ -176,9 +176,12 @@ def test_meta_text_draft_keeps_separate_contact_and_rejects_bare_number_as_addre
     other_turn = _post(environment, body="Sarmiento 123", message_id="wamid.draft/other+=",
                        contact="5491198765432")
     report = worker.process_whatsapp_inbound_stream(tenant_id=tenant_id, limit=1)
-    assert report["completed"] == 0 and report["results"][0]["turn_id"] == other_turn
+    # Another person's message never touches this draft; they get a way forward.
+    assert report["completed"] == 1 and report["results"][0]["turn_id"] == other_turn
     assert _turn(other_turn).chat_session_id != chat_id
-    assert _turn(other_turn).last_error_code == "meta_municipal_followup_missing"
+    other_reply = WhatsAppOutboundAttempt.query.filter_by(inbound_turn_id=_turn(other_turn).id).one()
+    assert "MENÚ" in other_reply.payload_json["message"]["text"]["body"]
+    assert other_reply.payload_json["message"]["to"] == "5491198765432"
     bare_number = _post(environment, body="123456", message_id="wamid.draft/number+=")
     _, same_draft, reply = _drain_draft(tenant_id, bare_number)
     assert same_draft == draft and "Escribí la dirección" in reply
@@ -437,7 +440,6 @@ def test_signed_meta_comment_runs_once_through_worker_and_native_outbox(environm
 
 
 @pytest.mark.parametrize(("followup", "kind", "body", "code"), [
-    ("missing", "text", "Otra rama", "meta_municipal_followup_missing"),
     ("expired", "text", "Otra rama", "meta_municipal_followup_expired_or_invalid"),
     ("foreign_phone", "text", "Otra rama", "meta_municipal_followup_ticket_scope_invalid"),
     ("foreign_reference", "text", "Otra rama", "meta_municipal_followup_ticket_scope_invalid"),
@@ -456,6 +458,16 @@ def test_unsupported_or_unbound_meta_never_writes_or_sends(
     assert _turn(turn_id).last_error_code == code
     assert TicketComentario.query.count() == TicketDomainEffectReceipt.query.count() == 0
     assert WhatsAppOutboundAttempt.query.count() == 0 and environment.calls["post"] == []
+
+
+def test_unknown_text_without_followup_gets_a_way_forward_and_writes_nothing(environment, monkeypatch):
+    tenant_id, turn_id = _stage(environment, followup="missing", kind="text", body="Otra rama")
+    monkeypatch.setattr(worker, "_load_claim_scope", _forbid_twilio)
+    result = worker.process_whatsapp_inbound_stream(tenant_id=tenant_id, limit=1)["results"][0]
+    assert result["status"] == "completed"
+    assert TicketComentario.query.count() == TicketDomainEffectReceipt.query.count() == 0
+    reply = WhatsAppOutboundAttempt.query.one()
+    assert "MENÚ" in reply.payload_json["message"]["text"]["body"]
 
 
 def test_followup_expiring_while_loading_ticket_is_not_written(environment):
