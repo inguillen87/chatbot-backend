@@ -98,6 +98,20 @@ def callback(app_id):
         return _error("meta_callback_body_invalid", 400)
 
     signature = request.headers.get("X-Hub-Signature-256", "")
+    return process_signed_post(app_id, raw, signature, secret=secret)
+
+
+def process_signed_post(app_id, raw, signature, *, secret=None):
+    """Verify and stage one signed Meta batch for ``app_id``.
+
+    Shared by this route and by the app's single configured callback URL, which Meta uses for
+    every WhatsApp account subscribed to the app (the TDF test number and the production ones).
+    """
+    if secret is None:
+        credentials = _credentials(app_id)
+        if credentials is None:
+            return _error("meta_callback_unavailable", 404)
+        secret, _token = credentials
     try:
         verify_signature(raw_body=raw, signature=signature, app_secret=secret)
     except MetaContractError:

@@ -1270,14 +1270,15 @@ def test_unknown_fields_and_mixed_batches_keep_being_rejected(environment, monke
     assert _row_counts() == (0, 0)
 
 
-def test_messages_from_another_number_are_still_denied(environment, monkeypatch):
+def test_messages_from_another_number_never_enter_the_pilot(environment, monkeypatch):
+    """Another number of the same app is handed to the production callback, never to TDF."""
     monkeypatch.setattr(pilot.GraphAuthority, "__call__", lambda *args: pytest.fail("Graph must not be consulted"))
     foreign = document()
     foreign["entry"][0]["changes"][0]["value"]["metadata"]["phone_number_id"] = "990000000000002"
     response = _post_signed(environment, foreign)
 
-    # The existing parser normalizes resolver failures before the HTTP adapter.
-    assert response.status_code == 403 and response.json["reason_code"] == "tdf_meta_authentication_or_binding_denied"
+    # Production callback is not configured in this environment: unavailable, nothing staged by the pilot.
+    assert response.status_code == 404 and response.json["reason_code"] == "meta_callback_unavailable"
     assert _row_counts() == (0, 0)
 
 
