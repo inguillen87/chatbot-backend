@@ -220,3 +220,17 @@ def test_mis_reclamos_lists_only_this_numbers_claims_with_their_status(study):
     ticket.telefono_vecino = "+5490000000000"
     db.session.commit()
     assert "No encontré reclamos" in words(person.says("mis reclamos"))
+
+
+def test_resuming_an_expired_review_shows_it_fresh_and_one_tap_registers(study):
+    env = study.environment
+    person = Person(env)
+    env.clock[0] = env.now - 1500
+    start_until_review(person)
+    env.clock[0] += 700  # the person comes back after the 10-minute review expired
+    person.says("hola")
+    review = person.taps("reclamo:seguir", "▶️ Seguir reclamo")
+    assert buttons(review[-1]) == ["reclamo:confirmar", "reclamo:cancelar"] and "Revisá tu reclamo" in words(review)
+    receipt = person.taps("reclamo:confirmar", "✅ Confirmar")
+    assert_registered(person, receipt, description="Hay un pozo enorme que rompe los autos",
+                      where="Av. Arias 245, Junín")

@@ -8758,9 +8758,10 @@ def try_execute_municipal_meta_claim_draft(turn, sink) -> bool:
         if started is None:
             return False
     handler = municipal_handler(ReclamoFlowHandler, context, session, **private)
-    if selection == META_CLAIM_RESUME_ID:
+    if selection == META_CLAIM_RESUME_ID and flow.get("state") != ReclamoState.ESPERANDO_CONFIRMACION.name:
         _reprompt_native_claim(handler, flow, sink)
         return True
+    # Resuming at the review shows it again (fresh if it expired), ready to confirm in one tap.
     if category_tap:
         # A tapped category is the same as typing its current name.
         names = [row["name"] for row in ((handler._current_category_authority() or {}).get("options") or ())][:10]
