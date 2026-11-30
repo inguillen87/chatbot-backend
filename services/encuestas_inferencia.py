@@ -474,6 +474,37 @@ def composition(sample: Sequence[Respondent], *, top: int = 10) -> dict[str, lis
     return result
 
 
+CROSSTAB_FIELDS = ("genero", "rango_etario")
+CROSSTAB_MIN_GROUP = 5  # Smaller groups are listed as too few to read, never as a percentage.
+
+
+def crosstabs(sample: Sequence[Respondent], weights: Mapping[int, float], question_id: int,
+              option_ids: Sequence[int], labels: Mapping[int, str], *, weighted: bool) -> dict[str, list]:
+    """How each group answered one question (sex, age): what a decision maker reads first."""
+    tables: dict[str, list] = {}
+    for field in CROSSTAB_FIELDS:
+        groups: dict[str, list[Respondent]] = defaultdict(list)
+        for r in sample:
+            value = r.profile.get(field)
+            if value not in (None, "") and r.answers.get(question_id):
+                groups[_norm(value)].append(r)
+        rows = []
+        for key, members in sorted(groups.items(), key=lambda item: -len(item[1])):
+            label = COMPOSITION_LABELS.get(key, key.capitalize() if field == "genero" else key)
+            if len(members) < CROSSTAB_MIN_GROUP:
+                rows.append({"category": label, "n": len(members), "too_few": True, "options": []})
+                continue
+            w = {r.id: (weights.get(r.id, 1.0) if weighted else 1.0) for r in members}
+            total = sum(w.values()) or 1.0
+            rows.append({"category": label, "n": len(members), "too_few": False, "options": [
+                {"option_id": option_id, "label": labels.get(option_id),
+                 "share": round(sum(w[r.id] for r in members if option_id in r.answers[question_id]) / total, 4)}
+                for option_id in option_ids]})
+        if rows:
+            tables[field] = rows
+    return tables
+
+
 def build_inference(encuesta: Any, responses: Sequence[Any], config: Mapping[str, Any], *,
                     organization: str = "", design: str = "unknown") -> dict[str, Any]:
     """Weighted results with intervals, quality and the technical sheet for one survey."""
@@ -501,6 +532,9 @@ def build_inference(encuesta: Any, responses: Sequence[Any], config: Mapping[str
         estimate["type"] = question.tipo
         for row in estimate["options"]:
             row["label"] = labels.get(row["option_id"])
+        if len(results) < 6:
+            estimate["crosstabs"] = crosstabs(sample, weights, question.id, [o.id for o in options], labels,
+                                              weighted=weighted)
         results.append(estimate)
     channels = Counter(getattr(r, "canal", None) or "sin_canal" for r in responses
                        if not (config.get("exclude_flagged") and r.id in flagged))
