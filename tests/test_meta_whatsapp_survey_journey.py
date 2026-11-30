@@ -56,9 +56,16 @@ def send(env, body, suffix, *, contact=CONTACT, completed=True):
     if completed:
         assert result["completed"] == 1, result
     attempts = WhatsAppOutboundAttempt.query.filter_by(inbound_turn_id=row.id).order_by(WhatsAppOutboundAttempt.id).all()
-    bodies = [attempt.payload_json["message"]["text"]["body"] for attempt in attempts]
+    bodies = [_body(attempt.payload_json["message"]) for attempt in attempts]
     assert all(attempt.provider == "meta" and attempt.status == "pending" for attempt in attempts)
     return row, bodies
+
+
+def _body(message):
+    """Text messages and tappable ones both carry the words people read."""
+    if message["type"] == "interactive":
+        return message["interactive"]["body"]["text"]
+    return message["text"]["body"]
 
 
 def context(row):
@@ -323,3 +330,62 @@ def test_live_owner_cannot_write_a_vote_without_its_receipt_key(study, monkeypat
     assert rejections == ["survey_submission_id_required"]
     assert row.status == "retry_wait" and bodies == []
     assert counts(survey) == (0, 0, 0) and flow(row) == previous
+
+
+def tap(env, reply_id, suffix, *, title="Opción"):
+    """A person tapping a list row or button: the same signed Meta callback, interactive type."""
+    import hashlib, hmac
+    from models import WhatsAppInboundTurn
+    from tests.test_meta_whatsapp_inbound_worker import APP_SECRETS_KEY
+
+    kind = "list_reply" if reply_id.startswith("encuesta:") else "button_reply"
+    message = {"id": f"wamid.survey/{suffix}+=", "from": CONTACT, "timestamp": str(env.now - 30),
+               "type": "interactive", "interactive": {"type": kind, kind: {"id": reply_id, "title": title}}}
+    doc = {"object": "whatsapp_business_account", "entry": [{"id": WABA, "changes": [{"field": "messages", "value": {
+        "messaging_product": "whatsapp", "metadata": {"phone_number_id": PHONE}, "messages": [message]}}]}]}
+    raw = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode()
+    signature = "sha256=" + hmac.new(env.app.config[APP_SECRETS_KEY][APP].encode(), raw, hashlib.sha256).hexdigest()
+    response = env.app.test_client().post(f"/webhook/meta/whatsapp/{APP}", data=raw,
+                                          content_type="application/json", headers={"X-Hub-Signature-256": signature})
+    assert response.status_code == 200, response.get_json()
+    db.session.commit()
+    result = worker.process_whatsapp_inbound_stream(tenant_id=env.tenant.id, limit=1)
+    assert result["completed"] == 1, result
+    row = WhatsAppInboundTurn.query.filter_by(provider="meta", provider_message_sid=message["id"]).one()
+    attempts = WhatsAppOutboundAttempt.query.filter_by(inbound_turn_id=row.id).order_by(WhatsAppOutboundAttempt.id).all()
+    return row, [attempt.payload_json["message"] for attempt in attempts]
+
+
+def test_a_person_can_vote_only_by_tapping(study):
+    """List of surveys, consent buttons and answer buttons: no typing, one participation recorded."""
+    env, survey, _, _ = study
+    _, listing = send(env, "Encuestas", "tap-list")
+    sent = WhatsAppOutboundAttempt.query.order_by(WhatsAppOutboundAttempt.id.desc()).first().payload_json["message"]
+    assert sent["type"] == "interactive" and sent["interactive"]["type"] == "list"
+    rows = sent["interactive"]["action"]["sections"][0]["rows"]
+    assert rows[0]["id"] == "encuesta:1" and "1." in listing[0]
+
+    _, consent = tap(env, "encuesta:1", "tap-select")
+    buttons = consent[-1]["interactive"]["action"]["buttons"]
+    assert [b["reply"]["id"] for b in buttons] == ["encq:1", "encq:2", "encq:cancelar"]
+    assert [b["reply"]["title"] for b in buttons] == ["Acepto", "No acepto", "Cancelar"]
+
+    row, question = tap(env, "encq:1", "tap-consent")
+    assert flow(row)["step"] == "question"
+    choices = question[-1]["interactive"]
+    ids = [b["reply"]["id"] for b in choices["action"]["buttons"]] if choices["type"] == "button" else [
+        r["id"] for r in choices["action"]["sections"][0]["rows"]]
+    assert ids[0] == "encq:1" and "Pregunta 1" in choices["body"]["text"]
+
+    tap(env, "encq:1", "tap-answer-1")
+    _, receipt = tap(env, "encq:2", "tap-answer-2")
+    assert "Participación registrada" in _body(receipt[0])
+    assert counts(survey)[0] == 1
+
+
+def test_a_tap_from_another_feature_is_not_taken_as_a_vote(study):
+    env, survey, _, _ = study
+    send(env, "Encuestas", "foreign-list")
+    _, reply = tap(env, "tienda:listo", "foreign-tap")
+    assert counts(survey) == (0, 0, 0)
+    assert "MENÚ" in _body(reply[0])

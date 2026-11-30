@@ -321,7 +321,8 @@ def technical_sheet(*, title: str, organization: str, universe_label: str | None
         ("Diseño", DESIGNS.get(design, DESIGNS["unknown"])),
         ("Margen de error", f"±{moe * 100:.1f} % con {int(confidence * 100)} % de confianza (máximo, p = 50 %)"
                             if moe is not None else "Sin error muestral (relevamiento censal)" if design == "census"
-                            else "No corresponde: la muestra no es probabilística"),
+                            else "No corresponde: la muestra no es probabilística" if design == "nonprobability"
+                            else "Sin calcular: falta declarar el diseño muestral"),
     ]
     note = {
         "probability": "El margen supone el diseño probabilístico declarado por el responsable en la ficha metodológica.",

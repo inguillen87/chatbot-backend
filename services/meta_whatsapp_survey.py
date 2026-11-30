@@ -14,6 +14,7 @@ from services.encuestas_service import (
     EncuestaError, _acquire_encuesta_response_guard, _acquire_encuesta_write_guard,
     get_public_encuesta, list_public_encuestas_for_tenant,
 )
+from services.meta_whatsapp_outbox import MetaReplyContent, _reply_messages
 from services.whatsapp_conversation_uow import ConversationUnitOfWork, ConversationUnitOfWorkError
 from services.whatsapp_survey_conversation import (
     WHATSAPP_SURVEY_FLOW_STATE_KEY, _resolve_authoritative_scope, _tenant_scoped_public_url,
@@ -26,6 +27,66 @@ STATE_KEY = "meta_survey_navigation_v1"
 COMMANDS = {"encuestas", "encuesta", "votaciones", "votación", "votacion", "sondeos"}
 EXIT_COMMANDS = {"cancelar", "menu", "menú", "menú principal", "menu principal"}
 PAGE_SIZE = 5
+# Taps on the list and buttons carry the same words a person could type: "encuesta:2" is "2".
+SELECTION = re.compile(r"(encuesta|encq):([a-z0-9_]{1,12})")
+SELECTION_WORDS = {"siguiente": "siguiente", "anterior": "anterior", "cancelar": "cancelar", "menu": "menu",
+                   "encuestas": "encuestas"}
+
+
+def selection_text(selection):
+    """The typed equivalent of a survey tap, or None when the tap is not a survey one."""
+    match = SELECTION.fullmatch(selection) if isinstance(selection, str) else None
+    if match is None:
+        return None
+    value = match.group(2)
+    return value if value.isdigit() else SELECTION_WORDS.get(value)
+
+
+def _short(text, limit):
+    text = " ".join(str(text or "").split()) or "Opción"
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def _emit_list(sink, body, choices):
+    """A survey list: always a list message, so titles keep their description line."""
+    recipient = sink.unit.contact_identity[1:]
+    rows = tuple({"id": reply_id, "title": _short(title, 24)} | (
+        {"description": _short(title, 72)} if len(" ".join(str(title).split())) > 24 else {})
+        for reply_id, title in choices[:10])
+    item = MetaReplyContent("interactive_list", body, rows=rows) if len(body) <= 1024 else None
+    if item is not None:
+        try:
+            _reply_messages(item, recipient)
+        except Exception:
+            item = None
+    if item is None:
+        _emit_text(sink, body)
+    else:
+        sink._extend((item,))
+
+
+def _emit_choices(sink, body, choices, *, button="Ver opciones"):
+    """Body plus tappable choices; the plain text (which already lists them) when they do not fit."""
+    rows = [(reply_id, title) for reply_id, title in choices if reply_id and title]
+    recipient = sink.unit.contact_identity[1:]
+    item = None
+    if 1 <= len(rows) <= 3 and len(body) <= 1024:
+        item = MetaReplyContent("interactive_buttons", body, rows=tuple(
+            {"id": reply_id, "title": _short(title, 20)} for reply_id, title in rows))
+    elif 1 <= len(rows) <= 10 and len(body) <= 1024:
+        item = MetaReplyContent("interactive_list", body, rows=tuple(
+            {"id": reply_id, "title": _short(title, 24)} | (
+                {"description": _short(title, 72)} if len(" ".join(str(title).split())) > 24 else {})
+            for reply_id, title in rows))
+    if item is not None:
+        try:
+            _reply_messages(item, recipient)
+        except Exception:
+            item = None
+    if item is None:
+        _emit_text(sink, body)
+    else:
+        sink._extend((item,))
 
 
 def _scope(unit):
@@ -53,12 +114,31 @@ def _emit_payload(sink, payload):
                 or disclosure.get("sha256") != hashlib.sha256(body.encode()).hexdigest()):
             raise ConversationUnitOfWorkError("meta_survey_disclosure_invalid")
         _emit_text(sink, body)
-        _emit_text(sink, "Respondé 1 para aceptar o 2 para rechazar. También podés escribir Cancelar.")
+        _emit_choices(sink, "Respondé 1 para aceptar o 2 para rechazar. También podés escribir Cancelar.",
+                      [("encq:1", "Acepto"), ("encq:2", "No acepto"), ("encq:cancelar", "Cancelar")])
         return
     body = payload.get("message_body")
+    options = payload.get("options_list") if payload.get("survey_progress") else None
+    if isinstance(options, list) and options:
+        choices, number = [], 0
+        for option in options:
+            action = str(option.get("action_id") or "") if isinstance(option, dict) else ""
+            label = re.sub(r"^\d+\.\s*", "", str(option.get("texto") or "")) if isinstance(option, dict) else ""
+            if "::answer::" in action:
+                number += 1
+                choices.append((f"encq:{number}", label))
+            elif "::cancel::" in action:
+                choices.append(("encq:cancelar", "Cancelar"))
+        # Only options get buttons: three answers would leave no room for Cancelar, which stays typed.
+        answers = [c for c in choices if c[0] != "encq:cancelar"]
+        if len(answers) <= 2 or len(answers) > 3:
+            answers = choices
+        _emit_choices(sink, body, answers[:10], button="Responder")
+        return
     _emit_text(sink, body)
     if not payload.get("survey_progress") and not payload.get("response_persisted"):
-        _emit_text(sink, "Escribí Encuestas para volver al listado o Cancelar para salir.")
+        _emit_choices(sink, "Escribí Encuestas para volver al listado o Cancelar para salir.",
+                      [("encq:encuestas", "Ver encuestas"), ("encq:cancelar", "Salir")])
 
 
 def _list(context, navigation, sink, page, unit):
@@ -74,15 +154,23 @@ def _list(context, navigation, sink, page, unit):
         _emit_text(sink, "Por el momento no hay encuestas activas en este municipio.")
         return
     lines = ["Encuestas de participación ciudadana", ""]
+    choices = []
     for index, (survey, _) in enumerate(shown, start=1):
         title = " ".join(survey.titulo.split())
         lines.append(f"{index}. {title}")
+        choices.append((f"encuesta:{index}", title))
     lines.extend(("", "Respondé con el número de la encuesta. Escribí Cancelar para salir."))
     if navigation["more"]:
         lines.append("Escribí Siguiente para ver más encuestas.")
+        choices.append(("encuesta:siguiente", "Ver más encuestas"))
     if page > 1:
         lines.append("Escribí Anterior para volver a la página previa.")
-    _emit_text(sink, "\n".join(lines))
+        choices.append(("encuesta:anterior", "Encuestas anteriores"))
+    body = "\n".join(lines)
+    if len(choices) <= 3:
+        # Up to three surveys as buttons would hide their full titles: a list shows them whole.
+        choices = choices + [("encuesta:cancelar", "Salir")] if len(choices) < 3 else choices
+    _emit_list(sink, body, choices)
 
 
 def _public_survey(slug, tenant_id):
@@ -99,14 +187,19 @@ def try_execute_meta_survey(turn, sink):
     if not isinstance(unit, ConversationUnitOfWork):
         raise ConversationUnitOfWorkError("meta_survey_owner_required")
     unit.require_turn(turn)
-    if unit.claim.message_kind != "text" or turn.tenant_profile.tipo != "municipio":
+    if unit.claim.message_kind not in {"text", "interactive"} or turn.tenant_profile.tipo != "municipio":
         return False
+    if unit.claim.message_kind == "interactive":
+        text = selection_text((unit.claim.payload.get("input") or {}).get("selection"))
+        if text is None:
+            return False
+    else:
+        text = turn.message_body.strip()
     session = turn.session_context
     original = session.context_data
     if not isinstance(original, dict):
         unit.fail("meta_survey_context_invalid")
     municipal = original.get(CONTEXTO_MUNICIPIO) or {}
-    text = turn.message_body.strip()
     command = text.casefold().strip(".!? ")
     if (command not in COMMANDS and STATE_KEY not in municipal
             and WHATSAPP_SURVEY_FLOW_STATE_KEY not in municipal):

@@ -519,7 +519,9 @@ def test_native_survey_turns_preserve_existing_crm_without_copying_answers(crm_e
         assert _survey_crm_snapshot() == before and emitted == []
         assert env.app.config["META_WHATSAPP_OUTBOUND_ENABLED"] is False
         context = db.session.get(ChatSessionContext, row.chat_session_id)
-        return context, [attempt.payload_json["message"]["text"]["body"] for attempt in attempts]
+        messages = [attempt.payload_json["message"] for attempt in attempts]
+        return context, [m["interactive"]["body"]["text"] if m["type"] == "interactive" else m["text"]["body"]
+                         for m in messages]
 
     _, listing = send("Encuestas", "list")
     assert "1." in listing[0]
