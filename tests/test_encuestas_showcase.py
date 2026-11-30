@@ -67,3 +67,20 @@ def test_real_organizations_never_get_showcases(client, monkeypatch, admin_user)
     assert refused.get_json()["reason_code"] == "survey_showcase_not_available"
     _enable(client, monkeypatch, "999999")
     assert client.post("/admin/encuestas/demos", headers=headers, json={"kind": "encuesta"}).status_code == 403
+
+
+def test_a_demo_receives_live_votes_but_a_normal_draft_never_does(client, monkeypatch, admin_user):  # noqa: F811
+    headers = _auth_headers(client, admin_user)
+    _enable(client, monkeypatch, "")
+    tenant_id = _tenant_id(client, headers)
+    _enable(client, monkeypatch, str(tenant_id))
+    demo = client.post("/admin/encuestas/demos", headers=headers, json={"kind": "votacion"}).get_json()
+    pulsed = client.post(f"/admin/encuestas/demos/{demo['survey_id']}/pulso", headers=headers, json={"count": 4})
+    assert pulsed.status_code == 201 and pulsed.get_json()["added"] == 4
+    with client.application.app_context():
+        assert EncRespuesta.query.filter_by(encuesta_id=demo["survey_id"]).count() == 104
+    other = client.post("/admin/encuestas", headers=headers, json={"titulo": "Consulta real", "preguntas": [
+        {"orden": 1, "tipo": "opcion_unica", "texto": "¿?", "obligatoria": True,
+         "opciones": [{"orden": 1, "texto": "Sí"}, {"orden": 2, "texto": "No"}]}]}).get_json()
+    refused = client.post(f"/admin/encuestas/demos/{other['id']}/pulso", headers=headers, json={"count": 3})
+    assert refused.status_code == 409

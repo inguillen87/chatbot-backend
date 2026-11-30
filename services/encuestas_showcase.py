@@ -134,3 +134,25 @@ def create(kind: str, user: Any, tenant_id: int) -> dict[str, Any]:
     return {"survey_id": survey.id, "kind": kind, "title": survey.titulo,
             "responses": int((result or {}).get("creadas") or 0),
             "data_mode": "synthetic"}
+
+
+PULSE_MAX = 10
+
+
+def pulse(survey_id: int, user: Any, tenant_id: int, count: int = 3) -> dict[str, Any]:
+    """A few more simulated votes «right now», so a demo board moves live during a presentation."""
+    if not available(tenant_id):
+        raise EncuestaError("Las demostraciones están disponibles solo en organizaciones de prueba.",
+                            status_code=403, payload={"reason_code": "survey_showcase_not_available"})
+    survey = db.session.get(EncEncuesta, int(survey_id))
+    if survey is None or int(survey.tenant_id) != int(tenant_id):
+        raise EncuestaError("Encuesta no encontrada.", status_code=404)
+    kind = next((k for k, item in SHOWCASES.items() if item["survey"]["titulo"] == survey.titulo), None)
+    if kind is None:
+        raise EncuestaError("Solo las demostraciones pueden recibir votos simulados en vivo.", status_code=409,
+                            payload={"reason_code": "survey_showcase_pulse_not_demo"})
+    count = max(1, min(int(count or 3), PULSE_MAX))
+    result = surveys.seed_encuesta_respuestas_demo(
+        survey.id, user, cantidad=count, geo_profile_key=GEO_PROFILE, scenario="live",
+        option_weights=SHOWCASES[kind]["weights"], gender_weights=GENDER_WEIGHTS)
+    return {"survey_id": survey.id, "added": int((result or {}).get("creadas") or 0)}

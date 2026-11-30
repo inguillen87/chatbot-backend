@@ -342,6 +342,25 @@ def _create_admin_blueprint(name: str, url_prefix: str) -> Blueprint:
             return jsonify(err.to_dict()), err.status_code
         return jsonify(result), 201
 
+    @bp.route("/demos/<int:encuesta_id>/pulso", methods=["POST"])
+    @limiter.limit("40 per minute")
+    @token_requerido
+    @require_role("admin", "super_admin")
+    def survey_showcase_pulse(current_user, encuesta_id: int):
+        """A few simulated votes now: the demo board moves while it is being presented."""
+        from services import encuestas_service as surveys
+        from services.encuestas_showcase import pulse
+
+        count = (request.get_json(silent=True) or {}).get("count") or 3
+        try:
+            result = pulse(encuesta_id, current_user, surveys._determine_tenant_id(current_user), int(count))
+        except (EncuestaError, ValueError) as err:
+            db.session.rollback()
+            if isinstance(err, EncuestaError):
+                return jsonify(err.to_dict()), err.status_code
+            return jsonify({"error": "Cantidad inválida"}), 400
+        return jsonify(result), 201
+
     @bp.route("/templates", methods=["GET"])
     @token_requerido
     @require_role("admin", "super_admin")
