@@ -120,7 +120,9 @@ class MetaConversationSink:
             code = str(ticket.nro_ticket).strip()
             if not code.upper().startswith("M-"):
                 code = "M-" + code
-            base = current_app.config.get("APP_BASE_URL") or "https://www.chatboc.ar/chat"
+            from services.organization_domain_binding import tenant_public_base_url
+            base = tenant_public_base_url(
+                tenant, current_app.config.get("APP_BASE_URL") or "https://www.chatboc.ar/chat")
             semantic = build_claim_created_template_pre_message(ticket_nro=code, categoria=ticket.categoria,
                 consulta_pin=ticket.consulta_pin, base_chat_url=base, within_24h_window=True)
             followup = build_claim_created_followup_text(ticket.consulta_pin,
