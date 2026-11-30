@@ -96,3 +96,21 @@ def test_a_real_client_staff_never_gets_showcases_even_if_allowlisted(client, mo
     monkeypatch.setitem(client.application.config, "SURVEY_SHOWCASE_OPEN_TENANT_IDS", "48")
     assert client.get("/admin/encuestas/demos", headers=headers).get_json()["available"] is False
     assert client.post("/admin/encuestas/demos", headers=headers, json={"kind": "sondeo"}).status_code == 403
+
+
+def test_a_failed_showcase_leaves_no_empty_draft(client, monkeypatch, admin_user):  # noqa: F811
+    from services import encuestas_service
+    headers = _auth_headers(client, admin_user)
+    _enable(client, monkeypatch, "")
+    tenant_id = _tenant_id(client, headers)
+    _enable(client, monkeypatch, str(tenant_id))
+    with client.application.app_context():
+        before = EncEncuesta.query.count()
+
+    def boom(*args, **kwargs):
+        raise encuestas_service.EncuestaError("No se pudo sembrar", status_code=409, payload={"reason_code": "x"})
+
+    monkeypatch.setattr(encuestas_service, "seed_encuesta_respuestas_demo", boom)
+    assert client.post("/admin/encuestas/demos", headers=headers, json={"kind": "sondeo"}).status_code == 409
+    with client.application.app_context():
+        assert EncEncuesta.query.count() == before
