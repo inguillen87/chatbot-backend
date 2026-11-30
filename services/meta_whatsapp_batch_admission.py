@@ -26,6 +26,7 @@ from database import db
 from models import ProviderConnection, ProviderSender, TenantProfile
 from models import WhatsAppInboundTurn, WhatsAppOutboundAttempt
 from services import meta_whatsapp_cloud as cloud
+from services.meta_contact_phone_resolver import phone_contact_resolver
 from services.channel_session_identity import stage_meta_channel_session_identity
 from services.meta_whatsapp_credentials import meta_id
 from services.meta_whatsapp_runtime import APP_SECRETS_KEY, MetaOutboundRuntime
@@ -386,6 +387,7 @@ def stage_meta_webhook_batch(session: Session, transaction: SessionTransaction, 
         with session.no_autoflush:
             events = parse_webhook(raw_body=raw_body, signature=signature, app_secret=secret,
                 app_id=app_id, now=now, binding_resolver=binding_resolver,
+                contact_identity_resolver=phone_contact_resolver,
                 allow_sandbox_content=True)
             if not events:
                 raise MetaBatchAdmissionError("meta_batch_empty")
