@@ -639,6 +639,7 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
     from services.meta_whatsapp_my_claims import try_execute_meta_my_claims
     from services.meta_whatsapp_news import try_execute_meta_news
     from services.meta_whatsapp_points import try_execute_meta_points
+    from services.meta_claim_status_notice import try_execute_meta_claim_rating
     from services.municipio_responder import try_execute_meta_contact_name, try_execute_meta_human_request
     from services.meta_whatsapp_pyme_text import execute_pyme_meta_text_turn
     from services.whatsapp_survey_conversation import WHATSAPP_SURVEY_FLOW_STATE_KEY
@@ -799,7 +800,9 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
                                 and not try_execute_municipal_meta_claim_draft(turn, sink)):
                             if kind not in {"text", "audio"}:
                                 unit.fail("meta_inbound_worker_kind_unsupported")
-                            if try_execute_meta_my_claims(turn, sink, turn.message_body):
+                            if try_execute_meta_claim_rating(turn, sink):
+                                pass  # 1-5 answer to «¿Cómo te atendimos?».
+                            elif try_execute_meta_my_claims(turn, sink, turn.message_body):
                                 pass  # «Mis reclamos» / «estado de mi reclamo», typed or spoken.
                             elif try_execute_meta_points(turn, sink, turn.message_body):
                                 pass  # «puntos», «canjear», «mercado», typed or spoken.
