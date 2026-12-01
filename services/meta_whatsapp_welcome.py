@@ -18,7 +18,14 @@ MENU_RECLAMO_ID = "menu:reclamo"
 MENU_BUTTON_IDS = {"iniciar_reclamo": MENU_RECLAMO_ID, "mostrar_menu_encuestas": "encuesta:encuestas"}
 
 
-MENU_ICONS = {MENU_RECLAMO_ID: "📝 ", "encuesta:encuestas": "🗳️ ", "menu:mis_reclamos": "📋 ", "menu:puntos": "⭐ "}
+MENU_ICONS = {MENU_RECLAMO_ID: "📝 ", "encuesta:encuestas": "🗳️ ", "menu:mis_reclamos": "📋 ", "menu:puntos": "⭐ ",
+              "menu:humano": "🙋 "}
+
+
+def _fold_title(text):
+    import unicodedata
+    text = unicodedata.normalize("NFKD", str(text or "").lower())
+    return " ".join("".join(c for c in text if not unicodedata.combining(c)).split())
 
 
 def _menu_list(sink, buttons, topics):
@@ -184,7 +191,10 @@ def try_execute_meta_welcome(turn, sink):
         topics = start_topics(turn.owner_user)
         if topics:
             # The full menu: own actions plus the municipality's published topics.
-            content = _menu_list(sink, buttons + (("menu:puntos", "Mis puntos"),), topics) or content
+            # «Reclamos» as a published topic repeats «Iniciar reclamo»; keep room for people.
+            topics = [t for t in topics if _fold_title(t[1]) not in {"reclamos", "reclamo"}]
+            content = _menu_list(sink, buttons + (("menu:puntos", "Mis puntos"),
+                                                  ("menu:humano", "Hablar con una persona")), topics) or content
         elif 1 <= len(buttons) <= 3:
             content = _tappable_menu(sink, menu, buttons) or content
     fresh = menu.startswith("Podés usar estas opciones")

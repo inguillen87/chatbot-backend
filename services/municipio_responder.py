@@ -15142,3 +15142,102 @@ def responder_municipio(
         len(final_response_dict.get("message_body", "") or ""),
     )
     return _finalize_response(final_response_dict)
+
+
+HUMAN_REQUEST_ID = "menu:humano"
+HUMAN_REQUEST_KEY = "meta_human_request_v1"
+HUMAN_REQUEST_CATEGORY = "Atención personalizada"
+_HUMAN_ASKS = re.compile(
+    r"^(?:quiero\s+|necesito\s+|puedo\s+)?(?:hablar|comunicarme|chatear)\s+con\s+(?:una\s+|un\s+)?"
+    r"(?:persona|humano|operador(?:a)?|agente|empleado(?:a)?|alguien)(?:\s+real)?[\s?!.]*$|"
+    r"^(?:persona|humano|operador|agente|atencion\s+personalizada)[\s?!.]*$")
+
+
+def _human_request_context(turn, unit):
+    """Same validated municipal writer context the WhatsApp claim draft uses."""
+    session = turn.session_context
+    db.session.refresh(session, with_for_update=True)
+    unit.require_turn(turn)
+    data = session.context_data
+    if not isinstance(data, dict):
+        unit.fail("meta_human_request_context_invalid")
+    tenant = turn.tenant_profile
+    return {
+        "tenant_profile": tenant, "tenant_id": turn.tenant_id, "user_obj": turn.owner_user,
+        "viewer_user_obj": None, "channel": "whatsapp", "anon_id": turn.contact_identity,
+        "chat_db_context_obj": session, "chat_db_context_data": data,
+        "chat_session_uuid": turn.chat_session_id, "source_event_id": turn.source_event_id,
+        "durable_turn_id": unit.claim.turn_id,
+        "municipio_config_actual": tenant.configuracion if isinstance(tenant.configuracion, dict) else {},
+    }
+
+
+def try_execute_meta_human_request(turn, sink) -> bool:
+    """«Hablar con una persona»: ask for the topic, then open a case the team answers here.
+
+    The case lands in the organization's claims CRM as «Atención personalizada»;
+    replies from the panel reach the person through this same chat. Inside the
+    attention hours the person is told the team answers now; outside, when.
+    """
+    import secrets
+    from services.actions.municipio_actions import _durable_ticket_effect_kwargs
+    from services.live_chat_schedule import build_tenant_live_chat_status
+
+    unit = turn.unit_of_work
+    tenant = turn.tenant_profile
+    if tenant.tipo != "municipio" or turn.owner_user.tipo_chat != "municipio":
+        return False
+    selection = (unit.claim.payload.get("input") or {}).get("selection") \
+        if unit.claim.message_kind == "interactive" else None
+    text = (turn.message_body or "").strip() if unit.claim.message_kind in {"text", "audio"} else ""
+    data = turn.session_context.context_data if isinstance(turn.session_context.context_data, dict) else {}
+    pending = data.get(HUMAN_REQUEST_KEY)
+    asked = selection == HUMAN_REQUEST_ID or bool(text and _HUMAN_ASKS.match(normalizar_texto(text)))
+    waiting = isinstance(pending, dict) and pending.get("step") == "topic"
+    if not asked and not (waiting and text):
+        return False
+    unit.require_turn(turn)
+    context = _human_request_context(turn, unit)
+    data = context["chat_db_context_data"]
+    status = build_tenant_live_chat_status(tenant)
+    hours = status.get("description") or ""
+    if asked:
+        data[HUMAN_REQUEST_KEY] = {"step": "topic", "at": unit.clock()}
+        flag_modified(turn.session_context, "context_data")
+        sink.emit_text("🙋 Te comunico con una persona del equipo.\n\nContame en un mensaje (o en un audio) "
+                       "sobre qué querés hablar, así le llega todo junto y no tenés que repetirlo.")
+        return True
+    if normalizar_texto(text) in {"cancelar", "menu", "menú", "volver"}:
+        data.pop(HUMAN_REQUEST_KEY, None)
+        flag_modified(turn.session_context, "context_data")
+        sink.emit_text("Listo, no abrí ningún pedido. Escribí MENÚ para ver las opciones.")
+        return True
+    phone = unit.contact_identity
+    ticket_data = {
+        "tenant_id": tenant.id, "municipio_id": tenant.municipio_id, "user_id": None,
+        "anon_id": phone, "telefono_vecino": phone, "categoria": HUMAN_REQUEST_CATEGORY,
+        "asunto": "Pide hablar con una persona", "pregunta": text[:1000], "detalles": text[:1000],
+        "direccion": None, "canal_ingreso": "whatsapp",
+        "consulta_pin": f"{secrets.randbelow(1_000_000):06d}",
+        "datos_extra": {"origen": "whatsapp_hablar_con_persona", "en_horario": bool(status.get("available"))},
+    }
+    ticket = servicio_tickets.crear_nuevo_ticket(
+        "municipio", ticket_data, return_object=True, municipal_category_id=None,
+        **_durable_ticket_effect_kwargs(context, "municipio_human_request_create",
+                                        unit_of_work=unit, conversation_turn_id=unit.claim.turn_id))
+    if not isinstance(ticket, MunicipioTicket):
+        unit.fail("meta_human_request_create_failed")
+    data.pop(HUMAN_REQUEST_KEY, None)
+    created_at = unit.clock()
+    data["active_ticket_followup"] = {"ticket_id": ticket.id, "ticket_nro": f"M-{ticket.nro_ticket}",
+                                      "started_at": created_at, "until": created_at + CLAIM_FOLLOWUP_WINDOW_SECONDS}
+    flag_modified(turn.session_context, "context_data")
+    code = f"M-{ticket.nro_ticket}"
+    if status.get("available"):
+        when = "Una persona del equipo te va a responder por este mismo chat en un rato."
+    else:
+        when = ("Ahora estamos fuera del horario de atención" + (f" ({hours})" if hours else "")
+                + ". Tu mensaje quedó registrado y te respondemos por este mismo chat apenas abra la atención.")
+    sink.emit_text(f"✅ Listo, le pasé tu consulta al equipo.\n\n{when}\n\nTu número de caso: *{code}*\n"
+                   "Si querés sumar algo, escribilo acá y se agrega al mismo caso.")
+    return True

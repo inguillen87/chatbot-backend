@@ -639,6 +639,7 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
     from services.meta_whatsapp_my_claims import try_execute_meta_my_claims
     from services.meta_whatsapp_news import try_execute_meta_news
     from services.meta_whatsapp_points import try_execute_meta_points
+    from services.municipio_responder import try_execute_meta_human_request
     from services.meta_whatsapp_pyme_text import execute_pyme_meta_text_turn
     from services.whatsapp_survey_conversation import WHATSAPP_SURVEY_FLOW_STATE_KEY
     from services.whatsapp_conversation_contract import ConversationMode, ConversationTurn
@@ -724,6 +725,9 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
                             and selection_text(incoming.get("selection")) is not None
                             and try_execute_meta_survey(turn, sink)):
                         pass  # A tap on a survey list or answer button: same path as typing it.
+                    elif (tenant.tipo == "municipio" and incoming.get("selection") == "menu:humano"
+                          and try_execute_meta_human_request(turn, sink)):
+                        pass  # «Hablar con una persona».
                     elif (tenant.tipo == "municipio"
                           and try_execute_meta_points(turn, sink, str(incoming.get("selection") or ""))):
                         pass  # «Mis puntos»: balance, benefits and redemption with confirmation.
@@ -783,7 +787,11 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
                         and (SURVEY_NAVIGATION_KEY in municipal
                              or WHATSAPP_SURVEY_FLOW_STATE_KEY in municipal))
                     handled_survey = False
-                    if not try_execute_meta_welcome(turn, sink):
+                    if try_execute_meta_welcome(turn, sink):
+                        pass
+                    elif try_execute_meta_human_request(turn, sink):
+                        pass  # «Hablar con una persona» and the topic that follows it.
+                    else:
                         handled_survey = try_execute_meta_survey(turn, sink)
                         if (not handled_survey
                                 and not try_execute_municipal_meta_claim_draft(turn, sink)):
