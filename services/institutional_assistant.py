@@ -37,7 +37,7 @@ UI = {
     'publish': 'Habilitar en el agente', 'retire': 'Retirar del agente', 'confirm': 'Confirmar cambio',
     'cancel': 'Cancelar', 'confirm_publish': 'Las respuestas de esta versión quedarán disponibles en el agente de esta organización.',
     'confirm_retire': 'El agente dejará de utilizar esta versión para nuevas consultas.',
-    'version': 'Versión', 'preview': 'Probar respuestas', 'large_text': 'Texto ampliado',
+    'version': 'Versión', 'preview': 'Probar respuestas', 'large_text': 'Letra grande',
     'answer': 'Respuesta', 'evidence': 'Información respaldada por documentos', 'close': 'Cerrar fuentes',
     'pending': 'El cambio no está confirmado. Consultá el estado antes de volver a intentarlo.',
     'question_metrics': 'Consultas escritas',
