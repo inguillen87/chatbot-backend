@@ -1,0 +1,164 @@
+"""Public night voice: budgets, concurrency, hard stop sweep and attention-hours gate."""
+from datetime import timedelta
+from types import SimpleNamespace
+
+import pytest
+
+from services import browser_realtime as voice
+from tests.test_browser_realtime import Audit, DEADLINE, NOW, Tenant, store  # noqa: F401
+
+
+def public_config(**overrides):
+    value = {'enabled': True, 'max_sessions_per_hour': 2, 'max_sessions_per_day': 3,
+             'max_concurrent': 1, 'trial_expires_at': DEADLINE}
+    value.update(overrides)
+    return {'public_realtime_voice': value}
+
+
+def ledger_at(session, clock):
+    return voice.PublicVoiceLedger(session, Tenant, Audit, clock=lambda: clock)
+
+
+def test_public_voice_is_disabled_by_default_and_bounded():
+    with pytest.raises(voice.VoiceError) as error:
+        voice.public_limits({})
+    assert error.value.code == 'browser_voice_disabled'
+    for field, value in [('max_sessions_per_hour', 21), ('max_sessions_per_day', 0),
+                         ('max_concurrent', 4), ('trial_expires_at', None)]:
+        with pytest.raises(voice.VoiceError):
+            voice.public_limits(public_config(**{field: value}))
+    quota = voice.public_limits(public_config())
+    assert quota['client_duration_seconds'] == 180 and quota['hard_duration_limit'] is True
+    assert quota['only_outside_attention_hours'] is True
+
+
+def test_concurrency_hourly_and_daily_budgets(store):
+    quota = voice.public_limits(public_config())
+    with store() as session:
+        ledger = ledger_at(session, NOW)
+        first = ledger.reserve(1, 1, 'r', quota)
+        with pytest.raises(voice.VoiceError) as busy:
+            ledger.reserve(1, 1, 'r', quota)
+        assert busy.value.code == 'browser_voice_public_busy'
+        ledger.append(1, 1, first, 'failed', {})
+        second = ledger.reserve(1, 1, 'r', quota)
+        ledger.append(1, 1, second, 'failed', {})
+        with pytest.raises(voice.VoiceError) as hourly:
+            ledger.reserve(1, 1, 'r', quota)
+        assert hourly.value.code == 'browser_voice_hourly_cap'
+        later = ledger_at(session, NOW + timedelta(hours=2))
+        third = later.reserve(1, 1, 'r', quota)
+        later.append(1, 1, third, 'failed', {})
+        with pytest.raises(voice.VoiceError) as daily:
+            ledger_at(session, NOW + timedelta(hours=4)).reserve(1, 1, 'r', quota)
+        assert daily.value.code == 'browser_voice_daily_cap'
+        # Owner trial quota is untouched by the public contract.
+        assert voice.VoiceLedger(session, Tenant, Audit, clock=lambda: NOW).admission_snapshot(
+            1, {'max_total_sessions': 3})['total_sessions_reserved'] == 0
+
+
+def test_stale_unresolved_reservation_does_not_block_forever(store):
+    quota = voice.public_limits(public_config(max_sessions_per_hour=5, max_sessions_per_day=10))
+    with store() as session:
+        ledger_at(session, NOW).reserve(1, 1, 'r', quota)
+        assert ledger_at(session, NOW + timedelta(minutes=10)).reserve(1, 1, 'r', quota)
+
+
+def test_overdue_sweep_closes_only_calls_past_the_limit(store):
+    quota = voice.public_limits(public_config(max_concurrent=3))
+    calls = []
+    with store() as session:
+        ledger = ledger_at(session, NOW)
+        old = ledger.reserve(1, 1, 'r', quota)
+        ledger.append(1, 1, old, 'accepted', {'call_id': 'rtc_old'})
+        later = ledger_at(session, NOW + timedelta(seconds=200))
+        fresh = later.reserve(1, 1, 'r', quota)
+        later.append(1, 1, fresh, 'accepted', {'call_id': 'rtc_new'})
+        sweeper = ledger_at(session, NOW + timedelta(seconds=230))
+        overdue = sweeper.overdue_calls()
+        assert [row.resource_id for row in overdue] == [old]
+        sweeper.stop(1, 1, old, 'k', provider=lambda key, actor, **kw: calls.append(kw['call_id']))
+        assert calls == ['rtc_old'] and sweeper.overdue_calls() == []
+
+
+def test_public_persona_adds_warmth_hours_and_emergency_numbers(monkeypatch):
+    monkeypatch.setattr(voice, 'session_config', lambda *a, **k: {'instructions': 'BASE'})
+    tenant = SimpleNamespace(nombre='Conversa TDF', configuracion={})
+    config = voice.public_session_config(tenant, {}, {}, hours_text='de lunes a viernes de 8 a 14')
+    assert config['instructions'].startswith('Sos el asistente virtual de Conversa TDF')
+    assert 'de lunes a viernes de 8 a 14' in config['instructions'] and '911' in config['instructions']
+    assert config['instructions'].endswith('BASE')
+
+
+def test_http_flow_outside_hours_consent_session_and_stop(client, owner_user, monkeypatch):
+    from models import TenantProfile, db
+    from routes import public_realtime_voice as route
+    tenant = TenantProfile(slug='voz-noche', nombre='Voz Noche', tipo='municipio',
+                           municipio_id=owner_user.id, is_active=True,
+                           configuracion={'public_realtime_voice': {**public_config()['public_realtime_voice'],
+                                                                    'trial_expires_at': 4102444800}})
+    db.session.add(tenant)
+    db.session.commit()
+    staffed = {'now': True}
+    calls = []
+    monkeypatch.setattr(route, '_attention', lambda t: (staffed['now'], 'de 8 a 14'))
+    monkeypatch.setattr(route, 'resolve_provider_key', lambda cfg: 'k')
+    monkeypatch.setattr(route, 'read_state', lambda t, public=True: {'revision': 'rev1'})
+    monkeypatch.setattr(route, 'public_session_config', lambda *a, **k: {'instructions': 'x'})
+
+    def provider(key, actor, *, sdp=None, config=None, call_id=None):
+        calls.append(call_id or 'create')
+        return {'call_id': 'rtc_1', 'sdp': 'v=0 answer'}
+    monkeypatch.setattr(route, 'provider_request', provider)
+    monkeypatch.setattr(voice, 'provider_request', provider)
+    base = '/api/public/tenants/voz-noche/realtime/voice'
+
+    body = client.get(base + '/capabilities').get_json()
+    assert body['enabled'] is False and body['reason_code'] == 'browser_voice_public_staffed_now'
+    staffed['now'] = False
+    body = client.get(base + '/capabilities').get_json()
+    assert body['enabled'] is True and body['revision'] == 'rev1'
+    offer = 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'
+    assert client.post(base + '/sessions', json={'sdp': offer, 'revision': 'rev1', 'consent': False}).status_code == 400
+    started = client.post(base + '/sessions', json={'sdp': offer, 'revision': 'rev1', 'consent': True})
+    assert started.status_code == 200, started.get_json()
+    session_id = started.get_json()['session_id']
+    assert started.get_json()['limits'] == {'client_duration_seconds': 180}
+    stopped = client.post(f'{base}/sessions/{session_id}/stop', json={})
+    assert stopped.status_code == 200 and stopped.get_json()['stopped'] is True
+    assert calls == ['create', 'rtc_1']
+    assert client.get('/api/public/tenants/no-existe/realtime/voice/capabilities').status_code == 404
+
+
+def test_settings_switch_is_bounded_and_owner_only(client, owner_user, monkeypatch):
+    from models import TenantProfile, db
+    from routes import browser_realtime as owner_routes
+    from routes import public_realtime_voice as route
+    tenant = TenantProfile(slug='voz-panel', nombre='Voz Panel', tipo='municipio',
+                           municipio_id=owner_user.id, is_active=True, configuracion={'x': 1})
+    db.session.add(tenant)
+    db.session.commit()
+    allowed = {'ok': True}
+
+    def authorize(actor, t, **kw):
+        if not allowed['ok']:
+            raise voice.VoiceError('browser_voice_authenticated_owner_required', 403)
+    monkeypatch.setattr(owner_routes, '_actor', lambda: owner_user)
+    monkeypatch.setattr(owner_routes, '_authorize', authorize)
+    monkeypatch.setattr(route, 'token_requerido', lambda f: f)
+    monkeypatch.setattr(route, '_attention', lambda t: (False, ''))
+    view = route.public_voice_settings.__wrapped__ if hasattr(route.public_voice_settings, '__wrapped__') else None
+    assert view is not None
+    path = '/api/admin/tenants/voz-panel/realtime/voice/public-settings'
+    with client.application.test_request_context(path, method='PUT', json={'enabled': True, 'max_sessions_per_day': 999}):
+        assert view(owner_user, 'voz-panel').status_code == 400
+    with client.application.test_request_context(path, method='PUT', json={'enabled': True, 'max_sessions_per_day': 10}):
+        body = view(owner_user, 'voz-panel').get_json()
+    assert body['enabled'] is True and body['max_sessions_per_day'] == 10
+    stored = db.session.get(TenantProfile, tenant.id).configuracion
+    assert stored['x'] == 1 and voice.public_limits(stored)['max_sessions_per_hour'] == 6
+    with client.application.test_request_context(path, method='PUT', json={'enabled': False}):
+        assert view(owner_user, 'voz-panel').get_json()['enabled'] is False
+    allowed['ok'] = False
+    with client.application.test_request_context(path, method='GET'):
+        assert view(owner_user, 'voz-panel').status_code == 403

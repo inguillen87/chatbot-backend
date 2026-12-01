@@ -718,6 +718,10 @@ def test_vercel_config_declares_bounded_internal_crons():
             "path": "/api/internal/cron/meta-credential-renewal",
             "schedule": "23 4 * * *",
         },
+        {
+            "path": "/api/internal/cron/public-voice-sweep",
+            "schedule": "* * * * *",
+        },
     ]
 
 
