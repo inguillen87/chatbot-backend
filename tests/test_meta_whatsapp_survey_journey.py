@@ -468,3 +468,19 @@ def test_an_unreadable_voice_note_gets_a_clear_way_forward(study, monkeypatch):
     row, replies = voice(env, "voice-unclear")
     assert row.status == "completed" and len(replies) == 1
     assert "nota de voz" in _body(replies[0]) and "MENÚ" in _body(replies[0])
+
+
+def test_a_registered_participation_earns_points_once(study):
+    from models_memory import PointsLedger
+    env, survey, _, _ = study
+    env.tenant.configuracion = {**env.tenant.configuracion, "rewards_rules": {"encuesta": 50}}
+    flag_modified(env.tenant, "configuracion")
+    db.session.commit()
+    send(env, "Encuestas", "pts-list")
+    tap(env, "encuesta:1", "pts-select")
+    tap(env, "encq:1", "pts-consent")
+    tap(env, "encq:1", "pts-answer-1")
+    _, receipt = tap(env, "encq:2", "pts-answer-2")
+    texts = " ".join(_body(m) for m in receipt)
+    assert "Participación registrada" in texts and "50 puntos" in texts
+    assert PointsLedger.query.filter_by(reason="survey", reference_id=f"survey:{survey.id}").count() == 1

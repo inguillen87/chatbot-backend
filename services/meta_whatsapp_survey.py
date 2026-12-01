@@ -295,6 +295,10 @@ def try_execute_meta_survey(turn, sink):
         if not isinstance(payload, dict):
             unit.fail("meta_survey_turn_unhandled")
         _emit_payload(sink, payload)
+        if (payload.get("fuente") == "encuesta_whatsapp_confirmada_v1"
+                and payload.get("response_persisted") is True):
+            from services.meta_whatsapp_points import grant_survey_points
+            grant_survey_points(turn, sink, state.get("survey_id"))
         if not has_active_whatsapp_survey_flow(context):
             municipal.pop(STATE_KEY, None)
     elif command == "siguiente" and navigation.get("more") is True:

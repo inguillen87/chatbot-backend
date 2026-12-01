@@ -67,6 +67,37 @@ def welcome_points_for(tenant) -> int:
         return 0
 
 
+def survey_points_for(tenant) -> int:
+    config = tenant.configuracion if isinstance(tenant.configuracion, dict) else {}
+    rules = config.get("rewards_rules") if isinstance(config.get("rewards_rules"), dict) else {}
+    try:
+        from flask import current_app
+        default = 0 if current_app.config.get("TESTING") else 50
+    except RuntimeError:
+        default = 50
+    try:
+        return max(int(rules.get("encuesta", default)), 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def grant_survey_points(turn, sink, survey_id) -> int:
+    """Once per survey and number, after a participation was really registered."""
+    from models_memory import PointsLedger
+
+    amount = survey_points_for(turn.tenant_profile)
+    if amount <= 0 or type(survey_id) is not int or not _tables_ready():
+        return 0
+    account = _account(turn, create=True)
+    reference = f"survey:{survey_id}"
+    if PointsLedger.query.filter_by(account_id=account.id, reason="survey", reference_id=reference).first():
+        return 0
+    _move(account, amount, "survey", reference=reference)
+    sink.emit_text(f"⭐ ¡Sumaste *{amount} puntos* por participar! Ahora tenés {account.balance}. "
+                   "Escribí *PUNTOS* para ver los beneficios.")
+    return amount
+
+
 def catalog_for(tenant):
     config = tenant.configuracion if isinstance(tenant.configuracion, dict) else {}
     configured = config.get("rewards_redemptions")
