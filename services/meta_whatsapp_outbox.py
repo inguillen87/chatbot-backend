@@ -52,6 +52,9 @@ _PHONE = re.compile(r"[1-9][0-9]{6,14}\Z")
 _WINDOW = 24 * 3600
 _MAX_BYTES = 64 * 1024
 _MAX_MESSAGES = 64
+AGENT_REPLY_KIND = "agent_window_reply"
+AGENT_WINDOW_KEY = "meta_service_window_source"
+_AGENT_SEQUENCE_MIN, _AGENT_SEQUENCE_MAX = 1001, 999999
 
 
 @dataclass(frozen=True)
@@ -280,12 +283,18 @@ def _validate_envelope(payload, now):
     canary_keys = {"canary_scope_digest"} if isinstance(payload, dict) and "canary_scope_digest" in payload else set()
     if (not isinstance(payload, dict) or set(payload) != required | media_keys | canary_keys
             or payload.get("contract_version") != CONTRACT
-            or payload.get("authorization_kind") != "inbound_service_reply"
+            or payload.get("authorization_kind") not in {"inbound_service_reply", AGENT_REPLY_KIND}
             or type(payload.get("credential_revision")) is not int
             or payload["credential_revision"] < 1
             or type(payload.get("sequence_no")) is not int
-            or type(payload.get("bundle_size")) is not int
-            or not 1 <= payload["sequence_no"] <= payload["bundle_size"] <= _MAX_MESSAGES):
+            or type(payload.get("bundle_size")) is not int):
+        raise MetaRuntimeError("meta_outbox_contract_invalid")
+    if payload["authorization_kind"] == AGENT_REPLY_KIND:
+        if (payload["bundle_size"] != 1 or not _AGENT_SEQUENCE_MIN <= payload["sequence_no"] <= _AGENT_SEQUENCE_MAX
+                or media_keys or not isinstance(payload.get("message"), dict)
+                or payload["message"].get("type") != "text"):
+            raise MetaRuntimeError("meta_outbox_contract_invalid")
+    elif not 1 <= payload["sequence_no"] <= payload["bundle_size"] <= _MAX_MESSAGES:
         raise MetaRuntimeError("meta_outbox_contract_invalid")
     identity = _identity(payload["identity"])
     source = _source(payload["source"], now)
@@ -501,7 +510,8 @@ def _stage_on_turn(session, turn, source_record, reply, runtime, *, claim=None, 
         rows = session.scalars(select(WhatsAppOutboundAttempt).where(
             WhatsAppOutboundAttempt.inbound_turn_id == turn.id,
             WhatsAppOutboundAttempt.tenant_id == turn.tenant_id,
-            WhatsAppOutboundAttempt.provider == "meta").order_by(WhatsAppOutboundAttempt.sequence_no)).all()
+            WhatsAppOutboundAttempt.provider == "meta",
+            WhatsAppOutboundAttempt.sequence_no < _AGENT_SEQUENCE_MIN).order_by(WhatsAppOutboundAttempt.sequence_no)).all()
         if len(rows) != len(envelopes):
             raise MetaRuntimeError("meta_reply_receipt_unavailable")
         for index, (row, envelope) in enumerate(zip(rows, envelopes), start=1):
@@ -549,7 +559,10 @@ def _stage_on_turn(session, turn, source_record, reply, runtime, *, claim=None, 
                         "meta_source_digest": _canonical(source_record),
                         "meta_inbound_payload_digest": turn.payload_digest,
                         "reply_staged": bool(messages), "outbound_count": len(messages),
-                        "delivery_verified": False}
+                        "delivery_verified": False,
+                        # Bounded reference (no message body) so a person of the team can
+                        # answer inside Meta's 24 h customer-service window.
+                        AGENT_WINDOW_KEY: copy.deepcopy(source_record)}
     # Only the bounded source reference remains; never retain the incoming body.
     turn.payload_json = copy.deepcopy(source_record)
     session.add(turn)
@@ -671,10 +684,15 @@ def _claim_envelope(claim, now):
                 or (row.tenant_id, row.provider_connection_id, row.provider_sender_id)
                 != (identity.tenant_id, identity.connection_id, identity.sender_id)
                 or (turn.provider_connection_id, turn.provider_sender_id)
-                != (identity.connection_id, identity.sender_id)
-                or (turn.result_json or {}).get("outbound_count") != payload["bundle_size"]
-                or not _completed_meta_source_matches(turn,
-                    {"contract_version": SOURCE_CONTRACT, "identity": asdict(identity), "source": source}, now=now)):
+                != (identity.connection_id, identity.sender_id)):
+            raise MetaRuntimeError("meta_outbox_turn_scope_mismatch")
+        source_record = {"contract_version": SOURCE_CONTRACT, "identity": asdict(identity), "source": source}
+        if payload["authorization_kind"] == AGENT_REPLY_KIND:
+            # The anchoring inbound turn proves the source by its recorded digest.
+            if (turn.result_json or {}).get("meta_source_digest") != _canonical(source_record):
+                raise MetaRuntimeError("meta_outbox_turn_scope_mismatch")
+        elif ((turn.result_json or {}).get("outbound_count") != payload["bundle_size"]
+                or not _completed_meta_source_matches(turn, source_record, now=now)):
             raise MetaRuntimeError("meta_outbox_turn_scope_mismatch")
     return payload, identity, source, message
 
@@ -814,3 +832,82 @@ def dispatch_meta_outbound_claim(claim, *, on_post_started, runtime=None):
                 else exc.code if isinstance(exc, MetaRuntimeError) else "meta_outbound_precondition_failed")
         state = transition(claim.attempt_id, claim.lease_token, code)
         return MetaDispatchOutcome(state or "lost_lease", claim.attempt_id, claim.tenant_id, error_code=code)
+
+
+class MetaAgentReplyUnavailable(MetaRuntimeError):
+    """The person has not written in the last 24 h (a Meta template is needed) or the
+    organization has no Meta number for this person."""
+
+
+def stage_meta_agent_reply(*, tenant_id: int, recipient_phone: str, body: str, reply_key: str,
+                           runtime=None, session=None):
+    """Stage one text from a person of the team to a citizen/customer on Meta.
+
+    Allowed only inside Meta's 24 h customer-service window, anchored to that
+    person's latest completed inbound turn on this organization's number. Returns
+    the attempt id; the regular Meta outbound worker sends it.
+    """
+    runtime = _runtime(runtime)
+    session = session or db.session
+    digits = re.sub(r"\D", "", str(recipient_phone or ""))
+    if not _PHONE.fullmatch(digits) or not isinstance(body, str) or not body.strip() or len(body) > 4096:
+        raise MetaRuntimeError("meta_agent_reply_invalid")
+    if not isinstance(reply_key, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{8,120}", reply_key):
+        raise MetaRuntimeError("meta_agent_reply_key_invalid")
+    idempotency_key = "meta-agent-reply:" + reply_key
+    existing = session.scalar(select(WhatsAppOutboundAttempt).where(
+        WhatsAppOutboundAttempt.tenant_id == tenant_id,
+        WhatsAppOutboundAttempt.idempotency_key == idempotency_key))
+    if existing is not None:
+        return existing.attempt_id
+    now = runtime.now()
+    turns = session.scalars(select(WhatsAppInboundTurn).where(
+        WhatsAppInboundTurn.tenant_id == tenant_id, WhatsAppInboundTurn.provider == "meta",
+        WhatsAppInboundTurn.status == WhatsAppInboundTurn.STATUS_COMPLETED,
+        WhatsAppInboundTurn.completed_at >= datetime.fromtimestamp(now - _WINDOW, timezone.utc))
+        .order_by(WhatsAppInboundTurn.completed_at.desc()).limit(500)).all()
+    anchor = record = None
+    for turn in turns:
+        candidate = (turn.result_json or {}).get(AGENT_WINDOW_KEY) if isinstance(turn.result_json, dict) else None
+        if (isinstance(candidate, dict) and isinstance(candidate.get("source"), dict)
+                and candidate["source"].get("recipient") == digits):
+            anchor, record = turn, candidate
+            break
+    if anchor is None:
+        raise MetaAgentReplyUnavailable("meta_service_window_closed")
+    identity = _identity(record.get("identity"))
+    try:
+        source = _source(record.get("source"), now)
+    except MetaRuntimeError:
+        raise MetaAgentReplyUnavailable("meta_service_window_closed") from None
+    if ((anchor.result_json or {}).get("meta_source_digest") != _canonical(record)
+            or (anchor.provider_connection_id, anchor.provider_sender_id) != (identity.connection_id, identity.sender_id)):
+        raise MetaRuntimeError("meta_turn_binding_mismatch")
+    _canary(identity.tenant_id)
+    binding = runtime.load_binding(identity, session=session)
+    if binding.sender != identity:
+        raise MetaRuntimeError("meta_turn_binding_mismatch")
+    message = cloud.text_payload(recipient=source["recipient"], body=body.strip())
+    taken = session.scalars(select(WhatsAppOutboundAttempt.sequence_no).where(
+        WhatsAppOutboundAttempt.inbound_turn_id == anchor.id)).all()
+    sequence_no = max([_AGENT_SEQUENCE_MIN - 1, *taken]) + 1
+    envelope = {"contract_version": CONTRACT, "identity": asdict(identity),
+                "credential_revision": binding.credential.revision, "source": source,
+                "authorization_kind": AGENT_REPLY_KIND, "message": message,
+                "sequence_no": sequence_no, "bundle_size": 1}
+    canary_scope = _recipient_canary_scope(identity, source)
+    if canary_scope is not None:
+        envelope["canary_scope_digest"] = canary_scope
+    _validate_envelope(envelope, now)
+    stamp = datetime.fromtimestamp(now, timezone.utc)
+    attempt = WhatsAppOutboundAttempt(attempt_id=str(uuid.uuid4()), tenant_id=tenant_id,
+        inbound_turn_id=anchor.id, provider_connection_id=anchor.provider_connection_id,
+        provider_sender_id=anchor.provider_sender_id, provider="meta", stream_key=anchor.stream_key,
+        sequence_no=sequence_no, message_kind=_durable_outbound_kind(message),
+        idempotency_key=idempotency_key, payload_digest=_canonical(envelope),
+        payload_json=copy.deepcopy(envelope), status=WhatsAppOutboundAttempt.STATUS_PENDING,
+        provider_status="unknown", attempt_count=0, max_attempts=5, available_at=stamp,
+        contract_version=WhatsAppOutboundAttempt.CONTRACT_VERSION, created_at=stamp, updated_at=stamp)
+    session.add(attempt)
+    session.flush()
+    return attempt.attempt_id

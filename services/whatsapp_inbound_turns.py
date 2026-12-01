@@ -2053,6 +2053,9 @@ def _cancel_unsent_outbound_siblings(
             WhatsAppOutboundAttempt.tenant_id == attempt.tenant_id,
             WhatsAppOutboundAttempt.inbound_turn_id == attempt.inbound_turn_id,
             WhatsAppOutboundAttempt.sequence_no > attempt.sequence_no,
+            # Meta team replies (sequence ≥ 1001) are independent messages.
+            WhatsAppOutboundAttempt.sequence_no
+            < (1001 if int(attempt.sequence_no or 0) < 1001 else 10**9),
             WhatsAppOutboundAttempt.status.in_(
                 [
                     WhatsAppOutboundAttempt.STATUS_PENDING,

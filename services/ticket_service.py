@@ -75,6 +75,15 @@ def _public_ticket_comment_filter():
     )
 
 
+def _meta_agent_reply_tenant(tenant_id) -> bool:
+    """This organization answers WhatsApp through its own Meta number."""
+    from flask import current_app
+    raw = str(current_app.config.get("META_WHATSAPP_QUEUE_TENANT_IDS") or "")
+    ids = {token.strip() for token in raw.split(",") if token.strip()}
+    return (current_app.config.get("META_WHATSAPP_OUTBOUND_ENABLED") is True
+            and str(int(tenant_id)) in ids)
+
+
 class TicketIdempotencyError(RuntimeError):
     """Base error for fail-closed ticket idempotency decisions."""
 
@@ -1776,30 +1785,37 @@ class ServicioTickets:
         )
         if not normalized_phone:
             raise TenantTicketReplyDeliveryError("contact_phone_invalid")
-        sender_snapshot = resolve_tenant_twilio_sender_snapshot(
+        # Organizations on Meta's own number answer through Meta (24 h window).
+        meta_reply = _meta_agent_reply_tenant(normalized_tenant_id)
+        if meta_reply and template_registry_id is not None:
+            raise TenantTicketReplyDeliveryError("meta_reply_templates_not_available")
+        sender_snapshot = None if meta_reply else resolve_tenant_twilio_sender_snapshot(
             tenant_id=normalized_tenant_id,
             channel="whatsapp",
             session=db.session,
         )
-        if sender_snapshot.reason_code or sender_snapshot.sender is None:
+        if sender_snapshot is not None and (sender_snapshot.reason_code or sender_snapshot.sender is None):
             raise TenantTicketReplyDeliveryError(
                 sender_snapshot.reason_code
                 or "whatsapp_tenant_sender_resolution_invalid"
             )
-        (
-            template_registry_id,
-            template_variables,
-            whatsapp_policy_snapshot,
-        ) = prepare_whatsapp_reply_policy(
-            tenant_id=normalized_tenant_id,
-            provider_sender_id=int(sender_snapshot.sender.id),
-            provider_sender_binding=sender_snapshot.binding,
-            recipient=normalized_phone,
-            template_registry_id=template_registry_id,
-            template_variables=template_variables,
-            session=db.session,
-            dispatch_enabled=True,
-        )
+        if meta_reply:
+            whatsapp_policy_snapshot = {"provider": "meta", "status": "within_service_window"}
+        else:
+            (
+                template_registry_id,
+                template_variables,
+                whatsapp_policy_snapshot,
+            ) = prepare_whatsapp_reply_policy(
+                tenant_id=normalized_tenant_id,
+                provider_sender_id=int(sender_snapshot.sender.id),
+                provider_sender_binding=sender_snapshot.binding,
+                recipient=normalized_phone,
+                template_registry_id=template_registry_id,
+                template_variables=template_variables,
+                session=db.session,
+                dispatch_enabled=True,
+            )
         content_source = "operator_free_form"
         if template_registry_id is not None:
             delivery_binding = (
@@ -1854,6 +1870,20 @@ class ServicioTickets:
             db.session.add(ticket)
             db.session.flush()
 
+            meta_sender_id = None
+            if meta_reply:
+                from services.meta_whatsapp_outbox import MetaAgentReplyUnavailable, stage_meta_agent_reply
+                try:
+                    meta_attempt_id = stage_meta_agent_reply(
+                        tenant_id=normalized_tenant_id, recipient_phone=normalized_phone, body=body,
+                        reply_key=f"municipio-reply-{ticket.id}-{event_id}", session=db.session)
+                except MetaAgentReplyUnavailable as exc:
+                    raise TenantTicketReplyDeliveryError("whatsapp_service_window_closed") from exc
+                from models import WhatsAppOutboundAttempt
+                meta_row = WhatsAppOutboundAttempt.query.filter_by(attempt_id=meta_attempt_id).one()
+                meta_sender_id = int(meta_row.provider_sender_id)
+                whatsapp_policy_snapshot = {**whatsapp_policy_snapshot, "meta_attempt_id": meta_attempt_id}
+
             reply_record = MunicipioTicketReplyEvent(
                 tenant_id=normalized_tenant_id,
                 source_model="MunicipioTicket",
@@ -1870,7 +1900,7 @@ class ServicioTickets:
                 whatsapp_template_variables=template_variables,
                 whatsapp_policy_snapshot=whatsapp_policy_snapshot,
                 whatsapp_delivery_status="saved",
-                whatsapp_provider_sender_id=int(sender_snapshot.sender.id),
+                whatsapp_provider_sender_id=(meta_sender_id if meta_reply else int(sender_snapshot.sender.id)),
                 whatsapp_status_updated_at=event_created_at,
                 created_at=event_created_at,
             )
@@ -1908,7 +1938,8 @@ class ServicioTickets:
                         "ticket_id": ticket.id,
                         "comment_id": comment.id,
                         "event_id": event_id,
-                        "provider_sender_id": int(sender_snapshot.sender.id),
+                        "provider_sender_id": (meta_sender_id if meta_reply else int(sender_snapshot.sender.id)),
+                        "provider": "meta" if meta_reply else "twilio",
                         "template_registry_id": template_registry_id,
                         "service_window_status": whatsapp_policy_snapshot.get(
                             "status"
@@ -1924,7 +1955,8 @@ class ServicioTickets:
                 stage_municipio_ticket_reply_effects,
             )
 
-            effects_queued = stage_municipio_ticket_reply_effects(
+            # Meta replies are already in the Meta outbox (sent by its worker).
+            effects_queued = True if meta_reply else stage_municipio_ticket_reply_effects(
                 ticket,
                 reply_record,
                 requested_channels=requested_channels,
