@@ -200,7 +200,11 @@ def try_execute_meta_welcome(turn, sink):
     fresh = menu.startswith("Podés usar estas opciones")
     sticker = _welcome_sticker(sink, tenant) if fresh else None
     audio = _welcome_audio(sink, tenant) if fresh else None
-    sink.emit_welcome(greeting=payload["message_body"], menu=content, sticker=sticker, audio=audio)
+    greeting = payload["message_body"]
+    if fresh and "¡Hola," not in greeting:
+        # Invite the person to tell us their name once (greetings and cases use it).
+        greeting += "\n\nSi querés, decime tu nombre (por ejemplo: «Me llamo Ana») y te saludo así."
+    sink.emit_welcome(greeting=greeting, menu=content, sticker=sticker, audio=audio)
     if fresh:
         from services.meta_whatsapp_points import grant_welcome_points
         grant_welcome_points(turn, sink)

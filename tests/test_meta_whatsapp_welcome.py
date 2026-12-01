@@ -68,7 +68,7 @@ def test_fresh_hello_has_exact_text_outbox_and_duplicate_does_not_repeat(environ
         ("meta", "pending", 1), ("meta", "pending", 2), ("meta", "pending", 3),
     ]
     assert _bodies(turn_id) == [
-        "¡Hola! Soy JUNI, asistente virtual de Junín.",
+        "¡Hola! Soy JUNI, asistente virtual de Junín.\n\nSi querés, decime tu nombre (por ejemplo: «Me llamo Ana») y te saludo así.",
         "[sticker] https://api.chatboc.ar/static/welcome/juni-saludo-sticker.webp",
         MENU + "• Escribí Iniciar reclamo.\n• Escribí Encuestas.\n• Escribí Mis reclamos.",
     ]
@@ -100,7 +100,7 @@ def test_existing_greetings_use_institutional_identity_without_owner_impersonati
     db.session.commit()
     _process(tenant_id, turn_id)
     assert _bodies(turn_id) == [
-        "¡Hola! Soy JUNI, asistente virtual de Junín.",
+        "¡Hola! Soy JUNI, asistente virtual de Junín.\n\nSi querés, decime tu nombre (por ejemplo: «Me llamo Ana») y te saludo así.",
         MENU + "• Escribí Iniciar reclamo.\n• Escribí Mis reclamos.",
     ]
 
