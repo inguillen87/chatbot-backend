@@ -5618,6 +5618,12 @@ def _ticket_reply_contract(
             sender_snapshot.sender is not None and not sender_snapshot.reason_code
         )
         sender_reason_code = sender_snapshot.reason_code
+        if source_model == "MunicipioTicket" and not sender_present:
+            # Organizations on their own Meta number reply through Meta (24 h window).
+            from services.ticket_service import _meta_agent_reply_tenant
+
+            if _meta_agent_reply_tenant(int(tenant.id)):
+                sender_present, sender_reason_code = True, None
     else:
         sender_present = False
     tenant_outbox_enabled = True
