@@ -1215,11 +1215,15 @@
       ],
       "districts": [
         "Ciudad",
+        "La Colonia",
+        "Algarrobo Grande",
+        "Philipps",
+        "Mundo Nuevo",
+        "Alto Verde",
+        "Ingeniero Giagnoni",
         "Los Barriales",
-        "Medrano",
-        "Philipson",
         "Rodríguez Peña",
-        "La Colonia"
+        "Medrano"
       ],
       "neighborhoods": [
         "Centro",
