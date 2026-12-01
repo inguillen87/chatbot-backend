@@ -1,13 +1,10 @@
 """Lab: voice-style questions must find the right published topic (offline, free)."""
-import json
-from pathlib import Path
-
 import pytest
 
 import services.institutional_assistant_content as content
 from services import browser_realtime as voice
 
-FIXTURE = Path(__file__).parent / 'fixtures' / 'voice_search_public_topics.json'
+from tests.voice_search_public_topics import NODES
 CASES = [
     ('perdí el dni dónde lo saco', 'rc-dni'), ('me robaron el documento', 'rc-dni'),
     ('mi nena cumple 14 tiene que renovar el documento', 'rc-dni'), ('se me rompió el dni qué hago', 'rc-dni'),
@@ -29,8 +26,7 @@ CASES = [
 
 @pytest.fixture(scope='module')
 def state():
-    raw = json.loads(FIXTURE.read_text(encoding='utf-8'))
-    return {'revision': 'lab', 'bundle': {'nodes': raw['nodes']}}
+    return {'revision': 'lab', 'bundle': {'nodes': NODES}}
 
 
 @pytest.mark.parametrize('question,node_id', CASES)
