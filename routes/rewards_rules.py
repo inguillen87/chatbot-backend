@@ -114,3 +114,89 @@ def update_rules():
     db.session.commit()
 
     return jsonify({"tenant_id": tenant.id, "rules": rules})
+
+
+def _clean_redemptions(raw):
+    """Up to 10 benefits: id, label, description, points_cost. Raises ValueError."""
+    import re
+    if not isinstance(raw, list) or len(raw) > 10:
+        raise ValueError("Se aceptan hasta 10 beneficios")
+    cleaned, seen = [], set()
+    for item in raw:
+        if not isinstance(item, dict):
+            raise ValueError("Beneficio inválido")
+        label = " ".join(str(item.get("label") or "").split())
+        description = " ".join(str(item.get("description") or "").split())
+        try:
+            cost = int(item.get("points_cost"))
+        except (TypeError, ValueError):
+            raise ValueError("Cada beneficio necesita un costo en puntos") from None
+        if not 2 <= len(label) <= 60 or len(description) > 140 or not 1 <= cost <= 100000:
+            raise ValueError("Revisá nombre (2 a 60), descripción (hasta 140) y puntos (1 a 100000)")
+        key = re.sub(r"[^a-z0-9_]", "_", str(item.get("id") or label).lower())[:40].strip("_") or "beneficio"
+        while key in seen:
+            key = (key[:36] + "_" + str(len(seen)))[:40]
+        seen.add(key)
+        cleaned.append({"id": key, "label": label, "description": description or None,
+                        "points_cost": cost, "type": "benefit", "status": "available"})
+    return cleaned
+
+
+@rewards_rules_bp.route("/redemptions", methods=["GET", "OPTIONS"], strict_slashes=False)
+@cutover_writer_view
+@cross_origin(**_cors_kwargs(["GET", "OPTIONS"]))
+def get_redemptions():
+    if request.method == "OPTIONS":
+        return "", 204
+    try:
+        tenant, user = _resolve_tenant_user()
+    except TenantResolutionError as exc:
+        return jsonify({"error": str(exc)}), 400
+    if not _is_tenant_admin(user, tenant):
+        return jsonify({"error": "Solo administradores pueden ver los beneficios"}), 403
+    config = tenant.configuracion if isinstance(tenant.configuracion, dict) else {}
+    items = config.get("rewards_redemptions") if isinstance(config.get("rewards_redemptions"), list) else []
+    rules = config.get("rewards_rules") if isinstance(config.get("rewards_rules"), dict) else {}
+    return jsonify({"tenant_id": tenant.id, "redemptions": items, "rules": rules})
+
+
+@rewards_rules_bp.route("/redemptions", methods=["PUT", "OPTIONS"], strict_slashes=False)
+@cross_origin(**_cors_kwargs(["PUT", "OPTIONS"]))
+def update_redemptions():
+    if request.method == "OPTIONS":
+        return "", 204
+    try:
+        tenant, user = _resolve_tenant_user()
+    except TenantResolutionError as exc:
+        return jsonify({"error": str(exc)}), 400
+    if not _is_tenant_admin(user, tenant):
+        return jsonify({"error": "Solo administradores pueden actualizar los beneficios"}), 403
+    payload = request.get_json(silent=True) or {}
+    try:
+        items = _clean_redemptions(payload.get("redemptions"))
+        rules = payload.get("rules")
+        clean_rules = None
+        if rules is not None:
+            if not isinstance(rules, dict):
+                raise ValueError("Reglas inválidas")
+            clean_rules = {}
+            for key in ("welcome_points", "encuesta"):
+                if key in rules:
+                    value = int(rules[key])
+                    if not 0 <= value <= 100000:
+                        raise ValueError("Los puntos van de 0 a 100000")
+                    clean_rules[key] = value
+    except (ValueError, TypeError) as exc:
+        return jsonify({"error": str(exc)}), 400
+    from copy import deepcopy
+    from sqlalchemy.orm.attributes import flag_modified
+    configuracion = deepcopy(tenant.configuracion) if isinstance(tenant.configuracion, dict) else {}
+    configuracion["rewards_redemptions"] = items
+    if clean_rules is not None:
+        configuracion["rewards_rules"] = {**(configuracion.get("rewards_rules") or {}), **clean_rules}
+    tenant.configuracion = configuracion
+    flag_modified(tenant, "configuracion")
+    db.session.add(tenant)
+    db.session.commit()
+    return jsonify({"tenant_id": tenant.id, "redemptions": items,
+                    "rules": configuracion.get("rewards_rules") or {}})
