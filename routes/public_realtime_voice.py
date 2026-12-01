@@ -17,7 +17,7 @@ from extensions import limiter
 from models import AuditEvent, TenantProfile, db
 from services.browser_realtime import (
     PUBLIC_UI, AcceptedCallError, PublicVoiceLedger, VoiceError, provider_request,
-    PUBLIC_CONTRACT, PUBLIC_EVENT, PUBLIC_MAX_SECONDS, public_limits, public_safety_identifier,
+    PRESENTATION_SECONDS, PUBLIC_CONTRACT, PUBLIC_EVENT, presentation_active, PUBLIC_MAX_SECONDS, public_limits, public_safety_identifier,
     public_session_config, require_trial_current, resolve_provider_key, search_published_knowledge,
     validate_offer,
 )
@@ -261,9 +261,11 @@ def _settings_payload(tenant):
     staffed, hours = _attention(tenant)
     expires = value.get('trial_expires_at') if isinstance(value.get('trial_expires_at'), int) else None
     active = value.get('enabled') is True and bool(expires) and expires > datetime.now(timezone.utc).timestamp()
+    presentation = active and presentation_active(value)
     return {'contract_version': 'admin.public_realtime_voice.v1', 'tenant': {'slug': tenant.slug},
             'enabled': active, 'max_sessions_per_day': value.get('max_sessions_per_day', 15),
             'trial_expires_at': expires, 'staffed_now': staffed, 'attention_hours': hours,
+            'presentation_until': value.get('presentation_until') if presentation else None,
             'provider_configured': bool(resolve_provider_key(current_app.config)),
             'session_seconds': 180,
             'ui': {'title': 'Asistente por voz fuera de horario',
@@ -274,6 +276,10 @@ def _settings_payload(tenant):
                    'daily': 'Conversaciones por día (máximo)',
                    'staffed': 'Ahora hay personas atendiendo: el asistente por voz no se ofrece.',
                    'closed': 'Ahora está fuera de horario: si está activo, se ofrece en la página.',
+                   'presentation': 'Modo presentación: ofrecerlo también en horario de atención por 3 horas',
+                   'presentation_on': 'Modo presentación activo: se ofrece a cualquier hora hasta las {hora}. '
+                                      'Después vuelve solo a fuera de horario.',
+                   'presentation_off': 'Terminar modo presentación',
                    'cost': 'Costo estimado: entre US$ 0,30 y 0,60 por conversación de 3 minutos. '
                            'Con el máximo diario, el tope de gasto queda acotado.'}}
 
@@ -292,23 +298,37 @@ def public_voice_settings(current_user, slug):
         if not isinstance(body, dict) or not isinstance(body.get('enabled'), bool):
             return _response({'reason_code': 'invalid_settings'}, 400)
         day = body.get('max_sessions_per_day', 15)
-        if type(day) is not int or not 1 <= day <= 60:
+        presentation = body.get('presentation')
+        if type(day) is not int or not 1 <= day <= 60 or presentation not in (None, True, False):
             return _response({'reason_code': 'invalid_settings'}, 400)
         config = dict(tenant.configuracion or {})
-        if body['enabled']:
+        current = dict(config.get('public_realtime_voice') or {})
+        if presentation is not None and body['enabled'] and current.get('enabled') is True:
+            # Only the presentation window changes; the trial and budgets stay as they are.
+            if presentation:
+                current['presentation_until'] = int(datetime.now(timezone.utc).timestamp()) + PRESENTATION_SECONDS
+            else:
+                current.pop('presentation_until', None)
+            config['public_realtime_voice'] = current
+        elif body['enabled']:
             config['public_realtime_voice'] = {
                 'enabled': True, 'max_sessions_per_day': day, 'max_sessions_per_hour': min(6, day),
                 'max_concurrent': 1, 'only_outside_attention_hours': True,
                 'trial_expires_at': int((datetime.now(timezone.utc) + timedelta(days=TRIAL_DAYS)).timestamp())}
+            if presentation:
+                config['public_realtime_voice']['presentation_until'] = (
+                    int(datetime.now(timezone.utc).timestamp()) + PRESENTATION_SECONDS)
         else:
             previous = dict(config.get('public_realtime_voice') or {})
             previous['enabled'] = False
+            previous.pop('presentation_until', None)
             config['public_realtime_voice'] = previous
         tenant.configuracion = config
         flag_modified(tenant, 'configuracion')
         db.session.add(AuditEvent(tenant_id=tenant.id, actor_user_id=actor.id, resource_id=tenant.slug,
                                   resource_type='admin.public_realtime_voice.v1',
                                   event_type='public_realtime.settings_changed',
-                                  details={'enabled': body['enabled'], 'max_sessions_per_day': day}))
+                                  details={'enabled': body['enabled'], 'max_sessions_per_day': day,
+                                           'presentation': presentation}))
         db.session.commit()
     return _response(_settings_payload(tenant))

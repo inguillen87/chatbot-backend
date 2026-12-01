@@ -392,7 +392,21 @@ def public_limits(config):
             'max_total_sessions': day, 'trial_expires_at': deadline,
             'client_duration_seconds': PUBLIC_MAX_SECONDS, 'max_output_tokens': MAX_OUTPUT_TOKENS,
             'hard_duration_limit': True,
-            'only_outside_attention_hours': value.get('only_outside_attention_hours', True) is not False}
+            'only_outside_attention_hours': (value.get('only_outside_attention_hours', True) is not False
+                                             and not presentation_active(value))}
+
+
+PRESENTATION_SECONDS = 3 * 3600
+
+
+def presentation_active(value, now=None):
+    """Presentation mode: for a few hours the public voice is offered at any hour
+    (same daily budget), then it goes back to only outside attention hours."""
+    until = (value or {}).get('presentation_until')
+    if type(until) is not int:
+        return False
+    import time as _time
+    return until > (now if now is not None else _time.time())
 
 
 def public_safety_identifier(tenant_id, client_key):
