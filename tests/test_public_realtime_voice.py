@@ -158,6 +158,21 @@ def test_settings_switch_is_bounded_and_owner_only(client, owner_user, monkeypat
     assert body['enabled'] is True and body['max_sessions_per_day'] == 10
     stored = db.session.get(TenantProfile, tenant.id).configuracion
     assert stored['x'] == 1 and voice.public_limits(stored)['max_sessions_per_hour'] == 6
+    # Presentation mode: offered at any hour for a few hours, same budgets, then back to normal.
+    with client.application.test_request_context(path, method='PUT', json={'enabled': True, 'presentation': 'si'}):
+        assert view(owner_user, 'voz-panel').status_code == 400
+    with client.application.test_request_context(path, method='PUT', json={'enabled': True, 'presentation': True}):
+        body = view(owner_user, 'voz-panel').get_json()
+    assert body['presentation_until'] and body['max_sessions_per_day'] == 10
+    stored = db.session.get(TenantProfile, tenant.id).configuracion
+    assert voice.public_limits(stored)['only_outside_attention_hours'] is False
+    assert voice.public_limits(stored)['max_sessions_per_day'] == 10
+    later = stored['public_realtime_voice']['presentation_until'] + 1
+    assert voice.presentation_active(stored['public_realtime_voice'], now=later) is False
+    with client.application.test_request_context(path, method='PUT', json={'enabled': True, 'presentation': False}):
+        assert view(owner_user, 'voz-panel').get_json()['presentation_until'] is None
+    stored = db.session.get(TenantProfile, tenant.id).configuracion
+    assert voice.public_limits(stored)['only_outside_attention_hours'] is True
     with client.application.test_request_context(path, method='PUT', json={'enabled': False}):
         assert view(owner_user, 'voz-panel').get_json()['enabled'] is False
     allowed['ok'] = False
