@@ -419,25 +419,63 @@ def _published_nodes(state):
     return [materialize_node(node, public=True) for node in nodes.values()]
 
 
+# How people ask (by voice) → words the official texts use. Generic public-service
+# vocabulary, not tied to any organization.
+_SYNONYMS = {
+    'documento': ('dni',), 'cedula': ('dni',), 'perdi': ('perdida',), 'robaron': ('robo',),
+    'bebe': ('nacimiento', 'nacimientos', 'recien'), 'nacido': ('nacimiento', 'nacimientos'),
+    'abogado': ('defensa', 'patrocinio', 'defensoria'), 'abogada': ('defensa', 'patrocinio', 'defensoria'),
+    'gratis': ('gratuita', 'gratuito'), 'juicio': ('defensa', 'defensoria'),
+    'pelea': ('mediacion',), 'conflicto': ('mediacion',), 'vecino': ('mediacion',),
+    'rentas': ('aref',), 'impuesto': ('aref', 'impuestos'), 'impuestos': ('aref',), 'pagar': ('pago', 'vep'),
+    'ingresos': ('aref',), 'brutos': ('aref',), 'tasa': ('aref', 'vep'),
+    'urgencia': ('urgencias', 'guardia', 'hospital'), 'emergencia': ('urgencias', 'hospital', '107'),
+    'guardia': ('guardias',), 'medico': ('salud', 'caps'), 'doctor': ('salud', 'caps'), 'salita': ('caps',),
+    'obra': ('osef',), 'reclamar': ('reclamo', 'consumidor', 'denuncia'), 'queja': ('consumidor', 'denuncia'),
+    'fallado': ('consumidor',), 'estafa': ('consumidor', 'denuncia'), 'compra': ('consumidor',),
+    'certificado': ('cud',), 'discapacidad': ('cud',), 'partida': ('actas', 'acta'), 'casamiento': ('matrimonio',),
+    'adoptar': ('adoptantes',), 'adopcion': ('adoptantes',), 'pension': ('rupe',), 'jubilacion': ('rupe',),
+    'trabajo': ('laboral', 'empleo'), 'renovar': ('actualizacion', 'ejemplar', 'nuevo'),
+    'separar': ('mediacion',), 'divorcio': ('mediacion', 'divorcio'), 'acuerdo': ('mediacion',),
+    'empresa': ('consumidor',), 'servicio': ('consumidor',), 'colectivo': ('transporte',), 'micro': ('transporte',),
+}
+
+
 def search_published_knowledge(state, query, *, limit=3, max_chars=2500):
-    """Lexical search over the published topics only. Returns whole facts, never invented text."""
-    terms = _terms(query)[:12]
-    if not terms:
+    """Lexical search over the published topics only. Rarer words weigh more
+    (so a city name does not decide the topic), title matches count double, and
+    everyday phrasing is expanded to the words official texts use."""
+    import math
+    base = _terms(query)[:12]
+    if not base:
         return []
-    scored = []
+    terms = list(dict.fromkeys(base + [extra for word in base for extra in _SYNONYMS.get(word, ())]))
+    docs = []
     for node in _published_nodes(state):
         text = str(node.get('text') or '')
-        if not text.strip():
-            continue
-        title, body = _fold(node.get('title')), _fold(text)
-        score = 0
-        for term in terms:
-            stem = term[:6] if len(term) > 6 else term
-            score += 4 * title.count(stem) + min(body.count(stem), 5)
-        if score:
-            scored.append((score, node['title'], text))
+        if text.strip():
+            docs.append((node['title'], text, _fold(node.get('title')), _fold(text)))
+    if not docs:
+        return []
+    stems = {term: (term[:6] if len(term) > 6 else term) for term in terms}
+    weight = {}
+    for term, stem in stems.items():
+        df = sum(1 for _, _, title, body in docs if stem in title or stem in body)
+        weight[term] = math.log((len(docs) + 1) / (df + 0.5)) if df else 0.0
+    scored = []
+    for name, text, title, body in docs:
+        score = 0.0
+        for term, stem in stems.items():
+            w = weight[term] * (1.0 if term in base else 0.7)
+            if stem in title:
+                score += 3 * w
+            hits = body.count(stem)
+            if hits:
+                score += w * (1 + math.log(hits))
+        if score > 0:
+            scored.append((score, name, text))
     scored.sort(key=lambda item: -item[0])
-    return [{'titulo': title, 'informacion': text[:max_chars]} for _, title, text in scored[:limit]]
+    return [{'titulo': name, 'informacion': text[:max_chars]} for _, name, text in scored[:limit]]
 
 
 def public_session_config(tenant, app_config, state, *, hours_text=''):
