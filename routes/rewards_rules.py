@@ -8,6 +8,7 @@ from config import ALLOWED_ORIGINS
 from database import db
 from models import TenantProfile, User
 from services.tenant_resolver import TenantResolutionError, resolve_tenant_and_user
+from utils.auth_helpers import token_requerido
 
 _CORS_ALLOWED_HEADERS = [
     "Content-Type",
@@ -41,10 +42,18 @@ rewards_rules_bp = Blueprint("rewards_rules_bp", __name__, url_prefix="/api/rewa
 def _is_tenant_admin(user: User, tenant: TenantProfile) -> bool:
     if user.rol == "admin":
         return True
-    return user.id in {getattr(tenant, "municipio_id", None), getattr(tenant, "pyme_id", None)}
+    if user.id in {getattr(tenant, "municipio_id", None), getattr(tenant, "pyme_id", None)}:
+        return True
+    # Superadmins and delegated organization admins manage it like the rest of the panel.
+    from utils.roles import is_authorized_superadmin_user
+    from utils.tenant_admin_access import can_manage_tenant_control_plane
+    try:
+        return bool(is_authorized_superadmin_user(user) or can_manage_tenant_control_plane(user, tenant))
+    except Exception:
+        return False
 
 
-def _resolve_tenant_user():
+def _resolve_tenant_user(current_user=None):
     tenant_arg = request.headers.get("X-Tenant") or request.args.get("tenant") or request.args.get("tenant_slug")
     tenant_id = request.headers.get("X-Tenant-Id") or request.args.get("tenant_id")
     widget_token = request.headers.get("X-Widget-Token") or request.args.get("widget_token")
@@ -57,7 +66,7 @@ def _resolve_tenant_user():
         tenant_id=tenant_id,
         widget_token=widget_token,
         whatsapp_destination_number=request.headers.get("X-Whatsapp-Dst"),
-        current_user=getattr(g, "user", None),
+        current_user=current_user or getattr(g, "current_user", None) or getattr(g, "user", None),
     )
     if tenant is None:
         raise TenantResolutionError("Tenant no encontrado")
@@ -145,11 +154,12 @@ def _clean_redemptions(raw):
 @rewards_rules_bp.route("/redemptions", methods=["GET", "OPTIONS"], strict_slashes=False)
 @cutover_writer_view
 @cross_origin(**_cors_kwargs(["GET", "OPTIONS"]))
-def get_redemptions():
+@token_requerido
+def get_redemptions(current_user=None):
     if request.method == "OPTIONS":
         return "", 204
     try:
-        tenant, user = _resolve_tenant_user()
+        tenant, user = _resolve_tenant_user(current_user)
     except TenantResolutionError as exc:
         return jsonify({"error": str(exc)}), 400
     if not _is_tenant_admin(user, tenant):
@@ -162,11 +172,12 @@ def get_redemptions():
 
 @rewards_rules_bp.route("/redemptions", methods=["PUT", "OPTIONS"], strict_slashes=False)
 @cross_origin(**_cors_kwargs(["PUT", "OPTIONS"]))
-def update_redemptions():
+@token_requerido
+def update_redemptions(current_user=None):
     if request.method == "OPTIONS":
         return "", 204
     try:
-        tenant, user = _resolve_tenant_user()
+        tenant, user = _resolve_tenant_user(current_user)
     except TenantResolutionError as exc:
         return jsonify({"error": str(exc)}), 400
     if not _is_tenant_admin(user, tenant):
