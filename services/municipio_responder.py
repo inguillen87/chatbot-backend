@@ -8545,6 +8545,7 @@ def _native_meta_claim_candidate(handler, values, shared_location):
         "user_id": None,
         "anon_id": phone,
         "telefono_vecino": phone,
+        "nombre_vecino": known_contact_name(handler.context.get("chat_db_context_data")),
         "categoria": category["name"],
         "asunto": f"Reclamo por {category['name']}",
         "pregunta": description,
@@ -15216,6 +15217,7 @@ def try_execute_meta_human_request(turn, sink) -> bool:
     ticket_data = {
         "tenant_id": tenant.id, "municipio_id": tenant.municipio_id, "user_id": None,
         "anon_id": phone, "telefono_vecino": phone, "categoria": HUMAN_REQUEST_CATEGORY,
+        "nombre_vecino": known_contact_name(data),
         "asunto": "Pide hablar con una persona", "pregunta": text[:1000], "detalles": text[:1000],
         "direccion": None, "canal_ingreso": "whatsapp",
         "consulta_pin": f"{secrets.randbelow(1_000_000):06d}",
@@ -15240,4 +15242,44 @@ def try_execute_meta_human_request(turn, sink) -> bool:
                 + ". Tu mensaje quedó registrado y te respondemos por este mismo chat apenas abra la atención.")
     sink.emit_text(f"✅ Listo, le pasé tu consulta al equipo.\n\n{when}\n\nTu número de caso: *{code}*\n"
                    "Si querés sumar algo, escribilo acá y se agrega al mismo caso.")
+    return True
+
+
+
+_NAME_SAID = re.compile(
+    r"^(?:(?:hola|buenas|buen d[ií]a|buenos d[ií]as|buenas tardes|buenas noches)[,!. ]+)?"
+    r"(?:me llamo|mi nombre es|soy)\s+([a-záéíóúüñ' ]{2,40}?)[.!]*$")
+
+
+def known_contact_name(data):
+    """The name the person told us in this chat, if any."""
+    municipal = (data or {}).get(CONTEXTO_MUNICIPIO) if isinstance(data, dict) else None
+    contact = (municipal or {}).get("contacto_usuario") if isinstance(municipal, dict) else None
+    name = contact.get("nombre") if isinstance(contact, dict) else None
+    return name.strip()[:80] if isinstance(name, str) and name.strip() else None
+
+
+def try_execute_meta_contact_name(turn, sink) -> bool:
+    """«Me llamo Ana» / «soy Ana»: remember the name for greetings and cases."""
+    unit = turn.unit_of_work
+    if unit.claim.message_kind not in {"text", "audio"}:
+        return False
+    text = " ".join((turn.message_body or "").strip().lower().split())
+    match = _NAME_SAID.match(text)
+    if not match:
+        return False
+    words = [w for w in match.group(1).split() if w]
+    if not 1 <= len(words) <= 3 or any(w in {"de", "del", "un", "una", "el", "la", "vecino", "vecina"} for w in words[:1]):
+        return False
+    name = " ".join(w.capitalize() for w in words)
+    session = turn.session_context
+    db.session.refresh(session, with_for_update=True)
+    unit.require_turn(turn)
+    data = session.context_data if isinstance(session.context_data, dict) else {}
+    municipal = data.setdefault(CONTEXTO_MUNICIPIO, {})
+    contact = municipal.get("contacto_usuario") if isinstance(municipal.get("contacto_usuario"), dict) else {}
+    municipal["contacto_usuario"] = {**contact, "nombre": name}
+    session.context_data = data
+    flag_modified(session, "context_data")
+    sink.emit_text(f"¡Un gusto, {name}! 😊 Ya te voy a saludar por tu nombre. Escribí MENÚ para ver las opciones.")
     return True
