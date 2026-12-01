@@ -346,6 +346,8 @@ def _apply_status(session, item, row, instant):
             WhatsAppOutboundAttempt.provider_connection_id == row.provider_connection_id,
             WhatsAppOutboundAttempt.provider_sender_id == row.provider_sender_id,
             WhatsAppOutboundAttempt.sequence_no > row.sequence_no,
+            # Team replies (sequence ≥ 1001) are independent messages, not this bundle.
+            WhatsAppOutboundAttempt.sequence_no < (1001 if row.sequence_no < 1001 else 10**9),
             WhatsAppOutboundAttempt.status.in_(("pending", "retry_wait")))
             .order_by(WhatsAppOutboundAttempt.id)).all()
         for sibling in siblings:
