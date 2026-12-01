@@ -156,11 +156,18 @@ def test_invalid_reply_mapping_has_no_claim_or_provider_post(environment, raw):
     assert db.session.query(MessagingEventLedger).count() == 0
 
 
-def test_reply_mapping_requires_single_canonical_allowlist(environment):
-    environment.app.config["META_TDF_SANDBOX_REPLY_RECIPIENTS_JSON"] = json.dumps({CONTACT: APPROVED_REPLY_INPUT})
+def test_reply_mapping_has_one_exact_association_per_allowed_tester(environment):
     environment.app.config["META_TDF_SANDBOX_RECIPIENTS"] = [CONTACT, "22233344455"]
-    with pytest.raises(pilot.PilotError, match="tdf_sandbox_reply_mapping_invalid"):
-        pilot.settings(environment.app.config)
+    environment.app.config["META_TDF_SANDBOX_REPLY_RECIPIENTS_JSON"] = json.dumps(
+        {CONTACT: APPROVED_REPLY_INPUT, "22233344455": "2233344455"})
+    cfg = pilot.settings(environment.app.config)
+    assert pilot._reply_recipient("22233344455", cfg) == "2233344455"
+    assert pilot._reply_recipient(CONTACT, cfg) == APPROVED_REPLY_INPUT
+    for bad in ({"99988877766": "2233344455"},  # not an allowed tester
+                {CONTACT: "2233344455", "22233344455": "2233344455"}):  # two testers, one target
+        environment.app.config["META_TDF_SANDBOX_REPLY_RECIPIENTS_JSON"] = json.dumps(bad)
+        with pytest.raises(pilot.PilotError, match="tdf_sandbox_reply_mapping_invalid"):
+            pilot.settings(environment.app.config)
 
 
 @pytest.mark.parametrize("change", ["target", "removed", "allowlist"])
