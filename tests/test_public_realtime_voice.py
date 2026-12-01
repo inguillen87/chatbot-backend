@@ -2,6 +2,7 @@
 from datetime import timedelta
 from types import SimpleNamespace
 
+import json
 import pytest
 
 from services import browser_realtime as voice
@@ -260,3 +261,19 @@ def test_hangup_of_an_already_closed_call_counts_as_stopped(monkeypatch):
     monkeypatch.setattr(voice, 'llm_provider_network_allowed', lambda name: True)
     monkeypatch.setattr(voice.http.client, 'HTTPSConnection', Connection)
     assert voice.provider_request('k', 1, call_id='rtc_abc')['stopped'] is True
+
+
+def test_canary_recipients_view_is_superadmin_only_and_masked(client, owner_user, monkeypatch):
+    from routes import public_realtime_voice as route
+    import utils.roles as roles
+    view = route.canary_recipients_view.__wrapped__
+    rows = [{'app_id': '111', 'waba_id': '222', 'phone_number_id': '333', 'tenant_id': 7, 'contact': '5492901000001'}]
+    client.application.config['META_WHATSAPP_CALLBACK_CANARY_RECIPIENTS_JSON'] = json.dumps(rows)
+    monkeypatch.setattr(roles, 'is_authorized_superadmin_user', lambda user: False)
+    with client.application.test_request_context(route.CANARY_VIEW_PATH):
+        assert view(owner_user).status_code == 403
+    monkeypatch.setattr(roles, 'is_authorized_superadmin_user', lambda user: True)
+    with client.application.test_request_context(route.CANARY_VIEW_PATH):
+        body = view(owner_user).get_json()
+    assert body['rows'][0]['contact'] == '54929******01' and body['rows'][0]['tenant_id'] == 7
+    assert '5492901000001' not in json.dumps(body)

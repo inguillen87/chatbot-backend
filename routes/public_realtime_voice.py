@@ -332,3 +332,34 @@ def public_voice_settings(current_user, slug):
                                            'presentation': presentation}))
         db.session.commit()
     return _response(_settings_payload(tenant))
+
+
+CANARY_VIEW_PATH = '/api/admin/whatsapp/canary-recipients'
+
+
+def _mask_contact(contact):
+    text = str(contact or '')
+    return text[:5] + '*' * max(0, len(text) - 7) + text[-2:] if len(text) > 7 else '***'
+
+
+@public_realtime_voice_bp.get(CANARY_VIEW_PATH)
+@token_requerido
+def canary_recipients_view(current_user):
+    """Superadmin, read-only: the WhatsApp test allowlist with masked numbers, so
+    an update can keep what is there (the production variable can't be read back)."""
+    from utils.roles import is_authorized_superadmin_user
+    if not is_authorized_superadmin_user(current_user):
+        return _response({'reason_code': 'superadmin_required'}, 403)
+    import json as _json
+    raw = current_app.config.get('META_WHATSAPP_CALLBACK_CANARY_RECIPIENTS_JSON')
+    try:
+        rows = _json.loads(raw) if isinstance(raw, str) else None
+    except ValueError:
+        rows = None
+    if not isinstance(rows, list):
+        return _response({'contract_version': 'admin.whatsapp_canary_view.v1', 'configured': False, 'rows': []})
+    view = [{'app_id': str(row.get('app_id', '')), 'waba_id': str(row.get('waba_id', '')),
+             'phone_number_id': str(row.get('phone_number_id', '')), 'tenant_id': row.get('tenant_id'),
+             'contact': _mask_contact(row.get('contact'))}
+            for row in rows if isinstance(row, dict)]
+    return _response({'contract_version': 'admin.whatsapp_canary_view.v1', 'configured': True, 'rows': view})
