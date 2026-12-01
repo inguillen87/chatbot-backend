@@ -81,13 +81,17 @@ def settings(config):
                         raise ValueError("duplicate key")
                     result[key] = value
                 return result
-            if not isinstance(raw_mapping, str) or not 0 < len(raw_mapping.encode("utf-8")) <= 512:
+            if not isinstance(raw_mapping, str) or not 0 < len(raw_mapping.encode("utf-8")) <= 1024:
                 raise ValueError("bounded JSON required")
             mapping = json.loads(raw_mapping, object_pairs_hook=unique)
-            if (not isinstance(mapping, dict) or len(values["RECIPIENTS"]) != 1
-                    or set(mapping) != set(values["RECIPIENTS"]) or len(mapping) != 1
-                    or any(not isinstance(target, str) or not _CONTACT.fullmatch(target) for target in mapping.values())):
-                raise ValueError("one exact owner association required")
+            # One exact association per allowed tester (Meta's test list keeps the
+            # number as it was registered, e.g. without Argentina's mobile 9).
+            targets = list(mapping.values()) if isinstance(mapping, dict) else []
+            if (not isinstance(mapping, dict) or not 1 <= len(mapping) <= len(values["RECIPIENTS"])
+                    or not set(mapping) <= set(values["RECIPIENTS"])
+                    or any(not isinstance(target, str) or not _CONTACT.fullmatch(target) for target in targets)
+                    or len(set(targets)) != len(targets)):
+                raise ValueError("exact tester associations required")
         except (ValueError, TypeError, UnicodeError):
             raise PilotError("tdf_sandbox_reply_mapping_invalid") from None
     values["REPLY_RECIPIENTS"] = mapping
