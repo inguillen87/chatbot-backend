@@ -446,7 +446,6 @@ def test_signed_meta_comment_runs_once_through_worker_and_native_outbox(environm
     ("foreign_tenant", "text", "Otra rama", "meta_municipal_followup_ticket_scope_invalid"),
     ("closed", "text", "Otra rama", "meta_municipal_followup_ticket_scope_invalid"),
     ("valid", "location", "", "meta_inbound_worker_kind_unsupported"),
-    ("valid", "text", "Quiero adjuntar una foto", "meta_municipal_followup_intent_unsupported"),
 ])
 def test_unsupported_or_unbound_meta_never_writes_or_sends(
     environment, monkeypatch, followup, kind, body, code,
@@ -458,6 +457,15 @@ def test_unsupported_or_unbound_meta_never_writes_or_sends(
     assert _turn(turn_id).last_error_code == code
     assert TicketComentario.query.count() == TicketDomainEffectReceipt.query.count() == 0
     assert WhatsAppOutboundAttempt.query.count() == 0 and environment.calls["post"] == []
+
+
+def test_a_non_comment_during_followup_gets_guidance_and_writes_nothing(environment, monkeypatch):
+    tenant_id, turn_id = _stage(environment, followup="valid", kind="text", body="Quiero adjuntar una foto")
+    monkeypatch.setattr(worker, "_load_claim_scope", _forbid_twilio)
+    result = worker.process_whatsapp_inbound_stream(tenant_id=tenant_id, limit=1)["results"][0]
+    assert result["status"] == "completed"
+    assert TicketComentario.query.count() == TicketDomainEffectReceipt.query.count() == 0
+    assert "ya está registrado" in WhatsAppOutboundAttempt.query.one().payload_json["message"]["text"]["body"]
 
 
 def test_unknown_text_without_followup_gets_a_way_forward_and_writes_nothing(environment, monkeypatch):

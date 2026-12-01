@@ -358,6 +358,14 @@ def dispatch_ticket_state_change(
 ) -> dict[str, bool]:
     """Notify a citizen/customer when the visible ticket state changes."""
 
+    if enable_whatsapp and tipo_ticket == "municipio":
+        # Organizations on their own Meta number notify (and ask for a rating) there.
+        try:
+            from services.meta_claim_status_notice import notify_meta_claim_status
+            if notify_meta_claim_status(ticket, nuevo_estado):
+                enable_whatsapp = False
+        except Exception:  # never block the other channels
+            pass
     ticket_ref = getattr(ticket, "nro_ticket", None) or getattr(ticket, "id", "N/A")
     estado_label = str(nuevo_estado or "").replace("_", " ").strip() or "actualizado"
     mensaje = f"Tu ticket {ticket_ref} fue actualizado a {estado_label}."

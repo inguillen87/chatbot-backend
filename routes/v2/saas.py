@@ -8393,6 +8393,13 @@ def _omnichannel_legacy_claim_action_v2(current_user: User, tenant: TenantProfil
             ticket.ultima_actividad = now
             db.session.add(ticket)
         db.session.commit()
+        if action in {"close", "reopen"} and str(previous_status or "") != str(ticket.estado or ""):
+            # WhatsApp claims on a Meta number get the status notice (and the rating question).
+            try:
+                from services.meta_claim_status_notice import notify_meta_claim_status
+                notify_meta_claim_status(ticket, ticket.estado)
+            except Exception:
+                db.session.rollback()
 
     if action not in {"handoff", "accept_handoff", "resume_ai"} and not (
         action == "reply" and (reply_outbox_enabled or reply_replayed)

@@ -733,7 +733,11 @@ def execute_municipal_meta_text_followup(turn: ConversationTurn, sink: Conversat
     # This slice does not offer attachment, editing or PIN/tracking responses.
     intent = classify_reclamo_confirmation_turn(turn.message_body).intent
     if intent not in {ReclamoTurnIntent.UNKNOWN, ReclamoTurnIntent.CORRECTION}:
-        unit.fail("meta_municipal_followup_intent_unsupported")
+        # A short «sí», «no», «1» or «cancelar» is not a comment for the team; never
+        # leave the person without an answer.
+        sink.emit_text("Tu reclamo ya está registrado. Si querés sumarle algo, escribilo con más "
+                       "detalle y lo agrego al caso. Escribí MENÚ para ver las opciones.")
+        return
     context_data = turn.session_context.context_data
     followup = context_data.get("active_ticket_followup") if isinstance(context_data, dict) else None
     now = unit.clock()
