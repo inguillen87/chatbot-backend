@@ -638,6 +638,7 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
     from services.meta_whatsapp_knowledge import try_execute_meta_knowledge
     from services.meta_whatsapp_my_claims import try_execute_meta_my_claims
     from services.meta_whatsapp_news import try_execute_meta_news
+    from services.meta_whatsapp_points import try_execute_meta_points
     from services.meta_whatsapp_pyme_text import execute_pyme_meta_text_turn
     from services.whatsapp_survey_conversation import WHATSAPP_SURVEY_FLOW_STATE_KEY
     from services.whatsapp_conversation_contract import ConversationMode, ConversationTurn
@@ -724,6 +725,9 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
                             and try_execute_meta_survey(turn, sink)):
                         pass  # A tap on a survey list or answer button: same path as typing it.
                     elif (tenant.tipo == "municipio"
+                          and try_execute_meta_points(turn, sink, str(incoming.get("selection") or ""))):
+                        pass  # «Mis puntos»: balance, benefits and redemption with confirmation.
+                    elif (tenant.tipo == "municipio"
                           and try_execute_meta_news(turn, sink, str(incoming.get("selection") or ""))):
                         pass  # «Novedades y eventos» published by the organization.
                     elif (tenant.tipo == "municipio"
@@ -787,6 +791,8 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
                                 unit.fail("meta_inbound_worker_kind_unsupported")
                             if try_execute_meta_my_claims(turn, sink, turn.message_body):
                                 pass  # «Mis reclamos» / «estado de mi reclamo», typed or spoken.
+                            elif try_execute_meta_points(turn, sink, turn.message_body):
+                                pass  # «puntos», «canjear», «mercado», typed or spoken.
                             elif try_execute_meta_news(turn, sink, turn.message_body):
                                 pass  # «novedades», «eventos», «agenda», typed or spoken.
                             elif isinstance((context.context_data or {}).get("active_ticket_followup"), dict):
