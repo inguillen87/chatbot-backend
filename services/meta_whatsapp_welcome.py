@@ -18,7 +18,7 @@ MENU_RECLAMO_ID = "menu:reclamo"
 MENU_BUTTON_IDS = {"iniciar_reclamo": MENU_RECLAMO_ID, "mostrar_menu_encuestas": "encuesta:encuestas"}
 
 
-MENU_ICONS = {MENU_RECLAMO_ID: "📝 ", "encuesta:encuestas": "🗳️ ", "menu:mis_reclamos": "📋 "}
+MENU_ICONS = {MENU_RECLAMO_ID: "📝 ", "encuesta:encuestas": "🗳️ ", "menu:mis_reclamos": "📋 ", "menu:puntos": "⭐ "}
 
 
 def _menu_list(sink, buttons, topics):
@@ -184,12 +184,15 @@ def try_execute_meta_welcome(turn, sink):
         topics = start_topics(turn.owner_user)
         if topics:
             # The full menu: own actions plus the municipality's published topics.
-            content = _menu_list(sink, buttons, topics) or content
+            content = _menu_list(sink, buttons + (("menu:puntos", "Mis puntos"),), topics) or content
         elif 1 <= len(buttons) <= 3:
             content = _tappable_menu(sink, menu, buttons) or content
     fresh = menu.startswith("Podés usar estas opciones")
     sticker = _welcome_sticker(sink, tenant) if fresh else None
     audio = _welcome_audio(sink, tenant) if fresh else None
     sink.emit_welcome(greeting=payload["message_body"], menu=content, sticker=sticker, audio=audio)
+    if fresh:
+        from services.meta_whatsapp_points import grant_welcome_points
+        grant_welcome_points(turn, sink)
     unit.require_turn(turn)
     return True
