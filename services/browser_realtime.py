@@ -319,7 +319,7 @@ PUBLIC_UI = {
                'No voy a decir datos personales, médicos ni sensibles.',
     'start': 'Empezar a hablar', 'stop': 'Terminar', 'text': 'Seguir por texto',
     'idle': 'Listo para hablar', 'connecting': 'Conectando…', 'live': 'Te escucho',
-    'listening': 'Te escucho…', 'speaking': 'Respondiendo…',
+    'listening': 'Te escucho…', 'speaking': 'Respondiendo…', 'searching': 'Buscando en la información oficial…',
     'ended': 'Conversación terminada. ¡Gracias! Podés seguir por texto cuando quieras.',
     'time_left': 'Tiempo restante',
     'avatar_notice': 'Personaje ilustrado; no es una persona ni un video.',
