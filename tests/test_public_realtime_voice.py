@@ -82,7 +82,7 @@ def test_overdue_sweep_closes_only_calls_past_the_limit(store):
 
 
 def test_public_persona_adds_warmth_hours_and_emergency_numbers(monkeypatch):
-    monkeypatch.setattr(voice, 'session_config', lambda *a, **k: {'instructions': 'BASE'})
+    monkeypatch.setattr(voice, 'session_config', lambda *a, **k: {'instructions': 'BASE', 'compact': k.get('compact')})
     tenant = SimpleNamespace(nombre='Conversa TDF', configuracion={})
     config = voice.public_session_config(tenant, {}, {}, hours_text='de lunes a viernes de 8 a 14')
     assert config['instructions'].startswith('Sos el asistente virtual de Conversa TDF')
@@ -162,3 +162,16 @@ def test_settings_switch_is_bounded_and_owner_only(client, owner_user, monkeypat
     allowed['ok'] = False
     with client.application.test_request_context(path, method='GET'):
         assert view(owner_user, 'voz-panel').status_code == 403
+
+
+def test_compact_corpus_keeps_every_fact_without_menu_options(monkeypatch):
+    from services import institutional_assistant_content as content
+    monkeypatch.setattr(content, 'materialize_node', lambda node, public=True: node)
+    nodes = {str(i): {'id': f'n{i}', 'title': f'Tema {i}', 'text': f'Dato completo {i} ' * 20,
+                      'actions': [{'label': 'Botón largo de menú ' * 10}] * 6} for i in range(60)}
+    state = {'revision': 'r', 'bundle': {'nodes': nodes}}
+    compact = voice.public_instructions(state, model='gpt-realtime-2.1', compact=True)
+    assert all(f'## Tema {i}\n' in compact and f'Dato completo {i}' in compact for i in range(60))
+    assert 'Botón largo de menú' not in compact and '"options"' not in compact
+    with pytest.raises(voice.VoiceError):
+        voice.public_instructions(state, model='gpt-realtime-2.1')

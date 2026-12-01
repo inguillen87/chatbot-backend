@@ -100,15 +100,21 @@ def validate_offer(value):
     return value
 
 
-def public_instructions(state, *, model='gpt-realtime-2.1'):
+def public_instructions(state, *, model='gpt-realtime-2.1', compact=False):
     from services.institutional_assistant_content import materialize_node
     nodes = state.get('bundle', {}).get('nodes', {})
     if not nodes or len(nodes) > 100:
         raise VoiceError('browser_voice_corpus_unavailable')
-    corpus = [{'id': node['id'], 'title': node['title'], 'text': node['text'],
-               'options': node['actions']} for node in
-              (materialize_node(node, public=True) for node in nodes.values())]
-    text = json.dumps(corpus, ensure_ascii=False)
+    materialized = [materialize_node(node, public=True) for node in nodes.values()]
+    if compact:
+        # Voice needs the facts, not the menu buttons: every published title and
+        # text travels whole, as plain sections (no ids, no option lists).
+        text = '\n\n'.join(f"## {node['title']}\n{node['text']}" for node in materialized
+                            if str(node.get('text') or '').strip())
+    else:
+        corpus = [{'id': node['id'], 'title': node['title'], 'text': node['text'],
+                   'options': node['actions']} for node in materialized]
+        text = json.dumps(corpus, ensure_ascii=False)
     instructions = (
         'Sos un asistente de orientación institucional en español. Avisá que sos IA. '
         'Usá frases breves, una pregunta por vez y pausas; no supongas capacidades del usuario. '
@@ -134,13 +140,13 @@ def public_instructions(state, *, model='gpt-realtime-2.1'):
     return instructions
 
 
-def session_config(tenant_config, app_config, state):
+def session_config(tenant_config, app_config, state, *, compact=False):
     model = resolve_realtime_model(tenant_config, app_config)
     voice = resolve_realtime_voice(tenant_config, app_config)
     if not re.fullmatch(r'[a-zA-Z0-9._-]{1,100}', model) or voice not in {
             'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse', 'marin', 'cedar'}:
         raise VoiceError('browser_voice_model_config_invalid')
-    return {'type': 'realtime', 'model': model, 'instructions': public_instructions(state, model=model),
+    return {'type': 'realtime', 'model': model, 'instructions': public_instructions(state, model=model, compact=compact),
             'output_modalities': ['audio'], 'max_output_tokens': MAX_OUTPUT_TOKENS,
             'tools': [], 'tool_choice': 'none', 'tracing': None,
             'audio': {'input': {'noise_reduction': {'type': 'near_field'},
@@ -391,7 +397,7 @@ def public_safety_identifier(tenant_id, client_key):
 
 def public_session_config(tenant, app_config, state, *, hours_text=''):
     """Same published-corpus-only voice, with a warmer, simpler public persona."""
-    config = session_config(tenant.configuracion or {}, app_config, state)
+    config = session_config(tenant.configuracion or {}, app_config, state, compact=True)
     name = (tenant.nombre or 'el organismo').strip()
     persona = (
         f'Sos el asistente virtual de {name}. Hablás con calidez, sin apuro y con frases cortas, '
