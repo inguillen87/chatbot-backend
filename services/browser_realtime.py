@@ -185,6 +185,9 @@ def provider_request(key, actor_id, *, sdp=None, config=None, call_id=None):
     try:
         connection.request('POST', path, body=body, headers=headers)
         response = connection.getresponse()
+        if call_id and response.status in (404, 410):
+            # The provider already ended this call: it is closed.
+            return {'stopped': True, 'already_closed': True}
         if response.status not in ((200,) if call_id else (200, 201)):
             # No retries, redirects or upstream body/exception in the response.
             raise VoiceError('browser_voice_provider_rejected')
@@ -311,8 +314,9 @@ PUBLIC_EVENT = 'public_realtime.'
 PUBLIC_MAX_SECONDS = 180
 PUBLIC_UI = {
     **UI,
-    'title': 'Hablá con el asistente por voz',
-    'teaser': 'Ahora no hay personas atendiendo. Podés conversar por voz con el asistente virtual.',
+    'title': '¿Preferís conversar? Probá el asistente por voz',
+    'teaser': 'Fuera del horario de atención podés hablar con el asistente virtual, con subtítulos.',
+    'open': 'Probar por voz', 'close': 'Ocultar',
     'description': 'Es una inteligencia artificial: responde solo con la información publicada por el organismo, '
                    'con subtítulos en pantalla. No reemplaza a una persona ni a una emergencia.',
     'consent': 'Acepto activar el micrófono y que mi voz se procese con OpenAI solo durante esta conversación. '

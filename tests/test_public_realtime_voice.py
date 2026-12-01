@@ -231,3 +231,17 @@ def test_search_endpoint_requires_a_live_accepted_session(client, owner_user, mo
                               details={}))
     db.session.commit()
     assert client.post(base, json={'consulta': 'dni'}).status_code == 404
+
+
+def test_hangup_of_an_already_closed_call_counts_as_stopped(monkeypatch):
+    class Response:
+        status = 404
+        def getheader(self, *a, **k): return None
+    class Connection:
+        def __init__(self, *a, **k): pass
+        def request(self, *a, **k): pass
+        def getresponse(self): return Response()
+        def close(self): pass
+    monkeypatch.setattr(voice, 'llm_provider_network_allowed', lambda name: True)
+    monkeypatch.setattr(voice.http.client, 'HTTPSConnection', Connection)
+    assert voice.provider_request('k', 1, call_id='rtc_abc')['stopped'] is True
