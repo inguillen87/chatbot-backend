@@ -140,13 +140,13 @@ def public_instructions(state, *, model='gpt-realtime-2.1', compact=False):
     return instructions
 
 
-def session_config(tenant_config, app_config, state, *, compact=False):
+def session_config(tenant_config, app_config, state, *, compact=False, instructions=None):
     model = resolve_realtime_model(tenant_config, app_config)
     voice = resolve_realtime_voice(tenant_config, app_config)
     if not re.fullmatch(r'[a-zA-Z0-9._-]{1,100}', model) or voice not in {
             'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse', 'marin', 'cedar'}:
         raise VoiceError('browser_voice_model_config_invalid')
-    return {'type': 'realtime', 'model': model, 'instructions': public_instructions(state, model=model, compact=compact),
+    return {'type': 'realtime', 'model': model, 'instructions': instructions if instructions is not None else public_instructions(state, model=model, compact=compact),
             'output_modalities': ['audio'], 'max_output_tokens': MAX_OUTPUT_TOKENS,
             'tools': [], 'tool_choice': 'none', 'tracing': None,
             'audio': {'input': {'noise_reduction': {'type': 'near_field'},
@@ -395,19 +395,79 @@ def public_safety_identifier(tenant_id, client_key):
     return hashlib.sha256(f'chatboc-public-{tenant_id}-{client_key}'.encode()).hexdigest()
 
 
+SEARCH_TOOL = 'buscar_informacion'
+_STOP = frozenset(('para', 'como', 'donde', 'cual', 'cuales', 'que', 'quien', 'una', 'uno', 'las', 'los', 'del',
+                   'con', 'por', 'sin', 'hay', 'tengo', 'necesito', 'quiero', 'saber', 'hacer', 'esta', 'este',
+                   'eso', 'esa', 'mas', 'muy', 'mis', 'sus', 'son', 'ser', 'puedo', 'tiene', 'tienen'))
+
+
+def _fold(value):
+    import unicodedata
+    text = unicodedata.normalize('NFKD', str(value or '').lower())
+    return ''.join(ch for ch in text if not unicodedata.combining(ch))
+
+
+def _terms(value):
+    return [w for w in re.findall(r'[a-z0-9]+', _fold(value)) if len(w) >= 3 and w not in _STOP]
+
+
+def _published_nodes(state):
+    from services.institutional_assistant_content import materialize_node
+    nodes = state.get('bundle', {}).get('nodes', {})
+    if not nodes:
+        raise VoiceError('browser_voice_corpus_unavailable')
+    return [materialize_node(node, public=True) for node in nodes.values()]
+
+
+def search_published_knowledge(state, query, *, limit=3, max_chars=2500):
+    """Lexical search over the published topics only. Returns whole facts, never invented text."""
+    terms = _terms(query)[:12]
+    if not terms:
+        return []
+    scored = []
+    for node in _published_nodes(state):
+        text = str(node.get('text') or '')
+        if not text.strip():
+            continue
+        title, body = _fold(node.get('title')), _fold(text)
+        score = 0
+        for term in terms:
+            stem = term[:6] if len(term) > 6 else term
+            score += 4 * title.count(stem) + min(body.count(stem), 5)
+        if score:
+            scored.append((score, node['title'], text))
+    scored.sort(key=lambda item: -item[0])
+    return [{'titulo': title, 'informacion': text[:max_chars]} for _, title, text in scored[:limit]]
+
+
 def public_session_config(tenant, app_config, state, *, hours_text=''):
-    """Same published-corpus-only voice, with a warmer, simpler public persona."""
-    config = session_config(tenant.configuracion or {}, app_config, state, compact=True)
+    """Warm public persona. The model gets a short topic index and searches the
+    published knowledge with a tool, so the corpus can grow without limit and
+    the stable instructions stay small and cacheable."""
     name = (tenant.nombre or 'el organismo').strip()
+    titles = sorted({str(node.get('title') or '').strip() for node in _published_nodes(state)} - {''})
     persona = (
-        f'Sos el asistente virtual de {name}. Hablás con calidez, sin apuro y con frases cortas, '
-        'como en una charla cara a cara. Saludá con amabilidad, preguntá en qué podés ayudar y '
-        'confirmá lo que entendiste. Si la persona está angustiada, primero reconocé cómo se siente. '
-        'Si pide algo que no está en la información publicada, decilo con honestidad y explicá cómo '
-        'seguir: escribir en el chat, dejar un mensaje o volver en el horario de atención. '
+        f'Sos el asistente virtual de {name} y hablás por voz. Avisá al empezar que sos una inteligencia artificial. '
+        'Hablás con calidez, sin apuro y con frases cortas, como en una charla cara a cara. Saludá, preguntá en qué '
+        'podés ayudar y confirmá lo que entendiste. Si la persona está angustiada, primero reconocé cómo se siente. '
+        'Una pregunta por vez. No supongas capacidades de la persona. '
+        f'Para CUALQUIER dato concreto (direcciones, teléfonos, horarios, requisitos, pasos, leyes, formularios) '
+        f'primero llamá a la función {SEARCH_TOOL} con pocas palabras clave, y respondé solo con lo que devuelva. '
+        'Mientras buscás, decí algo breve como «dame un segundo». Si no aparece, probá otra vez con otras palabras; '
+        'si sigue sin aparecer, decilo con honestidad y sugerí escribir en el chat o volver en horario de atención. '
+        'Leé números de teléfono de a pares de dígitos. No inventes requisitos, contactos ni enlaces. '
+        'No diagnostiques, no pidas datos personales ni sensibles, no registres reclamos ni simules trámites. '
+        'Esto no reemplaza a una persona ni a una emergencia: en emergencias, indicá llamar al 911 o al 107. '
     )
     if hours_text:
         persona += f'El equipo humano atiende {hours_text}. '
-    persona += 'En emergencias, indicá llamar al 911 o al 107. '
-    config['instructions'] = persona + config['instructions']
+    persona += 'Temas publicados (índice): ' + '; '.join(titles)[:6000] + '.'
+    config = session_config(tenant.configuracion or {}, app_config, state, instructions=persona)
+    config['tools'] = [{
+        'type': 'function', 'name': SEARCH_TOOL,
+        'description': 'Busca en la información oficial publicada por el organismo. Devuelve hasta 3 temas con su texto.',
+        'parameters': {'type': 'object', 'additionalProperties': False, 'required': ['consulta'],
+                       'properties': {'consulta': {'type': 'string', 'maxLength': 200,
+                                                   'description': 'Palabras clave de lo que la persona necesita.'}}}}]
+    config['tool_choice'] = 'auto'
     return config

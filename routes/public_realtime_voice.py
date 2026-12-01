@@ -17,8 +17,9 @@ from extensions import limiter
 from models import AuditEvent, TenantProfile, db
 from services.browser_realtime import (
     PUBLIC_UI, AcceptedCallError, PublicVoiceLedger, VoiceError, provider_request,
-    public_limits, public_safety_identifier, public_session_config, require_trial_current,
-    resolve_provider_key, validate_offer,
+    PUBLIC_CONTRACT, PUBLIC_EVENT, PUBLIC_MAX_SECONDS, public_limits, public_safety_identifier,
+    public_session_config, require_trial_current, resolve_provider_key, search_published_knowledge,
+    validate_offer,
 )
 from services.institutional_assistant import read_state
 from services.institutional_assistant_content import ContentError
@@ -175,6 +176,47 @@ def stop(slug, identifier):
     except VoiceError as error:
         db.session.rollback()
         return _response({'contract_version': CONTRACT, 'reason_code': error.code}, error.status)
+    except SQLAlchemyError:
+        db.session.rollback()
+        return _response({'contract_version': CONTRACT, 'reason_code': 'browser_voice_ledger_unavailable'}, 503)
+
+
+def _live_session(tenant, identifier):
+    """The call must be accepted, not stopped, and inside its time limit."""
+    from datetime import datetime, timedelta, timezone
+    rows = db.session.query(AuditEvent.event_type, AuditEvent.created_at).filter(
+        AuditEvent.tenant_id == tenant.id, AuditEvent.resource_type == PUBLIC_CONTRACT,
+        AuditEvent.resource_id == identifier).limit(8).all()
+    kinds = {row.event_type for row in rows}
+    accepted = next((row.created_at for row in rows if row.event_type == PUBLIC_EVENT + 'accepted'), None)
+    if accepted is None or kinds & {PUBLIC_EVENT + 'stopped', PUBLIC_EVENT + 'stop_intent', PUBLIC_EVENT + 'failed'}:
+        raise VoiceError('browser_voice_session_not_found', 404)
+    if accepted.tzinfo is None:
+        accepted = accepted.replace(tzinfo=timezone.utc)
+    if datetime.now(timezone.utc) - accepted > timedelta(seconds=PUBLIC_MAX_SECONDS + 30):
+        raise VoiceError('browser_voice_session_not_found', 404)
+
+
+@public_realtime_voice_bp.post(PREFIX + '/sessions/<identifier>/search')
+@limiter.limit('40 per minute')
+def search(slug, identifier):
+    """Knowledge lookup for the voice tool. Only the query travels; nothing is stored."""
+    try:
+        if not re.fullmatch(r'[0-9a-f]{32}', identifier or ''):
+            raise VoiceError('browser_voice_session_not_found', 404)
+        body = request.get_json(silent=True)
+        query = body.get('consulta') if isinstance(body, dict) else None
+        if not isinstance(query, str) or not query.strip() or len(query) > 200:
+            raise VoiceError('browser_voice_search_invalid', 400)
+        tenant = _tenant(slug)
+        _live_session(tenant, identifier)
+        results = search_published_knowledge(read_state(tenant, public=True), query)
+        db.session.rollback()
+        return _response({'contract_version': CONTRACT, 'resultados': results,
+                          'nota': '' if results else 'Sin resultados en la información publicada.'})
+    except (VoiceError, ContentError) as error:
+        db.session.rollback()
+        return _response({'contract_version': CONTRACT, 'reason_code': error.code}, getattr(error, 'status', 503))
     except SQLAlchemyError:
         db.session.rollback()
         return _response({'contract_version': CONTRACT, 'reason_code': 'browser_voice_ledger_unavailable'}, 503)
