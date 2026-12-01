@@ -150,6 +150,7 @@ def start(slug):
                           'limits': {'client_duration_seconds': quota['client_duration_seconds']}})
     except (VoiceError, ContentError) as error:
         db.session.rollback()
+        current_app.logger.info('public voice start refused tenant=%s reason=%s', slug, error.code)
         status = getattr(error, 'status', 503)
         return _response({'contract_version': CONTRACT, 'reason_code': error.code,
                           'message': _message(error.code)}, status)
@@ -170,6 +171,11 @@ def stop(slug, identifier):
         key = resolve_provider_key(current_app.config)
         if not key:
             raise VoiceError('browser_voice_provider_not_configured')
+        body = request.get_json(silent=True)
+        reason = body.get('reason') if isinstance(body, dict) else None
+        if isinstance(reason, str) and re.fullmatch(r'[a-z0-9_.:-]{1,80}', reason):
+            # Technical code only (who/what ended the call); never conversation content.
+            current_app.logger.info('public voice stop tenant=%s reason=%s', tenant.slug, reason)
         result = ledger.stop(tenant.id, _owner_id(tenant), identifier, key,
                              provider=lambda k, a, **kw: provider_request(k, a, **kw))
         return _response({'contract_version': CONTRACT, **result})
