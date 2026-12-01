@@ -640,3 +640,23 @@ def meta_credential_renewal():
 
 
 __all__ = ["internal_cron_bp"]
+
+
+@internal_cron_bp.get("/public-voice-sweep")
+@cutover_writer_view
+def public_voice_sweep():
+    """Hard stop for public night voice calls that outlived the 3-minute limit."""
+    if not _has_valid_cron_authorization():
+        return _json_no_store({"contract_version": "internal.cron.authorization.v1",
+                               "status": "unauthorized"}, 401)
+    from routes.public_realtime_voice import sweep_overdue_public_voice_calls
+    try:
+        closed = sweep_overdue_public_voice_calls()
+    except Exception:
+        current_app.logger.exception("public voice sweep failed")
+        from models import db as _db
+        _db.session.rollback()
+        return _json_no_store({"contract_version": "internal.public_voice_sweep.v1",
+                               "executed": False, "status": "error"}, 500)
+    return _json_no_store({"contract_version": "internal.public_voice_sweep.v1",
+                           "executed": True, "closed": closed, "status": "ok"}, 200)

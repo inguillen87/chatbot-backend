@@ -206,6 +206,8 @@ def provider_request(key, actor_id, *, sdp=None, config=None, call_id=None):
 
 class VoiceLedger:
     """Append-only metadata; existing tables, one PG tenant-row admission lock."""
+    contract, event = CONTRACT, EVENT
+
     def __init__(self, session, tenant_model, audit_model, *, clock=None):
         self.session, self.tenant_model, self.audit_model = session, tenant_model, audit_model
         self.clock = clock or (lambda: datetime.now(timezone.utc))
@@ -220,7 +222,7 @@ class VoiceLedger:
 
     def append(self, tenant_id, actor_id, resource_id, kind, details):
         self.session.add(self.audit_model(tenant_id=tenant_id, actor_user_id=actor_id,
-            resource_id=resource_id, resource_type=CONTRACT, event_type=EVENT+kind,
+            resource_id=resource_id, resource_type=self.contract, event_type=self.event+kind,
             details=details, created_at=self.clock()))
         self.session.commit()
 
@@ -229,8 +231,8 @@ class VoiceLedger:
         # The quota never starts over for another actor, revision or hour.
         total = self.session.query(self.audit_model.id).filter(
             self.audit_model.tenant_id == tenant_id,
-            self.audit_model.resource_type == CONTRACT,
-            self.audit_model.event_type == EVENT+'intent').count()
+            self.audit_model.resource_type == self.contract,
+            self.audit_model.event_type == self.event+'intent').count()
         return {'total_sessions_reserved': total,
                 'total_sessions_remaining': max(0, quota['max_total_sessions'] - total)}
 
@@ -238,20 +240,20 @@ class VoiceLedger:
         require_trial_current(quota, self.clock())
         audit, terminal = self.audit_model, aliased(self.audit_model)
         unresolved = self.session.query(audit.id).filter(
-            audit.tenant_id == tenant_id, audit.resource_type == CONTRACT,
-            audit.event_type == EVENT+'intent',
+            audit.tenant_id == tenant_id, audit.resource_type == self.contract,
+            audit.event_type == self.event+'intent',
             ~exists().where(terminal.tenant_id == tenant_id,
-                terminal.resource_type == CONTRACT,
+                terminal.resource_type == self.contract,
                 terminal.resource_id == audit.resource_id,
-                terminal.event_type.in_([EVENT+'stopped', EVENT+'failed']))).first()
+                terminal.event_type.in_([self.event+'stopped', self.event+'failed']))).first()
         if unresolved:
             raise VoiceError('browser_voice_previous_session_pending', 409)
         if not self.admission_snapshot(tenant_id, quota)['total_sessions_remaining']:
             raise VoiceError('browser_voice_total_cap', 429)
         cap = quota['max_sessions_per_hour']
         attempts = self.session.query(audit.id).filter(audit.tenant_id == tenant_id,
-            audit.resource_type == CONTRACT,
-            audit.event_type == EVENT+'intent', audit.created_at >= self.clock()-timedelta(hours=1)).limit(cap).all()
+            audit.resource_type == self.contract,
+            audit.event_type == self.event+'intent', audit.created_at >= self.clock()-timedelta(hours=1)).limit(cap).all()
         if len(attempts) >= cap:
             raise VoiceError('browser_voice_hourly_cap', 429)
 
@@ -267,21 +269,21 @@ class VoiceLedger:
     def history(self, tenant_id, actor_id, resource_id):
         return self.session.query(self.audit_model).filter(
             self.audit_model.tenant_id == tenant_id, self.audit_model.actor_user_id == actor_id,
-            self.audit_model.resource_type == CONTRACT,
+            self.audit_model.resource_type == self.contract,
             self.audit_model.resource_id == resource_id).order_by(self.audit_model.id.asc()).limit(8).all()
 
     def stop(self, tenant_id, actor_id, resource_id, key, *, provider=provider_request):
         self.lock(tenant_id)
         rows = self.history(tenant_id, actor_id, resource_id)
         kinds = {row.event_type for row in rows}
-        accepted = next((row for row in rows if row.event_type == EVENT+'accepted'), None)
+        accepted = next((row for row in rows if row.event_type == self.event+'accepted'), None)
         if not rows or accepted is None:
             self.session.rollback()
             raise VoiceError('browser_voice_session_not_found', 404)
-        if EVENT+'stopped' in kinds:
+        if self.event+'stopped' in kinds:
             self.session.rollback()
             return {'stopped': True, 'provider_close_accepted': True}
-        if EVENT+'stop_intent' in kinds:
+        if self.event+'stop_intent' in kinds:
             self.session.rollback()
             raise VoiceError('browser_voice_close_pending', 409)
         self.append(tenant_id, actor_id, resource_id, 'stop_intent', {})
@@ -291,3 +293,115 @@ class VoiceLedger:
             raise VoiceError('browser_voice_close_pending', 409) from None
         self.append(tenant_id, actor_id, resource_id, 'stopped', {'provider_close_accepted': True})
         return {'stopped': True, 'provider_close_accepted': True}
+
+
+# ---------------------------------------------------------------------------
+# Public night voice trial: anyone on the organization's page can talk to the
+# assistant by voice, only while the human attention desk is closed, inside a
+# server-enforced budget. Same ledger tables, its own contract and quota.
+# ---------------------------------------------------------------------------
+PUBLIC_CONTRACT = 'browser.realtime.public_trial.v1'
+PUBLIC_EVENT = 'public_realtime.'
+PUBLIC_MAX_SECONDS = 180
+PUBLIC_UI = {
+    **UI,
+    'title': 'Hablá con el asistente por voz',
+    'teaser': 'Ahora no hay personas atendiendo. Podés conversar por voz con el asistente virtual.',
+    'description': 'Es una inteligencia artificial: responde solo con la información publicada por el organismo, '
+                   'con subtítulos en pantalla. No reemplaza a una persona ni a una emergencia.',
+    'consent': 'Acepto activar el micrófono y que mi voz se procese con OpenAI solo durante esta conversación. '
+               'No voy a decir datos personales, médicos ni sensibles.',
+    'start': 'Empezar a hablar', 'stop': 'Terminar', 'text': 'Seguir por texto',
+    'idle': 'Listo para hablar', 'connecting': 'Conectando…', 'live': 'Te escucho',
+    'listening': 'Te escucho…', 'speaking': 'Respondiendo…',
+    'ended': 'Conversación terminada. ¡Gracias! Podés seguir por texto cuando quieras.',
+    'time_left': 'Tiempo restante',
+    'avatar_notice': 'Personaje ilustrado; no es una persona ni un video.',
+    'limit_notice': 'Cada conversación dura hasta 3 minutos.',
+    'disabled': 'La conversación por voz no está disponible ahora. El chat por texto sigue disponible.',
+    'busy': 'Ahora hay otra persona hablando con el asistente. Probá de nuevo en un par de minutos.',
+    'staffed': 'Ahora te puede atender una persona del equipo.',
+}
+
+
+class PublicVoiceLedger(VoiceLedger):
+    contract, event = PUBLIC_CONTRACT, PUBLIC_EVENT
+
+    def require_admission(self, tenant_id, quota):
+        require_trial_current(quota, self.clock())
+        audit = self.audit_model
+        unresolved = self._unresolved_recent(tenant_id)
+        if len(unresolved) >= quota['max_concurrent']:
+            raise VoiceError('browser_voice_public_busy', 429)
+        for window, cap, code in ((timedelta(hours=1), quota['max_sessions_per_hour'], 'browser_voice_hourly_cap'),
+                                  (timedelta(days=1), quota['max_sessions_per_day'], 'browser_voice_daily_cap')):
+            used = self.session.query(audit.id).filter(
+                audit.tenant_id == tenant_id, audit.resource_type == self.contract,
+                audit.event_type == self.event + 'intent',
+                audit.created_at >= self.clock() - window).limit(cap).all()
+            if len(used) >= cap:
+                raise VoiceError(code, 429)
+
+    def _unresolved_recent(self, tenant_id):
+        audit, terminal = self.audit_model, aliased(self.audit_model)
+        return self.session.query(audit.resource_id).filter(
+            audit.tenant_id == tenant_id, audit.resource_type == self.contract,
+            audit.event_type == self.event + 'intent',
+            audit.created_at >= self.clock() - timedelta(seconds=PUBLIC_MAX_SECONDS + 120),
+            ~exists().where(terminal.tenant_id == tenant_id, terminal.resource_type == self.contract,
+                            terminal.resource_id == audit.resource_id,
+                            terminal.event_type.in_([self.event + 'stopped', self.event + 'failed']))).all()
+
+    def overdue_calls(self, older_than_seconds=PUBLIC_MAX_SECONDS + 30, limit=20):
+        """Accepted calls past the hard limit and not stopped (any tenant)."""
+        audit, terminal = self.audit_model, aliased(self.audit_model)
+        return self.session.query(audit).filter(
+            audit.resource_type == self.contract, audit.event_type == self.event + 'accepted',
+            audit.created_at <= self.clock() - timedelta(seconds=older_than_seconds),
+            audit.created_at >= self.clock() - timedelta(days=2),
+            ~exists().where(terminal.tenant_id == audit.tenant_id, terminal.resource_type == self.contract,
+                            terminal.resource_id == audit.resource_id,
+                            terminal.event_type.in_([self.event + 'stopped', self.event + 'stop_intent']))
+        ).order_by(audit.id.asc()).limit(limit).all()
+
+
+def public_limits(config):
+    """{'enabled', 'max_sessions_per_hour' ≤ 20, 'max_sessions_per_day' ≤ 200,
+    'max_concurrent' ≤ 3, 'trial_expires_at', 'only_outside_attention_hours'}."""
+    value = (config or {}).get('public_realtime_voice')
+    if not isinstance(value, dict) or value.get('enabled') is not True:
+        raise VoiceError('browser_voice_disabled')
+    hour, day, concurrent = (value.get('max_sessions_per_hour'), value.get('max_sessions_per_day'),
+                             value.get('max_concurrent', 1))
+    deadline = value.get('trial_expires_at')
+    if (type(hour) is not int or not 1 <= hour <= 20 or type(day) is not int or not 1 <= day <= 200
+            or type(concurrent) is not int or not 1 <= concurrent <= 3
+            or type(deadline) is not int or not 0 < deadline <= 253402300799):
+        raise VoiceError('browser_voice_public_limits_invalid')
+    return {'max_sessions_per_hour': hour, 'max_sessions_per_day': day, 'max_concurrent': concurrent,
+            'max_total_sessions': day, 'trial_expires_at': deadline,
+            'client_duration_seconds': PUBLIC_MAX_SECONDS, 'max_output_tokens': MAX_OUTPUT_TOKENS,
+            'hard_duration_limit': True,
+            'only_outside_attention_hours': value.get('only_outside_attention_hours', True) is not False}
+
+
+def public_safety_identifier(tenant_id, client_key):
+    return hashlib.sha256(f'chatboc-public-{tenant_id}-{client_key}'.encode()).hexdigest()
+
+
+def public_session_config(tenant, app_config, state, *, hours_text=''):
+    """Same published-corpus-only voice, with a warmer, simpler public persona."""
+    config = session_config(tenant.configuracion or {}, app_config, state)
+    name = (tenant.nombre or 'el organismo').strip()
+    persona = (
+        f'Sos el asistente virtual de {name}. Hablás con calidez, sin apuro y con frases cortas, '
+        'como en una charla cara a cara. Saludá con amabilidad, preguntá en qué podés ayudar y '
+        'confirmá lo que entendiste. Si la persona está angustiada, primero reconocé cómo se siente. '
+        'Si pide algo que no está en la información publicada, decilo con honestidad y explicá cómo '
+        'seguir: escribir en el chat, dejar un mensaje o volver en el horario de atención. '
+    )
+    if hours_text:
+        persona += f'El equipo humano atiende {hours_text}. '
+    persona += 'En emergencias, indicá llamar al 911 o al 107. '
+    config['instructions'] = persona + config['instructions']
+    return config
