@@ -82,12 +82,13 @@ def test_overdue_sweep_closes_only_calls_past_the_limit(store):
 
 
 def test_public_persona_adds_warmth_hours_and_emergency_numbers(monkeypatch):
-    monkeypatch.setattr(voice, 'session_config', lambda *a, **k: {'instructions': 'BASE', 'compact': k.get('compact')})
+    monkeypatch.setattr(voice, 'session_config', lambda *a, **k: {'instructions': k['instructions']})
+    monkeypatch.setattr(voice, '_published_nodes', lambda state: [{'title': 'Tema'}])
     tenant = SimpleNamespace(nombre='Conversa TDF', configuracion={})
     config = voice.public_session_config(tenant, {}, {}, hours_text='de lunes a viernes de 8 a 14')
     assert config['instructions'].startswith('Sos el asistente virtual de Conversa TDF')
     assert 'de lunes a viernes de 8 a 14' in config['instructions'] and '911' in config['instructions']
-    assert config['instructions'].endswith('BASE')
+    assert config['instructions'].endswith('Temas publicados (índice): Tema.')
 
 
 def test_http_flow_outside_hours_consent_session_and_stop(client, owner_user, monkeypatch):
@@ -175,3 +176,58 @@ def test_compact_corpus_keeps_every_fact_without_menu_options(monkeypatch):
     assert 'Botón largo de menú' not in compact and '"options"' not in compact
     with pytest.raises(voice.VoiceError):
         voice.public_instructions(state, model='gpt-realtime-2.1')
+
+
+def _nodes_state():
+    return {'revision': 'r', 'bundle': {'nodes': {
+        'a': {'id': 'a', 'title': 'DNI: nuevo ejemplar', 'text': 'Por pérdida o robo, en el Registro Civil, sin turno.', 'actions': []},
+        'b': {'id': 'b', 'title': 'Pensión RUPE', 'text': 'Requisitos de la pensión RUPE.', 'actions': []},
+        'c': {'id': 'c', 'title': 'Menú', 'text': '', 'actions': []}}}}
+
+
+def test_search_finds_topics_by_keywords_without_accents(monkeypatch):
+    from services import institutional_assistant_content as content
+    monkeypatch.setattr(content, 'materialize_node', lambda node, public=True: node)
+    found = voice.search_published_knowledge(_nodes_state(), 'perdí el DNI, ¿qué hago?')
+    assert found[0]['titulo'] == 'DNI: nuevo ejemplar' and 'Registro Civil' in found[0]['informacion']
+    assert voice.search_published_knowledge(_nodes_state(), 'pension') [0]['titulo'] == 'Pensión RUPE'
+    assert voice.search_published_knowledge(_nodes_state(), 'de la') == []
+
+
+def test_public_config_uses_search_tool_and_small_index(monkeypatch):
+    from services import institutional_assistant_content as content
+    monkeypatch.setattr(content, 'materialize_node', lambda node, public=True: node)
+    monkeypatch.setattr(voice, 'resolve_realtime_model', lambda *a: 'gpt-realtime-2.1')
+    monkeypatch.setattr(voice, 'resolve_realtime_voice', lambda *a: 'marin')
+    tenant = SimpleNamespace(nombre='Conversa TDF', configuracion={})
+    config = voice.public_session_config(tenant, {}, _nodes_state(), hours_text='de 9 a 13')
+    assert config['tool_choice'] == 'auto' and config['tools'][0]['name'] == 'buscar_informacion'
+    assert 'DNI: nuevo ejemplar' in config['instructions'] and 'Por pérdida o robo' not in config['instructions']
+    assert '911' in config['instructions'] and 'de 9 a 13' in config['instructions']
+
+
+def test_search_endpoint_requires_a_live_accepted_session(client, owner_user, monkeypatch):
+    from models import AuditEvent, TenantProfile, db
+    from routes import public_realtime_voice as route
+    tenant = TenantProfile(slug='voz-busca', nombre='Voz Busca', tipo='municipio',
+                           municipio_id=owner_user.id, is_active=True, configuracion={})
+    db.session.add(tenant)
+    db.session.commit()
+    monkeypatch.setattr(route, 'read_state', lambda t, public=True: _nodes_state())
+    from services import institutional_assistant_content as content
+    monkeypatch.setattr(content, 'materialize_node', lambda node, public=True: node)
+    sid = 'a' * 32
+    base = f'/api/public/tenants/voz-busca/realtime/voice/sessions/{sid}/search'
+    assert client.post(base, json={'consulta': 'dni'}).status_code == 404
+    db.session.add(AuditEvent(tenant_id=tenant.id, actor_user_id=owner_user.id, resource_id=sid,
+                              resource_type=voice.PUBLIC_CONTRACT, event_type=voice.PUBLIC_EVENT + 'accepted',
+                              details={'call_id': 'rtc_x'}))
+    db.session.commit()
+    ok = client.post(base, json={'consulta': 'perdí el dni'})
+    assert ok.status_code == 200 and ok.get_json()['resultados'][0]['titulo'] == 'DNI: nuevo ejemplar'
+    assert client.post(base, json={'consulta': ''}).status_code == 400
+    db.session.add(AuditEvent(tenant_id=tenant.id, actor_user_id=owner_user.id, resource_id=sid,
+                              resource_type=voice.PUBLIC_CONTRACT, event_type=voice.PUBLIC_EVENT + 'stopped',
+                              details={}))
+    db.session.commit()
+    assert client.post(base, json={'consulta': 'dni'}).status_code == 404
