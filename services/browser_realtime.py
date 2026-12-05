@@ -514,6 +514,8 @@ def public_session_config(tenant, app_config, state, *, hours_text=''):
         'Leé números de teléfono de a pares de dígitos. No inventes requisitos, contactos ni enlaces. '
         'No diagnostiques, no pidas datos personales ni sensibles, no registres reclamos ni simules trámites. '
         'Esto no reemplaza a una persona ni a una emergencia: en emergencias, indicá llamar al 911 o al 107. '
+        # Accessibility review (screen-reader user, TDF): say local words as people do.
+        'Pronunciá Tolhuin como «Tolhuín» (aguda) y decí UATID y CUD como palabras («uatid», «cud»), no deletreadas. '
     )
     if hours_text:
         persona += f'El equipo humano atiende {hours_text}. '
