@@ -288,9 +288,13 @@ def sticker_link_payload(*, recipient: str, link: str) -> dict:
                 type="sticker", sticker={"link": link})
 
 
-# An accessible spoken version of a menu, by link from the same static welcome
-# folder (an MP3 the repository ships). Never an arbitrary URL.
-_AUDIO_LINK = re.compile(r"https://api\.chatboc\.ar/static/welcome/[a-z0-9][a-z0-9-]{0,63}\.mp3")
+# An accessible spoken version of a menu (a static welcome MP3 the repository ships)
+# or of a published answer (Chatboc's signed audio route). Never an arbitrary URL.
+_AUDIO_LINK = re.compile(
+    r"https://api\.chatboc\.ar/static/welcome/[a-z0-9][a-z0-9-]{0,63}\.mp3"
+    # Spoken version of published answers, signed by Chatboc (accessible mode with AUDIO).
+    r"|https://api\.chatboc\.ar/api/public/tenants/[a-z0-9][a-z0-9-]{0,79}/institutional-assistant/audio/whatsapp/"
+    r"[a-f0-9]{64}/[A-Za-z0-9][A-Za-z0-9_.,-]{0,380}\.mp3\?sig=[a-f0-9]{64}")
 
 
 def audio_link_payload(*, recipient: str, link: str) -> dict:

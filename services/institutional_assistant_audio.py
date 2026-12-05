@@ -1,5 +1,7 @@
 """On-demand reading of published knowledge, bounded before any provider call."""
 from copy import deepcopy
+import hashlib
+import hmac
 import os
 import re
 
@@ -84,7 +86,42 @@ def _consume_audio_budget(tenant_id):
             raise ContentError('knowledge_audio_rate_limited', 429)
 
 
-def synthesize_public_nodes(tenant, command):
+_WHATSAPP_AUDIO_LINK = ('https://api.chatboc.ar/api/public/tenants/{slug}/institutional-assistant/audio/'
+                        'whatsapp/{revision}/{nodes}.mp3?sig={sig}')
+_DEVELOPMENT_SECRET = 'una-llave-secreta-muy-segura-para-desarrollo-local'
+
+
+def _audio_link_key():
+    secret = str(current_app.config.get('SECRET_KEY') or '')
+    if len(secret) < 16 or secret == _DEVELOPMENT_SECRET:
+        raise ContentError('knowledge_audio_unavailable', 503)
+    return hmac.new(secret.encode(), b'institutional-audio-link-v1', hashlib.sha256).digest()
+
+
+def _audio_link_signature(slug, revision, node_ids):
+    message = '|'.join(('whatsapp', slug, revision, ','.join(node_ids))).encode()
+    return hmac.new(_audio_link_key(), message, hashlib.sha256).hexdigest()
+
+
+def signed_whatsapp_audio_link(slug, revision, node_ids):
+    """A link only Chatboc can make, for the spoken version of published nodes.
+
+    WhatsApp downloads audio by link; the signature keeps that public route
+    from becoming a free speech service. It reads the same published nodes
+    and spends the same budget as the web reading."""
+    _validate_audio_command({'revision': revision, 'node_ids': list(node_ids)})
+    return _WHATSAPP_AUDIO_LINK.format(slug=slug, revision=revision, nodes=','.join(node_ids),
+                                       sig=_audio_link_signature(slug, revision, list(node_ids)))
+
+
+def verify_whatsapp_audio_link(slug, revision, node_ids, signature):
+    if not isinstance(signature, str) or not re.fullmatch(r'[0-9a-f]{64}', signature):
+        return False
+    _validate_audio_command({'revision': revision, 'node_ids': list(node_ids)})
+    return hmac.compare_digest(signature, _audio_link_signature(slug, revision, list(node_ids)))
+
+
+def synthesize_public_nodes(tenant, command, channel='web'):
     from services.spoken_lexicon import spoken_text
     from models import db
     from services.institutional_assistant import read_state
@@ -102,7 +139,11 @@ def synthesize_public_nodes(tenant, command):
     for node_id in ids:
         node = nodes[node_id]
         lines.extend((node['title'], node['text']))
-        if node['actions']:
+        if node['actions'] and channel == 'whatsapp':
+            # In WhatsApp the number is how people answer.
+            lines.append('Para seguir, respondé con el número de la opción:')
+            lines.extend(f"{choice['code']}: {choice['label']}." for choice in node['actions'])
+        elif node['actions']:
             # Say where the options are, without numbers: on the page they are
             # buttons, and pressing a number key does nothing (accessibility review).
             lines.append('Debajo de esta respuesta hay botones con estas opciones:')
