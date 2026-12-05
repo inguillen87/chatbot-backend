@@ -67,8 +67,11 @@ class InstitutionalAudioHTTPTests(unittest.TestCase):
         self.assertEqual(response.headers['Content-Length'], str(len(MP3)))
         text = synthesize.call_args.args[0]
         self.assertIn('Elegí una consulta.', text)
-        self.assertIn('Opción 1: Requisitos.', text)
-        self.assertIn('Opción 9: Volver.', text)
+        # Options are read as buttons, without numbers (pressing a number key does nothing).
+        self.assertIn('Debajo de esta respuesta hay botones con estas opciones:', text)
+        self.assertIn('Requisitos.', text)
+        self.assertIn('Volver.', text)
+        self.assertNotIn('Opción 1', text)
         self.assertNotIn('PRIVATE', text)
         self.assertNotIn('Documento de prueba', text)
         self.assertNotIn('https://', text)

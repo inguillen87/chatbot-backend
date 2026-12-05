@@ -85,6 +85,7 @@ def _consume_audio_budget(tenant_id):
 
 
 def synthesize_public_nodes(tenant, command):
+    from services.spoken_lexicon import spoken_text
     from models import db
     from services.institutional_assistant import read_state
 
@@ -102,9 +103,11 @@ def synthesize_public_nodes(tenant, command):
         node = nodes[node_id]
         lines.extend((node['title'], node['text']))
         if node['actions']:
-            lines.append('Opciones disponibles:')
-            lines.extend(f"Opción {choice['code']}: {choice['label']}." for choice in node['actions'])
-    text = '\n\n'.join(lines)
+            # Say where the options are, without numbers: on the page they are
+            # buttons, and pressing a number key does nothing (accessibility review).
+            lines.append('Debajo de esta respuesta hay botones con estas opciones:')
+            lines.extend(f"{choice['label']}." for choice in node['actions'])
+    text = spoken_text('\n\n'.join(lines))
     if len(text) > MAX_AUDIO_TEXT_CHARS:
         raise ContentError('knowledge_audio_text_too_large', 413)
     if not os.getenv('OPENAI_API_KEY', '').strip():
