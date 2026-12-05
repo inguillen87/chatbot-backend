@@ -1947,3 +1947,44 @@ def test_accessible_mode_plain_text_without_emoji_or_lists_and_it_lasts(environm
 
 def test_accessible_text_keeps_words_and_drops_pictograms():
     assert pilot.accessible_text("🪪 CUD\n• Paso 1 · listo\n\n\n⌂ Volver") == "CUD\n- Paso 1 - listo\n\nVolver"
+
+
+def test_audio_answers_send_a_signed_voice_note_after_the_text(environment):
+    environment.app.config["SECRET_KEY"] = "synthetic-secret-key-for-audio-links"
+    sent = []
+    post = lambda url, **kw: sent.append(deepcopy(kw["json"])) or accepted_post()
+    process(text_document("AUDIO", "wamid.voice-on"), post=post)
+    assert sent[0]["text"]["body"] == pilot.VOICE_ON_TEXT
+    process(text_document("requisitos", "wamid.voice-choice"), post=post)
+    voice = [payload for payload in sent[1:] if payload["type"] == "audio"]
+    assert len(voice) == 1 and sent[1]["type"] != "audio"  # text first, then the voice note
+    link = voice[0]["audio"]["link"]
+    assert link.startswith("https://api.chatboc.ar/api/public/tenants/" + pilot.TENANT_SLUG + "/institutional-assistant/audio/whatsapp/")
+    from services.institutional_assistant_audio import verify_whatsapp_audio_link
+    path, signature = link.split("?sig=")
+    revision, nodes = path.rsplit("/", 2)[1], path.rsplit("/", 1)[1][:-4].split(",")
+    assert verify_whatsapp_audio_link(pilot.TENANT_SLUG, revision, nodes, signature)
+    assert not verify_whatsapp_audio_link("otra-organizacion", revision, nodes, signature)
+    assert not verify_whatsapp_audio_link(pilot.TENANT_SLUG, revision, nodes, "0" * 64)
+    process(text_document("sin audio", "wamid.voice-off"), post=post)
+    count = len(sent)
+    process(text_document("requisitos", "wamid.voice-after"), post=post)
+    assert all(payload["type"] != "audio" for payload in sent[count:])
+
+
+def test_audio_links_need_a_real_server_secret(environment):
+    from services.institutional_assistant_content import ContentError
+    from services.institutional_assistant_audio import signed_whatsapp_audio_link
+    environment.app.config["SECRET_KEY"] = "una-llave-secreta-muy-segura-para-desarrollo-local"
+    with pytest.raises(ContentError):
+        signed_whatsapp_audio_link(pilot.TENANT_SLUG, "a" * 64, ["requirements"])
+
+
+def test_only_chatboc_audio_links_are_sent():
+    ok = ("https://api.chatboc.ar/api/public/tenants/tierra-del-fuego/institutional-assistant/audio/whatsapp/"
+          + "a" * 64 + "/requirements,cud.mp3?sig=" + "b" * 64)
+    assert cloud.audio_link_payload(recipient=CONTACT, link=ok)["audio"]["link"] == ok
+    for bad in ("https://evil.example/a.mp3", ok.replace("api.chatboc.ar", "api.chatboc.ar.evil.example"),
+                ok.split("?sig=")[0]):
+        with pytest.raises(cloud.MetaContractError):
+            cloud.audio_link_payload(recipient=CONTACT, link=bad)

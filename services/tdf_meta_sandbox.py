@@ -468,11 +468,18 @@ ACCESSIBLE_KEY = "accessible_mode"
 ACCESSIBLE_ON = {"accesible", "modo accesible", "lector", "lector de pantalla", "solo texto", "sin emojis",
                  "sin botones", "soy ciego", "soy ciega", "no veo"}
 ACCESSIBLE_OFF = {"modo normal", "con botones", "con emojis", "salir del modo accesible"}
+VOICE_KEY = "voice_replies"
+VOICE_ON = {"audio", "con audio", "en audio", "respondeme con audio", "respuestas en audio", "mandame audio",
+            "mandame audios", "quiero audio", "leemelo", "leeme"}
+VOICE_OFF = {"sin audio", "sin audios", "no audio", "no mandes audio"}
+VOICE_ON_TEXT = ("Listo: después de cada respuesta te mando también un audio con la misma información. "
+                 "Para dejar de recibirlos, escribí SIN AUDIO.\n\nEscribí MENÚ para ver los temas.")
+VOICE_OFF_TEXT = "Listo, ya no te mando audios. Para volver a recibirlos, escribí AUDIO."
 ACCESSIBLE_HINT = ("Si usás lector de pantalla, escribí ACCESIBLE: te respondo solo con texto, "
                    "sin emojis ni botones.")
 ACCESSIBLE_ON_TEXT = ("Listo, activé el modo accesible. Te respondo solo con texto, sin emojis ni botones. "
                       "Cada opción tiene un número: respondé con el número o con tus palabras. "
-                      "También podés mandarme audios.\n\n"
+                      "También podés mandarme audios, y si escribís AUDIO te respondo además con un audio.\n\n"
                       "Escribí MENÚ para ver los temas. Para volver a los botones, escribí MODO NORMAL.")
 ACCESSIBLE_OFF_TEXT = ("Listo, volví a las listas y los botones. Si usás lector de pantalla, escribí ACCESIBLE.\n\n"
                        "Escribí MENÚ para ver los temas.")
@@ -495,7 +502,25 @@ def _accessibility_command(event, context):
         following = clear_source_scope(context)
         following.pop(ACCESSIBLE_KEY, None)
         return ACCESSIBLE_OFF_TEXT, following, None, ()
+    if words in VOICE_ON:
+        return VOICE_ON_TEXT, {**clear_source_scope(context), VOICE_KEY: True}, None, ()
+    if words in VOICE_OFF:
+        following = clear_source_scope(context)
+        following.pop(VOICE_KEY, None)
+        return VOICE_OFF_TEXT, following, None, ()
     return None
+
+
+def _keep_preferences(event, previous, context):
+    """Accessible mode and audio answers last for the conversation, unless this
+    very message turned them off."""
+    if not isinstance(context, dict):
+        return context
+    words = _command_words(event.text) if event.content_type == "text" else ""
+    for key, off in ((ACCESSIBLE_KEY, ACCESSIBLE_OFF), (VOICE_KEY, VOICE_OFF)):
+        if previous.get(key) is True and key not in context and words not in off:
+            context = {**context, key: True}
+    return context
 
 
 def accessible_text(body):
@@ -844,6 +869,53 @@ def _send_handout(event, context, revision, recipient, cfg, contact_key, load, c
     db.session.commit()
 
 
+def _voice_link(context, revision):
+    """Signed link to the spoken version of the last answer's published nodes, or None."""
+    scope = context.get(SOURCE_SCOPE) if isinstance(context, dict) else None
+    if (not revision or not isinstance(scope, dict) or scope.get("revision") != revision
+            or not isinstance(scope.get("node_ids"), list) or not 1 <= len(scope["node_ids"]) <= 3):
+        return None
+    from services.institutional_assistant_audio import signed_whatsapp_audio_link
+    try:
+        return signed_whatsapp_audio_link(TENANT_SLUG, revision, scope["node_ids"])
+    except ContentError:
+        return None
+
+
+def _send_voice(event, context, revision, recipient, cfg, contact_key, load, clock, post):
+    """With AUDIO on: a voice note with the same answer, after the text.
+
+    Its own ledger row; it never changes the outcome of the reply."""
+    link = _voice_link(context, revision)
+    if link is None:
+        return
+    outbound = cloud.audio_link_payload(recipient=recipient, link=link)
+    receipt = MessagingEventLedger(tenant_id=TENANT_ID, provider_connection_id=event.sender.connection_id,
+        provider_sender_id=event.sender.sender_id, channel="whatsapp", direction="outbound",
+        event_type="tdf_sandbox_voice", provider=PROVIDER, provider_event_id=event.event_key + ":voice",
+        external_status="send_uncertain", request_id=contact_key, payload=None,
+        metadata_json={"contract": CONTRACT})
+    db.session.add(receipt)
+    db.session.commit()
+
+    def policy(sender, payload):
+        live_cfg = settings(current_app.config)
+        return (sender == event.sender and payload == outbound
+                and live_cfg["REPLY_RECIPIENTS"] == cfg["REPLY_RECIPIENTS"]
+                and live_cfg["RECIPIENTS"] == cfg["RECIPIENTS"]
+                and event.contact in live_cfg["RECIPIENTS"]
+                and payload.get("to") == recipient == _reply_recipient(event.contact, live_cfg)
+                and 0 <= clock() - event.timestamp < 24 * 3600
+                and not cutover_writer_fence_enabled(current_app.config)
+                and _knowledge_revision_current(revision))
+    result = cloud.send_once(binding_loader=load, payload=outbound, now=clock(), policy_check=policy,
+        post=post or (lambda url, **kw: _graph_request("POST", url, **kw)))
+    receipt.external_status = result.state
+    receipt.external_message_sid = result.message_id
+    receipt.error_code = str(result.error_code) if result.error_code is not None else None
+    db.session.commit()
+
+
 def _status(event, delivery, cfg):
     rows = db.session.scalars(select(MessagingEventLedger).where(
         MessagingEventLedger.tenant_id == TENANT_ID,
@@ -941,9 +1013,7 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
                                     datetime.fromtimestamp(clock(), tz=timezone.utc))
             # The accessible preference lasts for the conversation unless the
             # person turned it off with this very message.
-            if (isinstance(context, dict) and previous.get(ACCESSIBLE_KEY) is True and ACCESSIBLE_KEY not in context
-                    and not (event.content_type == "text" and _command_words(event.text) in ACCESSIBLE_OFF)):
-                context = {**context, ACCESSIBLE_KEY: True}
+            context = _keep_preferences(event, previous, context)
             outbound_recipient = _reply_recipient(event.contact, cfg)
             if isinstance(context, dict) and context.get(ACCESSIBLE_KEY) is True:
                 outbound = cloud.text_payload(recipient=outbound_recipient, body=accessible_text(body))
@@ -985,6 +1055,11 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
                     _send_handout(event, context, revision, outbound_recipient, cfg, contact_key, load, clock, post)
                 except Exception:
                     db.session.rollback()
+                if isinstance(context, dict) and context.get(VOICE_KEY) is True:
+                    try:
+                        _send_voice(event, context, revision, outbound_recipient, cfg, contact_key, load, clock, post)
+                    except Exception:
+                        db.session.rollback()
         except Exception:
             db.session.rollback()
             # Never retry the POST after an exception. Persist only a fixed code.

@@ -211,6 +211,24 @@ def public_audio(slug):
     response.headers['X-Chatboc-Tenant-ID'] = str(tenant.id)
     return response
 
+@institutional_assistant_bp.route(
+    '/api/public/tenants/<slug>/institutional-assistant/audio/whatsapp/<revision>/<nodes>.mp3', methods=['GET'])
+def public_whatsapp_audio(slug, revision, nodes):
+    """Spoken answer that WhatsApp downloads by link (accessible mode with AUDIO).
+    Only Chatboc's signed links play; published content and the same budget only."""
+    from services.institutional_assistant_audio import synthesize_public_nodes, verify_whatsapp_audio_link
+    node_ids = nodes.split(',')
+    if not verify_whatsapp_audio_link(slug, revision, node_ids, request.args.get('sig')):
+        raise ContentError('knowledge_audio_link_invalid', 403)
+    tenant = _tenant(slug)
+    audio, current = synthesize_public_nodes(tenant, {'revision': revision, 'node_ids': node_ids}, channel='whatsapp')
+    response = Response(audio, content_type='audio/mpeg')
+    response.headers['Content-Length'] = str(len(audio))
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['Cache-Control'] = 'private, no-store'
+    response.headers['X-Chatboc-Knowledge-Revision'] = current
+    return response
+
 @institutional_assistant_bp.route('/api/public/tenants/<slug>/institutional-assistant/easy-read', methods=['POST'])
 @limiter.limit('20 per minute')
 def public_easy_read(slug):
