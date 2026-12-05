@@ -458,6 +458,53 @@ def _keep_number(event, body, buttons, cfg, now):
 
 
 NEWS_HINT = "📣 Para recibir avisos de eventos y trámites, escribí NOVEDADES."
+
+# Accessible mode (screen-reader review, TDF, December 2026). With TalkBack or
+# VoiceOver, emoji are read by name ("tarjeta de identificación") and lists or
+# buttons open extra panels. On request the conversation gets plain text only:
+# no emoji, no list or buttons, options numbered in the text. The preference
+# travels in the conversation context (keyed by the pseudonym, never the number).
+ACCESSIBLE_KEY = "accessible_mode"
+ACCESSIBLE_ON = {"accesible", "modo accesible", "lector", "lector de pantalla", "solo texto", "sin emojis",
+                 "sin botones", "soy ciego", "soy ciega", "no veo"}
+ACCESSIBLE_OFF = {"modo normal", "con botones", "con emojis", "salir del modo accesible"}
+ACCESSIBLE_HINT = ("Si usás lector de pantalla, escribí ACCESIBLE: te respondo solo con texto, "
+                   "sin emojis ni botones.")
+ACCESSIBLE_ON_TEXT = ("Listo, activé el modo accesible. Te respondo solo con texto, sin emojis ni botones. "
+                      "Cada opción tiene un número: respondé con el número o con tus palabras. "
+                      "También podés mandarme audios.\n\n"
+                      "Escribí MENÚ para ver los temas. Para volver a los botones, escribí MODO NORMAL.")
+ACCESSIBLE_OFF_TEXT = ("Listo, volví a las listas y los botones. Si usás lector de pantalla, escribí ACCESIBLE.\n\n"
+                       "Escribí MENÚ para ver los temas.")
+_PICTOGRAMS = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D\u20E3\u2190-\u21FF\u2302]+")
+
+
+def _command_words(text):
+    plain = unicodedata.normalize("NFKD", str(text or "")).encode("ascii", "ignore").decode().casefold()
+    return " ".join(re.sub(r"[^a-z0-9 ]+", " ", plain).split())
+
+
+def _accessibility_command(event, context):
+    """ACCESIBLE / MODO NORMAL: answered here, before any other flow."""
+    if event.content_type != "text":
+        return None
+    words = _command_words(event.text)
+    if words in ACCESSIBLE_ON:
+        return ACCESSIBLE_ON_TEXT, {**clear_source_scope(context), ACCESSIBLE_KEY: True}, None, ()
+    if words in ACCESSIBLE_OFF:
+        following = clear_source_scope(context)
+        following.pop(ACCESSIBLE_KEY, None)
+        return ACCESSIBLE_OFF_TEXT, following, None, ()
+    return None
+
+
+def accessible_text(body):
+    """The same message for a screen reader: no pictograms, plain dashes, tidy spacing."""
+    lines = []
+    for line in str(body).split("\n"):
+        line = _PICTOGRAMS.sub("", line).replace("•", "-").replace("·", "-")
+        lines.append(re.sub(r"[ \t]{2,}", " ", line).strip())
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 _NEWS_COMMANDS = {"novedades": "ask", "alta": "opt_in", "baja": "opt_out"}
 
 
@@ -620,6 +667,10 @@ def _answer(event, context, *, audio_text=None):
         return ("No pude mostrar todas las opciones de esta orientación en un solo mensaje. "
                 "Escribí MENÚ para elegir un tema nuevamente.", session.context_data,
                 result.get("context_revision"), ())
+    if (isinstance(question, str) and question.strip().casefold() in {"menu", "menú", "inicio"}
+            and not context.get(ACCESSIBLE_KEY)
+            and len(body) + len(ACCESSIBLE_HINT) + 2 <= (1024 if len(body) <= 1024 else 4096)):
+        body += "\n\n" + ACCESSIBLE_HINT
     if (current_app.config.get(NEWS_FLAG) is True and isinstance(question, str)
             and question.strip().casefold() in {"menu", "menú", "inicio"}
             and len(body) + len(NEWS_HINT) + 2 <= (1024 if len(body) <= 1024 else 4096)):
@@ -882,13 +933,22 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
                         raise PilotError("tdf_audio_knowledge_changed")
             else:
                 erased = _erase_number(event, previous, cfg)
-                store = None if erased else market_store.answer(event, previous, contact_key, clear_source_scope)
-                body, context, revision, buttons = erased or store or _answer(event, previous)
+                toggled = None if erased else _accessibility_command(event, previous)
+                store = None if erased or toggled else market_store.answer(event, previous, contact_key, clear_source_scope)
+                body, context, revision, buttons = erased or toggled or store or _answer(event, previous)
             if not (event.content_type == "text" and _erase_number_requested(event)):
                 body = _keep_number(event, body, buttons, cfg,
                                     datetime.fromtimestamp(clock(), tz=timezone.utc))
+            # The accessible preference lasts for the conversation unless the
+            # person turned it off with this very message.
+            if (isinstance(context, dict) and previous.get(ACCESSIBLE_KEY) is True and ACCESSIBLE_KEY not in context
+                    and not (event.content_type == "text" and _command_words(event.text) in ACCESSIBLE_OFF)):
+                context = {**context, ACCESSIBLE_KEY: True}
             outbound_recipient = _reply_recipient(event.contact, cfg)
-            outbound = _reply_payload(outbound_recipient, body, buttons, revision)
+            if isinstance(context, dict) and context.get(ACCESSIBLE_KEY) is True:
+                outbound = cloud.text_payload(recipient=outbound_recipient, body=accessible_text(body))
+            else:
+                outbound = _reply_payload(outbound_recipient, body, buttons, revision)
             # This intent is durable before I/O, and remains uncertain on interruption.
             receipt = MessagingEventLedger(tenant_id=TENANT_ID,
                 provider_connection_id=event.sender.connection_id,
