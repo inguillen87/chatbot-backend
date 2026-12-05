@@ -619,7 +619,26 @@ def compact_selection(bundle, question, current_node, generate):
         return None
     return ids[:2]
 
+MENU_NODE_MAX_CHARS = 220
+
+
+def content_first(nodes):
+    """Answers before menus (screen-reader review, TDF): a short node that mostly
+    offers options goes after the nodes that answer, so one question reads as
+    the answer first and its options after, not menu, answer, menu. Stable."""
+    def is_menu(node):
+        text = str(node.get('text') or '')
+        return bool(node.get('actions')) and len(text) <= MENU_NODE_MAX_CHARS
+    if len(nodes) < 2 or all(map(is_menu, nodes)) or not any(map(is_menu, nodes)):
+        return nodes
+    return [node for node in nodes if not is_menu(node)] + [node for node in nodes if is_menu(node)]
+
+
 def select_nodes(bundle, question, current_node, selector):
+    return content_first(_select_nodes(bundle, question, current_node, selector))
+
+
+def _select_nodes(bundle, question, current_node, selector):
     question = _text(question, MAX_QUESTION_CHARS)
     _require(current_node in bundle['nodes'])
     request = _selection_request(bundle, question, current_node)

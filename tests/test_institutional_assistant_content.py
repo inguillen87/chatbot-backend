@@ -491,3 +491,14 @@ class AcronymGlossaryTests(unittest.TestCase):
         data['nodes']['start']['text'] = 'Centro Único de Datos (CUD). Oficina Central (OCX).'
         data['nodes']['requirements']['text'] = 'Certificado Único de Discapacidad (CUD).'
         self.assertEqual(bundle_glossary(normalize_bundle(data, 701, 'qa-knowledge')), {})
+
+
+def test_answers_come_before_menus_in_a_multi_node_selection():
+    from services.institutional_assistant_content import content_first
+    menu = {'id': 'm', 'text': 'Elegí qué necesitás consultar sobre el CUD.', 'actions': [{'code': '1'}]}
+    answer = {'id': 'a', 'text': 'Para tramitar el CUD presentá ' + 'documentación ' * 30, 'actions': [{'code': '1'}]}
+    plain = {'id': 'p', 'text': 'Texto breve sin opciones.', 'actions': []}
+    assert [n['id'] for n in content_first([menu, answer])] == ['a', 'm']
+    assert [n['id'] for n in content_first([menu, plain, answer])] == ['p', 'a', 'm']
+    assert [n['id'] for n in content_first([answer, menu])] == ['a', 'm']
+    assert [n['id'] for n in content_first([menu])] == ['m']
