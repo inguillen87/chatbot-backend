@@ -1916,3 +1916,34 @@ def test_every_reply_the_store_builds_passes_the_send_check(environment):
                             payload=payload, now=1, policy_check=lambda *a, **k: True, post=lambda *a, **k: None)
         except cloud.MetaContractError as error:
             assert str(error) != "meta_message_payload_invalid", (event, payload["type"])
+
+
+def text_document(text, mid):
+    return document(mid=mid, content={"type": "text", "text": {"body": text}})
+
+
+def test_accessible_mode_plain_text_without_emoji_or_lists_and_it_lasts(environment):
+    """Screen-reader review (TDF): emoji are read by name and lists open extra panels."""
+    raw = sample(46, pilot.TENANT_SLUG)
+    raw["nodes"]["start"]["actions"][0]["label"] = "🪪 Consultar requisitos"
+    publish_presentation_fixture(environment, raw)
+    sent = []
+    post = lambda url, **kw: sent.append(deepcopy(kw["json"])) or accepted_post()
+    process(document(), post=post)
+    assert sent[0]["type"] == "interactive" and pilot.ACCESSIBLE_HINT in sent_body(sent[0])
+    process(text_document("Modo accesible", "wamid.a11y-on"), post=post)
+    assert sent[1]["type"] == "text" and sent[1]["text"]["body"] == pilot.ACCESSIBLE_ON_TEXT
+    process(text_document("menú", "wamid.a11y-menu"), post=post)
+    body = sent[2]["text"]["body"]
+    assert sent[2]["type"] == "text" and "1. Consultar requisitos" in body
+    assert "🪪" not in body and pilot.ACCESSIBLE_HINT not in body
+    process(text_document("1", "wamid.a11y-choice"), post=post)
+    assert sent[3]["type"] == "text"  # still accessible after a choice
+    process(text_document("MODO NORMAL", "wamid.a11y-off"), post=post)
+    assert sent[4]["text"]["body"] == pilot.ACCESSIBLE_OFF_TEXT
+    process(text_document("menu", "wamid.a11y-back"), post=post)
+    assert sent[5]["type"] == "interactive"
+
+
+def test_accessible_text_keeps_words_and_drops_pictograms():
+    assert pilot.accessible_text("🪪 CUD\n• Paso 1 · listo\n\n\n⌂ Volver") == "CUD\n- Paso 1 - listo\n\nVolver"
