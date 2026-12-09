@@ -485,7 +485,11 @@ LISTEN_ONCE_TEXT = "🔊 Te mando en audio la última respuesta."
 LISTEN_NOTHING_TEXT = ("Todavía no hay una respuesta para escuchar. Hacé tu consulta o escribí MENÚ, "
                        "y después escribí ESCUCHAR.")
 LISTEN_HINT = "🔊 Para escuchar esta respuesta, escribí ESCUCHAR."
-PREF_ROWS = {"pref:accessible": "accesible", "pref:audio": "audio", "pref:audio-off": "sin audio"}
+SIMPLE_HINT = "🧩 Para que te la explique con palabras más fáciles, escribí MÁS SIMPLE."
+PREF_ROWS = {"pref:accessible": "accesible", "pref:audio": "audio", "pref:audio-off": "sin audio",
+             "pref:listen": "escuchar"}
+SIMPLE_ROW = "pref:simple"
+PREF_ACTIONS = {*PREF_ROWS, SIMPLE_ROW}
 
 
 def accessibility_menu_hint(context):
@@ -497,6 +501,7 @@ def accessibility_menu_hint(context):
     lines.append("• SIN AUDIO: dejar de recibir audios" if context.get(VOICE_KEY)
                  else "• AUDIO: cada respuesta también en nota de voz")
     lines.append("• ESCUCHAR: la última respuesta en audio")
+    lines.append("• MÁS SIMPLE: la respuesta con palabras fáciles")
     lines.append("También podés mandarme un audio en vez de escribir.")
     return "\n".join(lines)
 
@@ -693,13 +698,17 @@ def _answer(event, context, *, audio_text=None):
         event.selection if event.content_type == "interactive" else event.text)
     if event.content_type == "audio" and not isinstance(audio_text, str):
         raise PilotError("tdf_audio_unavailable")
-    if event.content_type == "interactive" and question.startswith("flow:"):
+    simple_row = event.content_type == "interactive" and question == SIMPLE_ROW
+    if simple_row:
+        # The «Más simple» row asks the same as typing it.
+        question = "más simple"
+    if event.content_type == "interactive" and not simple_row and question.startswith("flow:"):
         question, context = _flow_choice(tenant, question, context)
         session.context_data = context
-    if event.content_type == "interactive" and not question.startswith("knowledge:") and question != "menu":
+    if event.content_type == "interactive" and not simple_row and not question.startswith("knowledge:") and question != "menu":
         # The pilot has no operational dispatch, ticket creation or flow submit.
         return ("Esa opción no corresponde al menú de esta prueba. Escribí MENÚ para volver a empezar.", clear_source_scope(context), None, ())
-    if event.content_type == "interactive":
+    if event.content_type == "interactive" and not simple_row:
         question = _published_choice(tenant, question)
     if event.content_type == "text":
         tracking = _claim_tracking(question)
@@ -727,6 +736,20 @@ def _answer(event, context, *, audio_text=None):
         tenant_id=TENANT_ID, tenant_slug=TENANT_SLUG)
     buttons = result.get("botones", [])
     body = _compose_menu_answer(parts, buttons)
+    easy_text = result.get("knowledge_easy_read_text")
+    nodes = result.get("knowledge_nodes") or []
+    if body is not None and isinstance(easy_text, str) and easy_text.strip() and len(nodes) == 1:
+        # «Más simple»: the verified easy-read words take the place of the answer's
+        # text in the same message, with its options and sources (TDF, 9/12).
+        original = str(nodes[0].get("text") or "")
+        disclosure = (result.get("knowledge_easy_read") or {}).get("disclosure") or ""
+        simple = easy_text.strip() + ("\n\n" + disclosure if disclosure else "")
+        if original and original in body:
+            candidate = body.replace(original, simple, 1)
+        else:
+            candidate = simple + "\n\n" + body
+        if len(candidate) <= (1024 if len(body) <= 1024 else 4096):
+            body = candidate
     if body is None:
         session.context_data = clear_source_scope(session.context_data)
         session.context_data.pop("institutional_knowledge", None)
@@ -761,10 +784,21 @@ def _answer(event, context, *, audio_text=None):
         buttons = [FLOW_MENU]
     session.context_data.pop(FEEDBACK_PENDING, None)
     scope = session.context_data.get(SOURCE_SCOPE)
-    if (not opening and not context.get(VOICE_KEY) and isinstance(scope, dict) and scope.get("node_ids")
-            and result.get("context_revision") and scope.get("revision") == result.get("context_revision")
-            and len(body) + len(LISTEN_HINT) + 2 <= (1024 if len(body) <= 1024 else 4096)):
-        body += "\n\n" + LISTEN_HINT
+    answered = (not opening and isinstance(scope, dict) and scope.get("node_ids")
+                and result.get("context_revision") and scope.get("revision") == result.get("context_revision"))
+    simpler = (answered and result.get("knowledge_easy_read") is not None
+               and result.get("knowledge_easy_read_text") is None)
+    hints = ([] if context.get(VOICE_KEY) else [LISTEN_HINT]) + ([SIMPLE_HINT] if simpler else [])
+    if answered and hints:
+        hint = "\n".join(hints)
+        if len(body) + len(hint) + 2 <= (1024 if len(body) <= 1024 else 4096):
+            body += "\n\n" + hint
+        # Shown as options too, when the list has room (TDF, 9/12).
+        extra = ([{"action_id": "pref:listen", "texto": "🔊 Escuchar"}] if not context.get(VOICE_KEY) else []) \
+            + ([{"action_id": SIMPLE_ROW, "texto": "🧩 Más simple"}] if simpler else [])
+        if buttons and all(isinstance(choice, dict) and "action_id" in choice for choice in buttons) \
+                and len(buttons) + len(extra) <= 10:
+            buttons = [*buttons, *extra]
     if (isinstance(question, str) and question.strip().casefold() not in {"menu", "menú", "inicio"}
             and isinstance(scope, dict) and scope.get("node_ids") and result.get("context_revision")
             and scope.get("revision") == result.get("context_revision")
@@ -813,7 +847,7 @@ def _reply_payload(recipient, body, buttons, revision):
         for choice in buttons:
             action, label = choice.get("action_id"), choice.get("texto")
             if (not isinstance(action, str)
-                    or not (action.startswith("knowledge:" + revision[:16] + ":") or action in PREF_ROWS)
+                    or not (action.startswith("knowledge:" + revision[:16] + ":") or action in PREF_ACTIONS)
                     or not isinstance(label, str) or not label.strip()):
                 return cloud.text_payload(recipient=recipient, body=body)
             label = " ".join(label.split())

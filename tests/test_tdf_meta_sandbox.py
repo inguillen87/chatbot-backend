@@ -2017,3 +2017,28 @@ def test_listen_once_and_the_audio_row_of_the_menu(environment):
     process(text_document("requisitos", "wamid.row-audio-after"), post=post)
     assert [payload["type"] for payload in sent[count:]][-1] == "audio"
     assert pilot.LISTEN_HINT not in sent_body(sent[count])
+
+
+def test_simpler_and_listen_are_offered_under_answers(environment, monkeypatch):
+    """TDF, 9/12: «Más simple» and «Escuchar» are options people can see and press."""
+    environment.app.config["SECRET_KEY"] = "synthetic-secret-key-for-audio-links"
+    monkeypatch.setattr("services.institutional_assistant_easy_read.easy_read_capability",
+                        lambda: {"label": "Explicámelo más simple", "disclosure": "Versión simplificada."})
+    monkeypatch.setattr("services.institutional_assistant_easy_read.easy_read_node",
+                        lambda tenant, state, node_id, **kw: "Texto fácil y verificado.")
+    sent = []
+    post = lambda url, **kw: sent.append(deepcopy(kw["json"])) or accepted_post()
+    process(text_document("requisitos", "wamid.simple-answer"), post=post)
+    body = sent_body(sent[-1])
+    assert pilot.LISTEN_HINT in body and pilot.SIMPLE_HINT in body
+    if sent[-1]["type"] == "interactive":
+        ids = [row["id"] for row in sent[-1]["interactive"]["action"]["sections"][0]["rows"]]
+        assert ids[-2:] == ["pref:listen", pilot.SIMPLE_ROW]
+    process(document(mid="wamid.simple-row", content={"type": "interactive", "interactive": {
+        "type": "list_reply", "list_reply": {"id": pilot.SIMPLE_ROW}}}), post=post)
+    simple = sent_body(sent[-1])
+    assert "Texto fácil y verificado." in simple and pilot.SIMPLE_HINT not in simple
+    count = len(sent)
+    process(document(mid="wamid.listen-row", content={"type": "interactive", "interactive": {
+        "type": "list_reply", "list_reply": {"id": "pref:listen"}}}), post=post)
+    assert [payload["type"] for payload in sent[count:]] == ["text", "audio"]
