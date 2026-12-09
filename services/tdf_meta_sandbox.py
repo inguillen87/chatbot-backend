@@ -531,6 +531,19 @@ SIMPLE_ROW = "pref:simple"
 PREF_ACTIONS = {*PREF_ROWS, SIMPLE_ROW}
 
 
+_GREETING = re.compile(
+    r"(?:hola+|holis|buenas|buen dia|buenos dias|buenas tardes|buenas noches|hey)"
+    r"(?: (?:hola+|buenas|buen dia|buenos dias|buenas tardes|buenas noches|que tal|como estas|como va))*")
+
+
+def is_greeting(question):
+    """«Hola!», «Hola, buen día», «buenas tardes»: punctuation and accents do not
+    matter (TDF, 9/12: «Hola!» got the unknown-question answer)."""
+    from services.institutional_assistant_content import _command_text
+    return isinstance(question, str) and len(question) <= 60 and \
+        _GREETING.fullmatch(_command_text(question)) is not None
+
+
 def accessibility_menu_hint(context):
     """What the opening menu says about reading and listening (short: the list must fit)."""
     context = context if isinstance(context, dict) else {}
@@ -761,7 +774,7 @@ def _answer(event, context, *, audio_text=None):
     if page is not None:
         body, next_context, revision = sources_answer(tenant, context, page)
         return body + "\n\nEscribí MENÚ para volver a los temas.", next_context, revision, ()
-    if isinstance(question, str) and question.strip().casefold() in {"hola", "buenas", "buen día", "buen dia"}:
+    if is_greeting(question):
         question = "menu"
     result = maybe_handle_institutional_question(question, owner, session)
     if result is None:
