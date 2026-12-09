@@ -477,6 +477,38 @@ VOICE_ON_TEXT = ("Listo: después de cada respuesta te mando también un audio c
 VOICE_OFF_TEXT = "Listo, ya no te mando audios. Para volver a recibirlos, escribí AUDIO."
 ACCESSIBLE_HINT = ("Si usás lector de pantalla, escribí ACCESIBLE: te respondo solo con texto, "
                    "sin emojis ni botones.")
+# The options are shown, not hidden behind words nobody knows (TDF, 9/12):
+# a block on the opening menu, two rows in its list, and ESCUCHAR under answers.
+VOICE_ONCE_KEY = "voice_once"
+LISTEN_ONCE = {"escuchar", "escuchala", "escucharla", "escuchar respuesta", "leer", "leela", "leerla"}
+LISTEN_ONCE_TEXT = "🔊 Te mando en audio la última respuesta."
+LISTEN_NOTHING_TEXT = ("Todavía no hay una respuesta para escuchar. Hacé tu consulta o escribí MENÚ, "
+                       "y después escribí ESCUCHAR.")
+LISTEN_HINT = "🔊 Para escuchar esta respuesta, escribí ESCUCHAR."
+PREF_ROWS = {"pref:accessible": "accesible", "pref:audio": "audio", "pref:audio-off": "sin audio"}
+
+
+def accessibility_menu_hint(context):
+    """What the opening menu says about reading and listening (short: the list must fit)."""
+    context = context if isinstance(context, dict) else {}
+    lines = ["♿ Accesibilidad:"]
+    if not context.get(ACCESSIBLE_KEY):
+        lines.append("• ACCESIBLE: solo texto, para lector de pantalla")
+    lines.append("• SIN AUDIO: dejar de recibir audios" if context.get(VOICE_KEY)
+                 else "• AUDIO: cada respuesta también en nota de voz")
+    lines.append("• ESCUCHAR: la última respuesta en audio")
+    lines.append("También podés mandarme un audio en vez de escribir.")
+    return "\n".join(lines)
+
+
+def accessibility_rows(context):
+    context = context if isinstance(context, dict) else {}
+    rows = []
+    if not context.get(ACCESSIBLE_KEY):
+        rows.append({"action_id": "pref:accessible", "texto": "♿ Modo accesible"})
+    rows.append({"action_id": "pref:audio-off", "texto": "🔇 Sin audio"} if context.get(VOICE_KEY)
+                else {"action_id": "pref:audio", "texto": "🔊 Respuestas en audio"})
+    return rows
 ACCESSIBLE_ON_TEXT = ("Listo, activé el modo accesible. Te respondo solo con texto, sin emojis ni botones. "
                       "Cada opción tiene un número: respondé con el número o con tus palabras. "
                       "También podés mandarme audios, y si escribís AUDIO te respondo además con un audio.\n\n"
@@ -492,10 +524,19 @@ def _command_words(text):
 
 
 def _accessibility_command(event, context):
-    """ACCESIBLE / MODO NORMAL: answered here, before any other flow."""
-    if event.content_type != "text":
+    """ACCESIBLE / MODO NORMAL / AUDIO / ESCUCHAR: answered here, before any other flow."""
+    if event.content_type == "interactive" and getattr(event, "selection", None) in PREF_ROWS:
+        words = PREF_ROWS[event.selection]
+    elif event.content_type != "text":
         return None
-    words = _command_words(event.text)
+    else:
+        words = _command_words(event.text)
+    if words in LISTEN_ONCE:
+        scope = context.get(SOURCE_SCOPE) if isinstance(context, dict) else None
+        if not isinstance(scope, dict) or not scope.get("node_ids") or not scope.get("revision"):
+            return LISTEN_NOTHING_TEXT, clear_source_scope(context), None, ()
+        # The last answer stays in scope: the voice note reads exactly it.
+        return LISTEN_ONCE_TEXT, {**context, VOICE_ONCE_KEY: True}, scope["revision"], ()
     if words in ACCESSIBLE_ON:
         return ACCESSIBLE_ON_TEXT, {**clear_source_scope(context), ACCESSIBLE_KEY: True}, None, ()
     if words in ACCESSIBLE_OFF:
@@ -692,10 +733,17 @@ def _answer(event, context, *, audio_text=None):
         return ("No pude mostrar todas las opciones de esta orientación en un solo mensaje. "
                 "Escribí MENÚ para elegir un tema nuevamente.", session.context_data,
                 result.get("context_revision"), ())
-    if (isinstance(question, str) and question.strip().casefold() in {"menu", "menú", "inicio"}
-            and not context.get(ACCESSIBLE_KEY)
-            and len(body) + len(ACCESSIBLE_HINT) + 2 <= (1024 if len(body) <= 1024 else 4096)):
-        body += "\n\n" + ACCESSIBLE_HINT
+    opening = isinstance(question, str) and question.strip().casefold() in {"menu", "menú", "inicio"}
+    if opening:
+        hint = accessibility_menu_hint(context)
+        if len(body) + len(hint) + 2 <= (1024 if len(body) <= 1024 else 4096):
+            body += "\n\n" + hint
+        elif not context.get(ACCESSIBLE_KEY) and len(body) + len(ACCESSIBLE_HINT) + 2 <= (1024 if len(body) <= 1024 else 4096):
+            body += "\n\n" + ACCESSIBLE_HINT
+        extra = accessibility_rows(context)
+        if buttons and all(isinstance(choice, dict) and "action_id" in choice for choice in buttons) \
+                and len(buttons) + len(extra) <= 10:
+            buttons = [*buttons, *extra]
     if (current_app.config.get(NEWS_FLAG) is True and isinstance(question, str)
             and question.strip().casefold() in {"menu", "menú", "inicio"}
             and len(body) + len(NEWS_HINT) + 2 <= (1024 if len(body) <= 1024 else 4096)):
@@ -713,6 +761,10 @@ def _answer(event, context, *, audio_text=None):
         buttons = [FLOW_MENU]
     session.context_data.pop(FEEDBACK_PENDING, None)
     scope = session.context_data.get(SOURCE_SCOPE)
+    if (not opening and not context.get(VOICE_KEY) and isinstance(scope, dict) and scope.get("node_ids")
+            and result.get("context_revision") and scope.get("revision") == result.get("context_revision")
+            and len(body) + len(LISTEN_HINT) + 2 <= (1024 if len(body) <= 1024 else 4096)):
+        body += "\n\n" + LISTEN_HINT
     if (isinstance(question, str) and question.strip().casefold() not in {"menu", "menú", "inicio"}
             and isinstance(scope, dict) and scope.get("node_ids") and result.get("context_revision")
             and scope.get("revision") == result.get("context_revision")
@@ -760,7 +812,8 @@ def _reply_payload(recipient, body, buttons, revision):
     if revision and 0 < len(buttons) <= 10 and len(body) <= 1024:
         for choice in buttons:
             action, label = choice.get("action_id"), choice.get("texto")
-            if (not isinstance(action, str) or not action.startswith("knowledge:" + revision[:16] + ":")
+            if (not isinstance(action, str)
+                    or not (action.startswith("knowledge:" + revision[:16] + ":") or action in PREF_ROWS)
                     or not isinstance(label, str) or not label.strip()):
                 return cloud.text_payload(recipient=recipient, body=body)
             label = " ".join(label.split())
@@ -1014,6 +1067,7 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
             # The accessible preference lasts for the conversation unless the
             # person turned it off with this very message.
             context = _keep_preferences(event, previous, context)
+            voice_once = isinstance(context, dict) and context.pop(VOICE_ONCE_KEY, None) is True
             outbound_recipient = _reply_recipient(event.contact, cfg)
             if isinstance(context, dict) and context.get(ACCESSIBLE_KEY) is True:
                 outbound = cloud.text_payload(recipient=outbound_recipient, body=accessible_text(body))
@@ -1055,7 +1109,7 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
                     _send_handout(event, context, revision, outbound_recipient, cfg, contact_key, load, clock, post)
                 except Exception:
                     db.session.rollback()
-                if isinstance(context, dict) and context.get(VOICE_KEY) is True:
+                if voice_once or (isinstance(context, dict) and context.get(VOICE_KEY) is True):
                     try:
                         _send_voice(event, context, revision, outbound_recipient, cfg, contact_key, load, clock, post)
                     except Exception:

@@ -19,6 +19,10 @@ def _reply(data, status=200): return jsonify(data), status
 
 @institutional_assistant_bp.after_request
 def _private(response):
+    if response.status_code == 200 and request.endpoint == 'institutional_assistant.public_whatsapp_audio':
+        # A signed link to published words of a fixed revision: the same for everyone.
+        response.headers['Cache-Control'] = 'public, max-age=3600, s-maxage=86400'
+        return response
     response.headers['Cache-Control'] = 'private, no-store'
     response.headers['Vary'] = 'Cookie, Authorization, Origin'
     return response
@@ -220,12 +224,15 @@ def public_whatsapp_audio(slug, revision, nodes):
     node_ids = nodes.split(',')
     if not verify_whatsapp_audio_link(slug, revision, node_ids, request.args.get('sig')):
         raise ContentError('knowledge_audio_link_invalid', 403)
-    tenant = _tenant(slug)
+    # The signature is part of the link, not a scope parameter (it used to be
+    # refused with 400, so WhatsApp never received the voice note).
+    tenant = _tenant(slug, optional=('sig',))
     audio, current = synthesize_public_nodes(tenant, {'revision': revision, 'node_ids': node_ids}, channel='whatsapp')
     response = Response(audio, content_type='audio/mpeg')
     response.headers['Content-Length'] = str(len(audio))
     response.headers['X-Content-Type-Options'] = 'nosniff'
-    response.headers['Cache-Control'] = 'private, no-store'
+    # Published content of a fixed revision: the CDN may keep it for a day (see
+    # _private), so a frequent answer is synthesized once, not on every request.
     response.headers['X-Chatboc-Knowledge-Revision'] = current
     return response
 

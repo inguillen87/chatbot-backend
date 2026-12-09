@@ -1,9 +1,11 @@
 """On-demand reading of published knowledge, bounded before any provider call."""
+from collections import OrderedDict
 from copy import deepcopy
 import hashlib
 import hmac
 import os
 import re
+import threading
 
 from flask import current_app
 from flask_limiter.util import get_remote_address
@@ -48,6 +50,41 @@ def audio_reading_capability():
     if not os.getenv('OPENAI_API_KEY', '').strip() or not _shared_rate_storage_ready():
         return None
     return deepcopy(AUDIO_READING)
+
+
+# Frequent answers ("¿cómo saco el CUD?", the menu) are read again and again.
+# The key is the exact spoken text plus the voice settings, so a change in
+# the published words always makes a new audio. Per server instance; the CDN
+# keeps WhatsApp links too.
+_AUDIO_CACHE = OrderedDict()
+_AUDIO_CACHE_MAX_BYTES = 24 * 1024 * 1024
+_AUDIO_CACHE_LOCK = threading.Lock()
+
+
+def _audio_cache_key(text):
+    settings = '|'.join((os.getenv('OPENAI_TTS_MODEL', ''), os.getenv('OPENAI_TTS_VOICE', ''),
+                         os.getenv('OPENAI_TTS_INSTRUCTIONS', '')))
+    return hashlib.sha256((settings + '\n' + text).encode()).hexdigest()
+
+
+def _cached_audio(text):
+    key = _audio_cache_key(text)
+    with _AUDIO_CACHE_LOCK:
+        audio = _AUDIO_CACHE.get(key)
+        if audio is not None:
+            _AUDIO_CACHE.move_to_end(key)
+        return audio
+
+
+def _remember_audio(text, audio):
+    if not isinstance(audio, (bytes, bytearray)) or not audio or len(audio) > MAX_AUDIO_BYTES:
+        return
+    key = _audio_cache_key(text)
+    with _AUDIO_CACHE_LOCK:
+        _AUDIO_CACHE[key] = bytes(audio)
+        _AUDIO_CACHE.move_to_end(key)
+        while sum(len(value) for value in _AUDIO_CACHE.values()) > _AUDIO_CACHE_MAX_BYTES:
+            _AUDIO_CACHE.popitem(last=False)
 
 
 def _validate_audio_command(command):
@@ -151,6 +188,10 @@ def synthesize_public_nodes(tenant, command, channel='web'):
     text = spoken_text('\n\n'.join(lines))
     if len(text) > MAX_AUDIO_TEXT_CHARS:
         raise ContentError('knowledge_audio_text_too_large', 413)
+    cached = _cached_audio(text)
+    if cached is not None:
+        # Same words, same voice: no new synthesis and no budget spent.
+        return cached, revision
     if not os.getenv('OPENAI_API_KEY', '').strip():
         raise ContentError('knowledge_audio_unavailable', 503)
     _consume_audio_budget(tenant.id)
@@ -163,4 +204,5 @@ def synthesize_public_nodes(tenant, command, channel='web'):
     latest = read_state(tenant, public=True)
     if latest['revision'] != revision:
         raise ContentError('knowledge_revision_conflict', 412)
+    _remember_audio(text, audio)
     return audio, revision
