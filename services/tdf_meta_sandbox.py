@@ -106,7 +106,28 @@ def _reply_recipient(contact, cfg):
     """
     if contact not in cfg["RECIPIENTS"]:
         raise PilotError("tdf_sandbox_recipient_not_allowed", 403)
-    return cfg["REPLY_RECIPIENTS"].get(contact, contact)
+    configured = cfg["REPLY_RECIPIENTS"].get(contact, contact)
+    learned = _LEARNED_RECIPIENT.get(contact)
+    # Only the other spelling of the very same Argentine line can be learned.
+    return learned if learned is not None and learned == argentine_twin(configured) else configured
+
+
+# Argentina's mobile numbers are written with or without the 9 after 54: both
+# reach the same line, but Meta's test list accepts only the spelling it stored
+# (error 131030 otherwise). Learned per server instance after one accepted retry.
+_LEARNED_RECIPIENT = {}
+NOT_IN_ALLOWED_LIST = "131030"
+
+
+def argentine_twin(number):
+    """54 9 AAAA NNNNNN <-> 54 AAAA NNNNNN for the same Argentine mobile line, or None."""
+    if not isinstance(number, str) or not number.isdigit():
+        return None
+    if number.startswith("549") and len(number) == 13:
+        return "54" + number[3:]
+    if number.startswith("54") and not number.startswith("549") and len(number) == 12:
+        return "549" + number[2:]
+    return None
 
 
 def _graph_request(method, url, **kwargs):
@@ -1124,10 +1145,12 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
             context = _keep_preferences(event, previous, context)
             voice_once = isinstance(context, dict) and context.pop(VOICE_ONCE_KEY, None) is True
             outbound_recipient = _reply_recipient(event.contact, cfg)
-            if isinstance(context, dict) and context.get(ACCESSIBLE_KEY) is True:
-                outbound = cloud.text_payload(recipient=outbound_recipient, body=accessible_text(body))
-            else:
-                outbound = _reply_payload(outbound_recipient, body, buttons, revision)
+
+            def build(recipient):
+                if isinstance(context, dict) and context.get(ACCESSIBLE_KEY) is True:
+                    return cloud.text_payload(recipient=recipient, body=accessible_text(body))
+                return _reply_payload(recipient, body, buttons, revision)
+            outbound = build(outbound_recipient)
             # This intent is durable before I/O, and remains uncertain on interruption.
             receipt = MessagingEventLedger(tenant_id=TENANT_ID,
                 provider_connection_id=event.sender.connection_id,
@@ -1155,6 +1178,30 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
             receipt.external_message_sid = result.message_id
             receipt.error_code = str(result.error_code) if result.error_code is not None else None
             _log_send(event, cfg, receipt, result)
+            twin = argentine_twin(outbound_recipient)
+            if result.state == "rejected" and str(result.error_code) == NOT_IN_ALLOWED_LIST and twin:
+                # One retry to the other spelling of the same line (TDF testers, 9/12).
+                retry = build(twin)
+
+                def retry_policy(sender, payload):
+                    live_cfg = settings(current_app.config)
+                    return (sender == event.sender and payload == retry
+                            and live_cfg["REPLY_RECIPIENTS"] == cfg["REPLY_RECIPIENTS"]
+                            and live_cfg["RECIPIENTS"] == cfg["RECIPIENTS"]
+                            and event.contact in live_cfg["RECIPIENTS"]
+                            and payload.get("to") == twin == argentine_twin(_reply_recipient(event.contact, live_cfg))
+                            and 0 <= clock() - event.timestamp < 24 * 3600
+                            and not cutover_writer_fence_enabled(current_app.config)
+                            and _knowledge_revision_current(revision))
+                result = cloud.send_once(binding_loader=load, payload=retry, now=clock(),
+                    policy_check=retry_policy, post=post or (lambda url, **kw: _graph_request("POST", url, **kw)))
+                receipt.external_status = result.state
+                receipt.external_message_sid = result.message_id
+                receipt.error_code = str(result.error_code) if result.error_code is not None else None
+                _log_send(event, cfg, receipt, result)
+                if result.state == "accepted":
+                    _LEARNED_RECIPIENT[event.contact] = twin
+                    outbound_recipient = twin
             _finish(delivery, "processed" if result.state == "accepted" else "failed",
                     None if result.state == "accepted" else "tdf_meta_send_" + result.state)
             accepted += result.state == "accepted"

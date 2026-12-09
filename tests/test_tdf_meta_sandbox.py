@@ -216,7 +216,9 @@ def test_adding_reply_mapping_does_not_retry_historical_rejected_message(environ
         return accepted_post(url, **kwargs)
     assert process(old, post=counted_accepted)["replayed"] == 1
     assert accepted_calls == []
-    assert len(calls) == 1 and db.session.query(MessagingEventLedger).count() == 1
+    # The rejected reply and its one retry to the other spelling of the same line.
+    assert [call["to"] for call in calls] == [CONTACT, "541112345678"]
+    assert db.session.query(MessagingEventLedger).count() == 1
     assert process(bsuid_document(mid="wamid.synthetic-new-after-mapping"), post=counted_accepted)["accepted"] == 1
     assert len(accepted_calls) == 1 and accepted_calls[0]["to"] == APPROVED_REPLY_INPUT
     assert db.session.query(MessagingEventLedger).count() == 2
@@ -2042,3 +2044,22 @@ def test_simpler_and_listen_are_offered_under_answers(environment, monkeypatch):
     process(document(mid="wamid.listen-row", content={"type": "interactive", "interactive": {
         "type": "list_reply", "list_reply": {"id": "pref:listen"}}}), post=post)
     assert [payload["type"] for payload in sent[count:]] == ["text", "audio"]
+
+
+def test_reply_retries_once_with_the_other_spelling_of_the_same_argentine_line(environment):
+    """TDF 9/12: Meta's test list stored some testers without the 9 (error 131030)."""
+    pilot._LEARNED_RECIPIENT.clear()
+    calls = []
+    def meta(url, **kwargs):
+        calls.append(kwargs["json"]["to"])
+        if kwargs["json"]["to"] == CONTACT:
+            return SimpleNamespace(status_code=400, content=b'{"error":{"code":131030}}')
+        return accepted_post(url, **kwargs)
+    assert process(text_document("hola", "wamid.twin-first"), post=meta)["accepted"] == 1
+    assert calls == [CONTACT, "541112345678"]
+    calls.clear()
+    process(text_document("requisitos", "wamid.twin-second"), post=meta)
+    assert calls and set(calls) == {"541112345678"}  # learned: no failed call first
+    assert pilot.argentine_twin("541112345678") == CONTACT
+    assert pilot.argentine_twin("11122233344") is None and pilot.argentine_twin("5411") is None
+    pilot._LEARNED_RECIPIENT.clear()
