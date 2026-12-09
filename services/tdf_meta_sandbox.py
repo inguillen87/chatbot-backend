@@ -108,8 +108,8 @@ def _reply_recipient(contact, cfg):
         raise PilotError("tdf_sandbox_recipient_not_allowed", 403)
     configured = cfg["REPLY_RECIPIENTS"].get(contact, contact)
     learned = _LEARNED_RECIPIENT.get(contact)
-    # Only the other spelling of the very same Argentine line can be learned.
-    return learned if learned is not None and learned == argentine_twin(configured) else configured
+    # Only another spelling of the very same Argentine line can be learned.
+    return learned if learned is not None and learned in argentine_spellings(configured) else configured
 
 
 # Argentina's mobile numbers are written with or without the 9 after 54: both
@@ -117,6 +117,24 @@ def _reply_recipient(contact, cfg):
 # (error 131030 otherwise). Learned per server instance after one accepted retry.
 _LEARNED_RECIPIENT = {}
 NOT_IN_ALLOWED_LIST = "131030"
+
+
+def argentine_spellings(number):
+    """Other spellings Meta may have stored for the same Argentine mobile line:
+    with or without the 9, or with 15 after the area code (2, 3 or 4 digits).
+    Meta's test number only reaches its own allowed list, so a wrong split can
+    never reach a stranger; the first accepted one is kept."""
+    if not isinstance(number, str) or not number.isdigit() or not number.startswith("54"):
+        return []
+    national = number[3:] if number.startswith("549") and len(number) == 13 else number[2:]
+    if len(national) != 10:
+        return []
+    found = []
+    for candidate in ("54" + national, "549" + national,
+                      *("54" + national[:size] + "15" + national[size:] for size in (4, 3, 2))):
+        if candidate != number and candidate not in found:
+            found.append(candidate)
+    return found
 
 
 def argentine_twin(number):
@@ -1178,9 +1196,10 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
             receipt.external_message_sid = result.message_id
             receipt.error_code = str(result.error_code) if result.error_code is not None else None
             _log_send(event, cfg, receipt, result)
-            twin = argentine_twin(outbound_recipient)
-            if result.state == "rejected" and str(result.error_code) == NOT_IN_ALLOWED_LIST and twin:
-                # One retry to the other spelling of the same line (TDF testers, 9/12).
+            for twin in argentine_spellings(outbound_recipient):
+                if not (result.state == "rejected" and str(result.error_code) == NOT_IN_ALLOWED_LIST):
+                    break
+                # Another spelling of the same line (TDF testers, 9/12).
                 retry = build(twin)
 
                 def retry_policy(sender, payload):
@@ -1189,7 +1208,8 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
                             and live_cfg["REPLY_RECIPIENTS"] == cfg["REPLY_RECIPIENTS"]
                             and live_cfg["RECIPIENTS"] == cfg["RECIPIENTS"]
                             and event.contact in live_cfg["RECIPIENTS"]
-                            and payload.get("to") == twin == argentine_twin(_reply_recipient(event.contact, live_cfg))
+                            and payload.get("to") == twin
+                            and twin in argentine_spellings(_reply_recipient(event.contact, live_cfg))
                             and 0 <= clock() - event.timestamp < 24 * 3600
                             and not cutover_writer_fence_enabled(current_app.config)
                             and _knowledge_revision_current(revision))
@@ -1200,6 +1220,8 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
                 receipt.error_code = str(result.error_code) if result.error_code is not None else None
                 _log_send(event, cfg, receipt, result)
                 if result.state == "accepted":
+                    current_app.logger.info("TDF sandbox reply accepted with spelling=%d",
+                                            argentine_spellings(outbound_recipient).index(twin) + 1)
                     _LEARNED_RECIPIENT[event.contact] = twin
                     outbound_recipient = twin
             _finish(delivery, "processed" if result.state == "accepted" else "failed",
