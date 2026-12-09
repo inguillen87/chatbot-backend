@@ -953,6 +953,7 @@ def _send_handout(event, context, revision, recipient, cfg, contact_key, load, c
     receipt.external_status = result.state
     receipt.external_message_sid = result.message_id
     receipt.error_code = str(result.error_code) if result.error_code is not None else None
+    _log_send(event, cfg, receipt, result)
     db.session.commit()
 
 
@@ -1000,7 +1001,23 @@ def _send_voice(event, context, revision, recipient, cfg, contact_key, load, clo
     receipt.external_status = result.state
     receipt.external_message_sid = result.message_id
     receipt.error_code = str(result.error_code) if result.error_code is not None else None
+    _log_send(event, cfg, receipt, result)
     db.session.commit()
+
+
+def _log_send(event, cfg, receipt, result):
+    """Codes only, never a number or text: which tester slot, whether its reply
+    number is mapped, and what Meta answered (TDF, 9/12: some testers get no reply)."""
+    try:
+        recipients = list(cfg["RECIPIENTS"])
+        slot = recipients.index(event.contact) + 1
+        mapped = event.contact in cfg["REPLY_RECIPIENTS"]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        slot, mapped = 0, None
+    current_app.logger.info(
+        "TDF sandbox send kind=%s tester=%d mapped=%s state=%s error_code=%s",
+        getattr(receipt, "event_type", None), slot, mapped, getattr(result, "state", None),
+        getattr(result, "error_code", None))
 
 
 def _status(event, delivery, cfg):
@@ -1012,6 +1029,10 @@ def _status(event, delivery, cfg):
         MessagingEventLedger.event_type == "tdf_sandbox_reply")).all()
     if len(rows) == 1 and rows[0].request_id == _contact_key(event, cfg):
         row = rows[0]
+        if event.status == "failed":
+            current_app.logger.info("TDF sandbox status failed tester=%d error_codes=%s",
+                (list(cfg["RECIPIENTS"]).index(event.contact) + 1) if event.contact in cfg["RECIPIENTS"] else 0,
+                ",".join(str(code) for code in (event.error_codes or ())))
         ranks = {"accepted": 0, "sent": 1, "delivered": 2, "read": 3, "failed": -1}
         if row.external_status not in {"delivered", "read"} or event.status in {"delivered", "read"}:
             if event.status == "failed" or ranks.get(event.status, -2) >= ranks.get(row.external_status, -2):
@@ -1133,6 +1154,7 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
             receipt.external_status = result.state
             receipt.external_message_sid = result.message_id
             receipt.error_code = str(result.error_code) if result.error_code is not None else None
+            _log_send(event, cfg, receipt, result)
             _finish(delivery, "processed" if result.state == "accepted" else "failed",
                     None if result.state == "accepted" else "tdf_meta_send_" + result.state)
             accepted += result.state == "accepted"
