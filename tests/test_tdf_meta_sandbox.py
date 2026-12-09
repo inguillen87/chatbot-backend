@@ -2079,3 +2079,11 @@ def test_reply_finds_the_spelling_with_15(environment):
     assert process(text_document("hola", "wamid.fifteen"), post=meta)["accepted"] == 1
     assert calls == [CONTACT, "541112345678", "54111215345678"]
     pilot._LEARNED_RECIPIENT.clear()
+
+
+def test_greetings_with_punctuation_open_the_menu():
+    """TDF 9/12: «Hola!» answered «no está incluida en las fuentes»."""
+    for text in ("Hola!", "hola", "¡Hola!", "Hola, buen día", "Buenas tardes!!", "holaa", "Hola 👋", "buenas noches"):
+        assert pilot.is_greeting(text), text
+    for text in ("hola quiero el CUD", "¿cómo saco el CUD?", "holanda", ""):
+        assert not pilot.is_greeting(text), text
