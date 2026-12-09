@@ -29,6 +29,12 @@ class InstitutionalAudioHTTPTests(unittest.TestCase):
         self.addCleanup(self.environ.stop)
         from extensions import limiter
         with self.app.app_context(): limiter.reset()
+        # Budget and provider checks below count every synthesis; the cache has its own test.
+        import services.institutional_assistant_audio as audio
+        audio._AUDIO_CACHE.clear()
+        self.no_cache = patch.object(audio, '_cached_audio', return_value=None)
+        self.no_cache.start()
+        self.addCleanup(self.no_cache.stop)
 
     def publish(self, client=None, bundle=None):
         client = client or self.login()
@@ -238,6 +244,41 @@ class InstitutionalAudioHTTPTests(unittest.TestCase):
         self.assertEqual(synthesize.call_count, 60)
 
 
+    def test_frequent_answers_are_synthesized_once(self):
+        self.no_cache.stop()
+        state = self.publish()
+        with patch('services.openai_tts_bridge.synthesize_mp3_bytes', return_value=MP3) as synthesize:
+            for _ in range(8):
+                response = self.post(state)
+                self.assertEqual(response.status_code, 200, response.get_json())
+                self.assertEqual(response.data, MP3)
+            self.assertEqual(synthesize.call_count, 1)
+            self.assertEqual(self.post(state, ['start']).status_code, 200)
+            self.assertEqual(synthesize.call_count, 2)  # other words, new audio
+        self.no_cache.start()
+
+    def test_whatsapp_link_plays_with_its_signature(self):
+        """Meta downloads the link with ?sig=; it used to be refused as a scope parameter (400)."""
+        from services.institutional_assistant_audio import signed_whatsapp_audio_link
+        state = self.publish()
+        self.app.config['SECRET_KEY'] = 'synthetic-secret-key-for-audio-links'
+        with self.app.app_context():
+            link = signed_whatsapp_audio_link('acceptance-a', state['revision'], ['requirements'])
+        path = link.split('https://api.chatboc.ar', 1)[1]
+        with patch('services.openai_tts_bridge.synthesize_mp3_bytes', return_value=MP3) as synthesize:
+            response = self.app.test_client().get(path)
+            self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+            self.assertEqual(response.data, MP3)
+            self.assertEqual(response.content_type, 'audio/mpeg')
+            self.assertIn('s-maxage', response.headers['Cache-Control'])
+            text = synthesize.call_args.args[0]
+            self.assertIn('Para seguir, respondé con el número de la opción:', text)
+            forged = self.app.test_client().get(path.split('?sig=')[0] + '?sig=' + '0' * 64)
+            self.assertEqual(forged.status_code, 403)
+            extra = self.app.test_client().get(path + '&tenant=otra')
+            self.assertEqual(extra.status_code, 400)
+
+
 class OpenAIBoundedSpeechTests(unittest.TestCase):
     def setUp(self):
         self.environ = patch.dict(os.environ, {'OPENAI_API_KEY': 'synthetic-audio-key',
@@ -312,3 +353,4 @@ class OpenAIBoundedSpeechTests(unittest.TestCase):
 
 
 if __name__ == '__main__': unittest.main(verbosity=2)
+

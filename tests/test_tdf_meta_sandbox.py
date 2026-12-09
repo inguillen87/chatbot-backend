@@ -462,7 +462,11 @@ def test_progressive_greeting_preserves_six_choices_and_shared_web_body(environm
     assert "Documento de prueba" not in body and "Documentos y fuentes" not in body
     assert sent[0]["type"] == "interactive" and len(body) <= 1024
     rows = sent[0]["interactive"]["action"]["sections"][0]["rows"]
-    assert len(rows) == 6
+    # Six published choices, then reading and listening, visible in the list.
+    assert len(rows) == 8
+    assert [row["id"] for row in rows[6:]] == ["pref:accessible", "pref:audio"]
+    assert "AUDIO" in body and "ESCUCHAR" in body
+    rows = rows[:6]
     for index, row in enumerate(rows, 1):
         assert row["title"].startswith(str(index) + ". ") and str(index) + ". " in body
         expected_target = "requirements" if index == 1 else "topic" + str(index)
@@ -1930,13 +1934,13 @@ def test_accessible_mode_plain_text_without_emoji_or_lists_and_it_lasts(environm
     sent = []
     post = lambda url, **kw: sent.append(deepcopy(kw["json"])) or accepted_post()
     process(document(), post=post)
-    assert sent[0]["type"] == "interactive" and pilot.ACCESSIBLE_HINT in sent_body(sent[0])
+    assert sent[0]["type"] == "interactive" and "ACCESIBLE: solo texto" in sent_body(sent[0])
     process(text_document("Modo accesible", "wamid.a11y-on"), post=post)
     assert sent[1]["type"] == "text" and sent[1]["text"]["body"] == pilot.ACCESSIBLE_ON_TEXT
     process(text_document("menú", "wamid.a11y-menu"), post=post)
     body = sent[2]["text"]["body"]
     assert sent[2]["type"] == "text" and "1. Consultar requisitos" in body
-    assert "🪪" not in body and pilot.ACCESSIBLE_HINT not in body
+    assert "🪪" not in body and "ACCESIBLE: solo texto" not in body
     process(text_document("1", "wamid.a11y-choice"), post=post)
     assert sent[3]["type"] == "text"  # still accessible after a choice
     process(text_document("MODO NORMAL", "wamid.a11y-off"), post=post)
@@ -1988,3 +1992,28 @@ def test_only_chatboc_audio_links_are_sent():
                 ok.split("?sig=")[0]):
         with pytest.raises(cloud.MetaContractError):
             cloud.audio_link_payload(recipient=CONTACT, link=bad)
+
+
+def test_listen_once_and_the_audio_row_of_the_menu(environment):
+    """TDF, 9/12: AUDIO and ESCUCHAR are shown, not hidden behind words nobody knows."""
+    environment.app.config["SECRET_KEY"] = "synthetic-secret-key-for-audio-links"
+    sent = []
+    post = lambda url, **kw: sent.append(deepcopy(kw["json"])) or accepted_post()
+    process(text_document("ESCUCHAR", "wamid.listen-early"), post=post)
+    assert sent[-1]["text"]["body"] == pilot.LISTEN_NOTHING_TEXT
+    process(text_document("requisitos", "wamid.listen-answer"), post=post)
+    assert pilot.LISTEN_HINT in sent_body(sent[-1])
+    count = len(sent)
+    process(text_document("escuchar", "wamid.listen-once"), post=post)
+    assert sent[count]["text"]["body"] == pilot.LISTEN_ONCE_TEXT
+    assert [payload["type"] for payload in sent[count:]] == ["text", "audio"]
+    count = len(sent)
+    process(text_document("requisitos", "wamid.listen-after"), post=post)
+    assert all(payload["type"] != "audio" for payload in sent[count:])  # only once
+    process(document(mid="wamid.row-audio", content={"type": "interactive", "interactive": {
+        "type": "list_reply", "list_reply": {"id": "pref:audio"}}}), post=post)
+    assert sent[-1]["text"]["body"] == pilot.VOICE_ON_TEXT
+    count = len(sent)
+    process(text_document("requisitos", "wamid.row-audio-after"), post=post)
+    assert [payload["type"] for payload in sent[count:]][-1] == "audio"
+    assert pilot.LISTEN_HINT not in sent_body(sent[count])
