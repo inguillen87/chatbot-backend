@@ -217,7 +217,8 @@ def test_adding_reply_mapping_does_not_retry_historical_rejected_message(environ
     assert process(old, post=counted_accepted)["replayed"] == 1
     assert accepted_calls == []
     # The rejected reply and its one retry to the other spelling of the same line.
-    assert [call["to"] for call in calls] == [CONTACT, "541112345678"]
+    assert [call["to"] for call in calls] == [CONTACT, "541112345678", "54111215345678",
+                                              "54111152345678", "54111512345678"]
     assert db.session.query(MessagingEventLedger).count() == 1
     assert process(bsuid_document(mid="wamid.synthetic-new-after-mapping"), post=counted_accepted)["accepted"] == 1
     assert len(accepted_calls) == 1 and accepted_calls[0]["to"] == APPROVED_REPLY_INPUT
@@ -2061,5 +2062,20 @@ def test_reply_retries_once_with_the_other_spelling_of_the_same_argentine_line(e
     process(text_document("requisitos", "wamid.twin-second"), post=meta)
     assert calls and set(calls) == {"541112345678"}  # learned: no failed call first
     assert pilot.argentine_twin("541112345678") == CONTACT
+    assert pilot.argentine_spellings("5492901000123") == [
+        "542901000123", "54290115000123", "54290151000123", "54291501000123"]
     assert pilot.argentine_twin("11122233344") is None and pilot.argentine_twin("5411") is None
+    pilot._LEARNED_RECIPIENT.clear()
+
+
+def test_reply_finds_the_spelling_with_15(environment):
+    pilot._LEARNED_RECIPIENT.clear()
+    calls = []
+    def meta(url, **kwargs):
+        calls.append(kwargs["json"]["to"])
+        if kwargs["json"]["to"] != "54111215345678":
+            return SimpleNamespace(status_code=400, content=b'{"error":{"code":131030}}')
+        return accepted_post(url, **kwargs)
+    assert process(text_document("hola", "wamid.fifteen"), post=meta)["accepted"] == 1
+    assert calls == [CONTACT, "541112345678", "54111215345678"]
     pilot._LEARNED_RECIPIENT.clear()
