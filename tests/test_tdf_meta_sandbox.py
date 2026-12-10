@@ -2244,3 +2244,21 @@ def test_talkback_review_short_menu_accessibility_and_text_again(environment):
     process(text_document("texto", "wamid.tb-text"), post=post)
     assert all(payload["type"] != "audio" for payload in sent[count:])
     assert "Respuesta institucional" in sent_body(sent[count])
+
+
+def test_accessible_mode_sends_long_answers_as_short_messages(environment):
+    """TalkBack 9/12: «Leer más» is hard to press and re-reads everything."""
+    parts = pilot.accessible_parts("Primer párrafo. " * 60 + "\n\n" + "Segundo párrafo." + "\n\n" + "1. Opción")
+    assert len(parts) >= 2 and all(len(part) <= pilot.ACCESSIBLE_PART_CHARS for part in parts)
+    assert parts[-1].endswith("1. Opción")
+    raw = public_presentation_fixture()
+    raw["nodes"]["requirements"]["text"] = "\n\n".join(["Párrafo largo de la respuesta número %d. " % i * 6 for i in range(5)])
+    publish_presentation_fixture(environment, raw)
+    sent = []
+    post = lambda url, **kw: sent.append(deepcopy(kw["json"])) or accepted_post()
+    process(text_document("ACCESIBLE", "wamid.ap-on"), post=post)
+    count = len(sent)
+    process(text_document("requisitos", "wamid.ap-answer"), post=post)
+    texts = [payload["text"]["body"] for payload in sent[count:] if payload["type"] == "text"]
+    assert len(texts) >= 2 and all(len(text) <= pilot.ACCESSIBLE_PART_CHARS for text in texts)
+    assert "Párrafo largo de la respuesta número 0." in texts[0]
