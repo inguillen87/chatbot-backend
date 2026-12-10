@@ -106,30 +106,32 @@ def render_board(choices):
     with _CACHE_LOCK:
         if key in _CACHE:
             return _CACHE[key]
-    columns, cell_w, cell_h, pad = 2, 520, 300, 20
+    # Compact cells so the board reads well at phone width: pictogram and number on
+    # top, the name in big letters right below (people read the picture first).
+    columns, cell_w, cell_h, pad = 2, 520, 250, 16
     rows = (len(choices) + columns - 1) // columns
-    width, height = columns * cell_w + pad * 3, rows * cell_h + pad * (rows + 1) + 56
+    width, height = columns * cell_w + pad * 3, rows * cell_h + pad * (rows + 1) + 48
     board = Image.new("RGB", (width, height), "white")
     draw = ImageDraw.Draw(board)
-    number_font = ImageFont.truetype(_FONT, 64)
-    name_font = ImageFont.truetype(_FONT, 34)
+    number_font = ImageFont.truetype(_FONT, 72)
+    name_font = ImageFont.truetype(_FONT, 44)
     credit_font = ImageFont.truetype(_FONT, 20)
     for index, (code, label) in enumerate(choices):
         x = pad + (index % columns) * (cell_w + pad)
         y = pad + (index // columns) * (cell_h + pad)
-        draw.rounded_rectangle((x, y, x + cell_w, y + cell_h), radius=24, outline="#1f2937", width=4, fill="#ffffff")
-        draw.rounded_rectangle((x + 16, y + 16, x + 112, y + 112), radius=18, fill="#112d4e")
+        draw.rounded_rectangle((x, y, x + cell_w, y + cell_h), radius=22, outline="#1f2937", width=4, fill="#ffffff")
+        draw.rounded_rectangle((x + 14, y + 14, x + 118, y + 118), radius=18, fill="#112d4e")
         number_box = draw.textbbox((0, 0), code, font=number_font)
-        draw.text((x + 64 - (number_box[2] - number_box[0]) / 2 - number_box[0],
-                   y + 64 - (number_box[3] - number_box[1]) / 2 - number_box[1]), code, font=number_font, fill="white")
+        draw.text((x + 66 - (number_box[2] - number_box[0]) / 2 - number_box[0],
+                   y + 66 - (number_box[3] - number_box[1]) / 2 - number_box[1]), code, font=number_font, fill="white")
         emoji, words = split_label(label)
         path = pictogram_path(emoji)
         if path and os.path.exists(path):
-            picture = Image.open(path).convert("RGBA").resize((160, 160))
-            board.paste(picture, (x + cell_w - 180, y + 16), picture)
-        for line_index, line in enumerate(_wrap(draw, words, name_font, cell_w - 40)):
-            draw.text((x + 20, y + 184 + line_index * 38), line, font=name_font, fill="#111111")
-    draw.text((pad, height - 44), CREDIT, font=credit_font, fill="#555555")
+            picture = Image.open(path).convert("RGBA").resize((130, 130))
+            board.paste(picture, (x + 140, y + 8), picture)
+        for line_index, line in enumerate(_wrap(draw, words, name_font, cell_w - 32)[:2]):
+            draw.text((x + 16, y + 146 + line_index * 48), line, font=name_font, fill="#111111")
+    draw.text((pad, height - 38), CREDIT, font=credit_font, fill="#555555")
     output = io.BytesIO()
     board.save(output, format="PNG", optimize=True)
     data = output.getvalue()
