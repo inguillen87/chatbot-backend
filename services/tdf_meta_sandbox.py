@@ -640,6 +640,9 @@ def _answer_style(event, context):
                         **{k: following[k] for k in (PROFILE_ASKED, VOICE_KEY, PICTO_KEY, ACCESSIBLE_KEY)
                            if k in following}}
         menu_context[STYLE_JUST_CHOSEN] = True  # this choice replaces the previous preferences
+        # The welcome already said hello: the menu goes on without greeting again.
+        body = re.sub(r"^\s*Hola[^.!\n]*[.!]\s*", "", body, count=1)
+        body = body[:1].upper() + body[1:]
         return "✅ " + confirmation + "\n\n" + body, menu_context, revision, buttons
     greeting = (ASK_STYLE_ON_GREETING and event.content_type == "text" and is_greeting(event.text)
                 and not context.get(PROFILE_ASKED))
@@ -1001,6 +1004,8 @@ def _reply_payload(recipient, body, buttons, revision):
                 row["description"] = short_label(label, 72)
             rows.append(row)
         try:
+            if only_preferences:
+                return cloud.list_payload(recipient=recipient, body=body, rows=tuple(rows), button="Elegir")
             return cloud.list_payload(recipient=recipient, body=body, rows=tuple(rows))
         except cloud.MetaContractError:
             pass  # The complete text keeps the published options available.

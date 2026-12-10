@@ -2144,7 +2144,7 @@ def test_first_greeting_asks_how_to_answer_and_the_choice_opens_the_menu(environ
     process(text_document("Hola!", "wamid.style-hello"), post=post)
     first = sent[-1]
     assert sent_body(first) == pilot.PROFILE_TEXT
-    assert first["type"] == "interactive"
+    assert first["type"] == "interactive" and first["interactive"]["action"]["button"] == "Elegir"
     ids = [row["id"] for row in first["interactive"]["action"]["sections"][0]["rows"]]
     assert ids == ["pref:style-text", "pref:style-audio", "pref:style-pictos", "pref:style-reader"]
     count = len(sent)
@@ -2153,6 +2153,8 @@ def test_first_greeting_asks_how_to_answer_and_the_choice_opens_the_menu(environ
     kinds = [payload["type"] for payload in sent[count:]]
     assert sent_body(sent[count]).startswith("✅ Listo: cuando haya opciones")
     assert "Elegí una consulta." in sent_body(sent[count]) and kinds[-1] == "image"
+    assert sent_body(sent[count]).count("Hola") <= sent_body(sent[count]).count("Hola,") and \
+        not sent_body(sent[count]).split("\n\n", 1)[1].startswith("Hola")
     assert "PREFERENCIAS" in sent_body(sent[count]) and "• ACCESIBLE" not in sent_body(sent[count])
     # Not asked again on the next greeting; PREFERENCIAS asks again.
     count = len(sent)
