@@ -944,6 +944,9 @@ def _answer(event, context, *, audio_text=None):
         # prepended to a long answer it was dropped and the original went out).
         disclosure = (result.get("knowledge_easy_read") or {}).get("disclosure") or ""
         parts = {**parts, "text": easy_text.strip() + ("\n\n" + disclosure if disclosure else "")}
+    note = result.get("knowledge_locality_note")
+    if isinstance(note, str) and note and isinstance(parts, dict):
+        parts = {**parts, "text": note + "\n\n" + parts["text"]}
     buttons = result.get("botones", [])
     body = _compose_menu_answer(parts, buttons)
     if body is not None and result.get("knowledge_easy_read_error"):

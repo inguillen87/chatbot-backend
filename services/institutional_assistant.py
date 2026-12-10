@@ -25,6 +25,7 @@ UI = {
     'unknown': 'Esta información no está incluida en las fuentes disponibles. Podés elegir otro tema.',
     'unknown_in_topic': ('Esta información no está incluida en las fuentes disponibles. '
                          'Seguís en «{title}»: podés elegir una de estas opciones o escribir otra consulta.'),
+    'remembered_locality': 'Te respondo para {place}. Si es otra ciudad, escribí su nombre.',
     'unknown_in_topic_no_options': ('Esta información no está incluida en las fuentes disponibles. '
                                     'Seguís en «{title}»: podés escribir otra consulta sobre este tema.'),
     'source_navigation': 'Podés consultar el catálogo de documentos en Documentos y fuentes.',
@@ -504,6 +505,16 @@ def maybe_handle_institutional_question(question, owner, session=None, *, audio_
     capability = audio_reading_capability()
     easy_read = easy_read_capability()
     body = result['text']
+    locality_note = None
+    # A city remembered from an earlier turn shaped this answer: say so, so the
+    # person is not surprised and knows how to change it (persona test, 9/12).
+    asked = command.get('question')
+    if (locality and isinstance(asked, str) and locality == previous.get('locality')
+            and conversation_locality(state['bundle'], None, text=asked) is None
+            and not result.get('easy_read_requested') and nodes and nodes[0]['id'] != state['bundle']['start']
+            and locality.casefold() in body.casefold()):
+        locality_note = UI['remembered_locality'].format(place=locality)
+        body = locality_note + '\n\n' + body
     easy_read_text = None
     easy_read_failed = False
     if result.get('easy_read_requested') and len(nodes) == 1 and nodes[0]['id'] != state['bundle']['start']:
@@ -525,5 +536,6 @@ def maybe_handle_institutional_question(question, owner, session=None, *, audio_
         **({'knowledge_audio_reading': capability} if capability is not None else {}),
         **({'knowledge_easy_read': easy_read} if easy_read is not None else {}),
         **({'knowledge_easy_read_text': easy_read_text} if easy_read_text is not None else {}),
+        **({'knowledge_locality_note': locality_note} if locality_note else {}),
         **({'knowledge_easy_read_error': EASY_READ['error']} if easy_read_failed else {}),
         'fuente': 'institutional_knowledge', 'context_revision': state['revision']}
