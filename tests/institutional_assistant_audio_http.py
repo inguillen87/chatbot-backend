@@ -279,6 +279,20 @@ class InstitutionalAudioHTTPTests(unittest.TestCase):
             self.assertEqual(extra.status_code, 400)
 
 
+    def test_pictogram_board_link_serves_a_png(self):
+        from services.whatsapp_pictogram_board import signed_board_link
+        state = self.publish()
+        self.app.config['SECRET_KEY'] = 'synthetic-secret-key-for-audio-links'
+        with self.app.app_context():
+            link = signed_board_link('acceptance-a', state['revision'], 'start')
+        path = link.split('https://api.chatboc.ar', 1)[1]
+        response = self.app.test_client().get(path)
+        self.assertEqual((response.status_code, response.content_type), (200, 'image/png'))
+        self.assertEqual(response.data[:4], b'\x89PNG')
+        self.assertIn('s-maxage', response.headers['Cache-Control'])
+        self.assertEqual(self.app.test_client().get(path.split('?sig=')[0] + '?sig=' + '0' * 64).status_code, 403)
+
+
 class OpenAIBoundedSpeechTests(unittest.TestCase):
     def setUp(self):
         self.environ = patch.dict(os.environ, {'OPENAI_API_KEY': 'synthetic-audio-key',

@@ -305,6 +305,21 @@ def audio_link_payload(*, recipient: str, link: str) -> dict:
                 type="audio", audio={"link": link})
 
 
+# Pictogram board of published options, signed by Chatboc (PICTOGRAMAS).
+_IMAGE_LINK = re.compile(
+    r"https://api\.chatboc\.ar/api/public/tenants/[a-z0-9][a-z0-9-]{0,79}/institutional-assistant/pictograms/whatsapp/"
+    r"[a-f0-9]{64}/[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\.png\?sig=[a-f0-9]{64}")
+
+
+def image_link_payload(*, recipient: str, link: str, caption: str) -> dict:
+    if (not isinstance(recipient, str) or not _RECIPIENT.fullmatch(recipient)
+            or not isinstance(link, str) or not _IMAGE_LINK.fullmatch(link)
+            or not isinstance(caption, str) or not 1 <= len(caption) <= 1024):
+        raise MetaContractError("meta_image_payload_invalid")
+    return dict(messaging_product="whatsapp", recipient_type="individual", to=recipient,
+                type="image", image={"link": link, "caption": caption})
+
+
 # A document is delivered by link, and only from the platform's own public
 # source route: tenant, published source and exact published revision.
 _DOCUMENT_LINK = re.compile(
@@ -387,6 +402,9 @@ def send_once(*, binding_loader: Callable[[], VerifiedMetaBinding], payload: dic
             safe = rebuild_interactive(payload["interactive"], payload["to"])
         elif payload.get("type") == "audio" and isinstance(payload.get("audio"), dict) and set(payload["audio"]) == {"link"}:
             safe = audio_link_payload(recipient=payload["to"], link=payload["audio"]["link"])
+        elif payload.get("type") == "image" and isinstance(payload.get("image"), dict) and set(payload["image"]) == {"link", "caption"}:
+            safe = image_link_payload(recipient=payload["to"], link=payload["image"]["link"],
+                                      caption=payload["image"]["caption"])
         elif payload.get("type") == "sticker" and isinstance(payload.get("sticker"), dict) and set(payload["sticker"]) == {"link"}:
             safe = sticker_link_payload(recipient=payload["to"], link=payload["sticker"]["link"])
         elif payload.get("type") in {"image", "sticker"}:

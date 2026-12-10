@@ -2087,3 +2087,43 @@ def test_greetings_with_punctuation_open_the_menu():
         assert pilot.is_greeting(text), text
     for text in ("hola quiero el CUD", "¿cómo saco el CUD?", "holanda", ""):
         assert not pilot.is_greeting(text), text
+
+
+def test_pictograms_send_a_board_of_the_options_that_opens(environment):
+    """TDF 9/12: WhatsApp lists cannot carry pictures; the options also go as a board."""
+    environment.app.config["SECRET_KEY"] = "synthetic-secret-key-for-audio-links"
+    sent = []
+    post = lambda url, **kw: sent.append(deepcopy(kw["json"])) or accepted_post()
+    process(text_document("PICTOGRAMAS", "wamid.picto-on"), post=post)
+    assert sent[-1]["text"]["body"] == pilot.PICTO_ON_TEXT
+    count = len(sent)
+    process(text_document("menu", "wamid.picto-menu"), post=post)
+    kinds = [payload["type"] for payload in sent[count:]]
+    assert kinds[-1] == "image" and kinds.count("image") == 1
+    image = sent[-1]["image"]
+    assert image["caption"] == pilot.PICTO_CAPTION
+    assert "SIN PICTOGRAMAS" in sent_body(sent[count])
+    # The route (registered in the app, not in this pilot fixture) checks this
+    # signature and draws the board from the same published node.
+    from services.whatsapp_pictogram_board import public_board, verify_board_link
+    import re as _re
+    slug, revision, node, sig = _re.match(
+        r"https://api\.chatboc\.ar/api/public/tenants/([^/]+)/institutional-assistant/pictograms/whatsapp/"
+        r"([a-f0-9]{64})/([^/]+)\.png\?sig=([a-f0-9]{64})$", image["link"]).groups()
+    assert verify_board_link(slug, revision, node, sig) and not verify_board_link(slug, revision, node, "0" * 64)
+    tenant = db.session.get(pilot.TenantProfile, pilot.TENANT_ID)
+    assert public_board(tenant, revision, node)[:8] == b"\x89PNG\r\n\x1a\n"
+    count = len(sent)
+    process(text_document("sin pictogramas", "wamid.picto-off"), post=post)
+    process(text_document("menu", "wamid.picto-menu-2"), post=post)
+    assert all(payload["type"] != "image" for payload in sent[count:])
+
+
+def test_image_payload_only_carries_signed_board_links():
+    from services.meta_whatsapp_cloud import image_link_payload, MetaContractError
+    ok = ("https://api.chatboc.ar/api/public/tenants/tierra-del-fuego/institutional-assistant/pictograms/whatsapp/"
+          + "a" * 64 + "/start.png?sig=" + "b" * 64)
+    assert image_link_payload(recipient="5491112345678", link=ok, caption="x")["image"]["link"] == ok
+    for bad in ("https://evil.example/x.png", ok.replace("api.chatboc.ar", "api.chatboc.ar.evil.com"), ok + "&x=1"):
+        with pytest.raises(MetaContractError):
+            image_link_payload(recipient="5491112345678", link=bad, caption="x")
