@@ -1970,7 +1970,9 @@ def test_audio_answers_send_a_signed_voice_note_after_the_text(environment):
     assert sent[0]["text"]["body"] == pilot.VOICE_ON_TEXT
     process(text_document("requisitos", "wamid.voice-choice"), post=post)
     voice = [payload for payload in sent[1:] if payload["type"] == "audio"]
-    assert len(voice) == 1 and sent[1]["type"] != "audio"  # text first, then the voice note
+    # TalkBack review 9/12: the voice note first, then only the options and TEXTO.
+    assert len(voice) == 1 and sent[1]["type"] == "audio"
+    assert pilot.AFTER_VOICE_OPTIONS in sent_body(sent[2]) or pilot.AFTER_VOICE_NO_OPTIONS in sent_body(sent[2])
     link = voice[0]["audio"]["link"]
     assert link.startswith("https://api.chatboc.ar/api/public/tenants/" + pilot.TENANT_SLUG + "/institutional-assistant/audio/whatsapp/")
     from services.institutional_assistant_audio import verify_whatsapp_audio_link
@@ -2024,8 +2026,8 @@ def test_listen_once_and_the_audio_row_of_the_menu(environment):
     assert sent[-1]["text"]["body"] == pilot.VOICE_ON_TEXT
     count = len(sent)
     process(text_document("requisitos", "wamid.row-audio-after"), post=post)
-    assert [payload["type"] for payload in sent[count:]][-1] == "audio"
-    assert pilot.LISTEN_HINT not in sent_body(sent[count])
+    assert [payload["type"] for payload in sent[count:]][0] == "audio"
+    assert pilot.LISTEN_HINT not in sent_body(sent[count + 1])
 
 
 def test_simpler_and_listen_are_offered_under_answers(environment, monkeypatch):
@@ -2217,3 +2219,28 @@ def test_simple_version_replaces_a_long_answer_instead_of_being_dropped(environm
     replies = [message for message in sent if message["type"] in {"text", "interactive"}]
     body = sent_body(replies[-1])
     assert body.startswith("Texto fácil.") and "Texto largo de la respuesta." not in body, [m["type"] for m in sent]
+
+
+def test_talkback_review_short_menu_accessibility_and_text_again(environment):
+    """Gonzalo with TalkBack, 9/12: MENÚ only the topics, ACCESIBILIDAD alone,
+    no emoji read aloud in audio mode, TEXTO for the written answer."""
+    environment.app.config["SECRET_KEY"] = "synthetic-secret-key-for-audio-links"
+    sent = []
+    post = lambda url, **kw: sent.append(deepcopy(kw["json"])) or accepted_post()
+    process(text_document("menu", "wamid.tb-menu-1"), post=post)
+    first = sent_body(sent[-1])
+    process(text_document("menu", "wamid.tb-menu-2"), post=post)
+    second = sent_body(sent[-1])
+    assert second.startswith("Temas:") and len(second) < len(first) and "ACCESIBILIDAD" in second
+    process(text_document("Accesibilidad", "wamid.tb-access"), post=post)
+    access = sent_body(sent[-1])
+    assert access.startswith("Opciones de accesibilidad:") and "PREFERENCIAS" in access
+    process(text_document("AUDIO", "wamid.tb-audio"), post=post)
+    count = len(sent)
+    process(text_document("requisitos", "wamid.tb-answer"), post=post)
+    assert sent[count]["type"] == "audio"
+    assert not pilot._PICTOGRAMS.search(sent_body(sent[count + 1]))
+    count = len(sent)
+    process(text_document("texto", "wamid.tb-text"), post=post)
+    assert all(payload["type"] != "audio" for payload in sent[count:])
+    assert "Respuesta institucional" in sent_body(sent[count])
