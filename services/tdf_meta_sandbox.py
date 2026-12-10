@@ -1186,6 +1186,66 @@ def _voice_link(context, revision):
         return None
 
 
+# WhatsApp folds long messages behind «Leer más», which is hard to press with
+# TalkBack and then re-reads everything (Gonzalo, 9/12). In accessible mode a long
+# answer goes as several short messages, split between paragraphs.
+ACCESSIBLE_PART_CHARS = 600
+
+
+def accessible_parts(text, limit=ACCESSIBLE_PART_CHARS):
+    paragraphs = [p.strip() for p in str(text).split("\n\n") if p.strip()]
+    parts, current = [], ""
+    for paragraph in paragraphs:
+        while len(paragraph) > limit:
+            cut = paragraph.rfind(" ", 0, limit)
+            cut = cut if cut > limit // 2 else limit
+            if current:
+                parts.append(current)
+                current = ""
+            parts.append(paragraph[:cut].strip())
+            paragraph = paragraph[cut:].strip()
+        if current and len(current) + 2 + len(paragraph) > limit:
+            parts.append(current)
+            current = paragraph
+        else:
+            current = (current + "\n\n" + paragraph) if current else paragraph
+    if current:
+        parts.append(current)
+    return parts or [str(text)]
+
+
+def _send_more_parts(event, parts, recipient, cfg, contact_key, load, clock, post):
+    """The rest of a long accessible answer, in order, each with its own ledger row."""
+    for index, part in enumerate(parts, 2):
+        outbound = cloud.text_payload(recipient=recipient, body=part)
+        receipt = MessagingEventLedger(tenant_id=TENANT_ID, provider_connection_id=event.sender.connection_id,
+            provider_sender_id=event.sender.sender_id, channel="whatsapp", direction="outbound",
+            event_type="tdf_sandbox_part", provider=PROVIDER, provider_event_id=f"{event.event_key}:part{index}",
+            external_status="send_uncertain", request_id=contact_key, payload=None,
+            metadata_json={"contract": CONTRACT})
+        db.session.add(receipt)
+        db.session.commit()
+
+        def policy(sender, payload, outbound=outbound):
+            live_cfg = settings(current_app.config)
+            configured = _reply_recipient(event.contact, live_cfg)
+            return (sender == event.sender and payload == outbound
+                    and event.contact in live_cfg["RECIPIENTS"]
+                    and payload.get("to") == recipient
+                    and (recipient == configured or recipient in argentine_spellings(configured))
+                    and 0 <= clock() - event.timestamp < 24 * 3600
+                    and not cutover_writer_fence_enabled(current_app.config))
+        result = cloud.send_once(binding_loader=load, payload=outbound, now=clock(), policy_check=policy,
+            post=post or (lambda url, **kw: _graph_request("POST", url, **kw)))
+        receipt.external_status = result.state
+        receipt.external_message_sid = result.message_id
+        receipt.error_code = str(result.error_code) if result.error_code is not None else None
+        _log_send(event, cfg, receipt, result)
+        db.session.commit()
+        if result.state != "accepted":
+            return
+
+
 def _board_link(context, revision, buttons):
     """Signed link to the pictogram board of the options just shown, or None."""
     scope = context.get(SOURCE_SCOPE) if isinstance(context, dict) else None
@@ -1420,9 +1480,12 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
                             if options else AFTER_VOICE_NO_OPTIONS)
                     context.pop(FEEDBACK_PENDING, None)
 
+            accessible = isinstance(context, dict) and context.get(ACCESSIBLE_KEY) is True
+            parts = accessible_parts(accessible_text(body)) if accessible else []
+
             def build(recipient):
-                if isinstance(context, dict) and context.get(ACCESSIBLE_KEY) is True:
-                    return cloud.text_payload(recipient=recipient, body=accessible_text(body))
+                if accessible:
+                    return cloud.text_payload(recipient=recipient, body=parts[0])
                 return _reply_payload(recipient, body, buttons, revision)
             outbound = build(outbound_recipient)
             # This intent is durable before I/O, and remains uncertain on interruption.
@@ -1483,6 +1546,11 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
             _finish(delivery, "processed" if result.state == "accepted" else "failed",
                     None if result.state == "accepted" else "tdf_meta_send_" + result.state)
             accepted += result.state == "accepted"
+            if result.state == "accepted" and len(parts) > 1:
+                try:
+                    _send_more_parts(event, parts[1:], outbound_recipient, cfg, contact_key, load, clock, post)
+                except Exception:
+                    db.session.rollback()
             if result.state == "accepted":
                 # The reply is already final. A document that cannot be sent
                 # leaves the conversation exactly as the reply left it.
