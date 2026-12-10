@@ -215,6 +215,16 @@ def answer(tenant, command, *, public=False, selector=None, actor=None):
             if error.code == 'knowledge_interpretation_unavailable':
                 note_question_outcome(state['revision'], node_id, 'unavailable')
             raise
+        if not nodes and node_id != bundle['start']:
+            # Inside a topic the interpreter leans on continuity and can miss a
+            # question that names another published topic outright (live, 9/12:
+            # «dónde tramito el módulo alimentario», asked inside the CUD topic,
+            # was reported as unknown). Word match on the question as typed; a
+            # match on the topic already open changes nothing: that stays unknown.
+            from services.institutional_assistant_content import reserve_selection
+            elsewhere = reserve_selection(bundle, question, bundle['start'])
+            if elsewhere and node_id not in elsewhere:
+                nodes = [deepcopy(bundle['nodes'][key]) for key in elsewhere]
     else:
         nodes = [deepcopy(bundle['nodes'][node_id])]
     db.session.expire_all()

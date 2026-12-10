@@ -2288,3 +2288,19 @@ def test_accessible_parts_never_cut_a_sentence_in_two():
     prose = " ".join(lines)
     assert all(part.endswith(".") for part in pilot.accessible_parts(prose))
     assert " ".join(pilot.accessible_parts(prose)) == prose
+
+
+def test_a_question_naming_another_topic_is_answered_from_inside_a_topic(environment, monkeypatch):
+    """Live 9/12: «dónde tramito el módulo alimentario», asked inside the CUD topic, was unknown."""
+    raw = public_presentation_fixture()
+    food = deepcopy(raw["nodes"]["requirements"])
+    food.update(id="food", title="Módulo Alimentario", text="El Módulo Alimentario se pide en la oficina de asistencia.")
+    raw["nodes"]["food"] = food
+    raw["node_evidence"]["food"] = deepcopy(raw["node_evidence"]["requirements"])
+    raw["nodes"]["start"]["actions"].append({"code": "2", "label": "Módulo Alimentario", "target": "food"})
+    publish_presentation_fixture(environment, raw)
+    _, context, revision, _ = pilot._answer(SimpleNamespace(content_type="interactive",
+        selection="knowledge:" + publish_presentation_fixture(environment, raw)["revision"][:16] + ":requirements"), {})
+    monkeypatch.setattr("services.llm_utils.llamar_llm_para_json_estructurado", lambda *a, **k: {"node_ids": []})
+    body, _, _, _ = pilot._answer(SimpleNamespace(content_type="text", text="donde tramito el modulo alimentario"), context)
+    assert "El Módulo Alimentario se pide en la oficina de asistencia." in body
