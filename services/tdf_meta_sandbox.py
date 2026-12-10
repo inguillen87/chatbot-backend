@@ -1195,23 +1195,40 @@ def _voice_link(context, revision):
 ACCESSIBLE_PART_CHARS = 600
 
 
+def _fit_pieces(text, limit):
+    """`text` as (joiner, piece) pairs no longer than `limit`: paragraphs first,
+    then lines, then sentences, and only then a cut between words."""
+    for pattern, joiner in ((r"\n\s*\n", "\n\n"), (r"\n", "\n"), (r"(?<=[.!?…:;])\s+", " ")):
+        pieces = [piece.strip() for piece in re.split(pattern, text) if piece.strip()]
+        if len(pieces) > 1:
+            fitted = []
+            for index, piece in enumerate(pieces):
+                inner = [(joiner, piece)] if len(piece) <= limit else _fit_pieces(piece, limit)
+                # The first piece of a split inherits the split's own joiner.
+                fitted.append((joiner, inner[0][1]))
+                fitted.extend(inner[1:])
+            return fitted
+    if len(text) <= limit:
+        return [("\n\n", text.strip())]
+    words, fitted = text, []
+    while len(words) > limit:
+        cut = words.rfind(" ", 0, limit)
+        cut = cut if cut > limit // 2 else limit
+        fitted.append((" ", words[:cut].strip()))
+        words = words[cut:].strip()
+    if words:
+        fitted.append((" ", words))
+    return fitted
+
+
 def accessible_parts(text, limit=ACCESSIBLE_PART_CHARS):
-    paragraphs = [p.strip() for p in str(text).split("\n\n") if p.strip()]
     parts, current = [], ""
-    for paragraph in paragraphs:
-        while len(paragraph) > limit:
-            cut = paragraph.rfind(" ", 0, limit)
-            cut = cut if cut > limit // 2 else limit
-            if current:
-                parts.append(current)
-                current = ""
-            parts.append(paragraph[:cut].strip())
-            paragraph = paragraph[cut:].strip()
-        if current and len(current) + 2 + len(paragraph) > limit:
+    for joiner, piece in _fit_pieces(str(text).strip(), limit):
+        if current and len(current) + len(joiner) + len(piece) > limit:
             parts.append(current)
-            current = paragraph
+            current = piece
         else:
-            current = (current + "\n\n" + paragraph) if current else paragraph
+            current = (current + joiner + piece) if current else piece
     if current:
         parts.append(current)
     return parts or [str(text)]
@@ -1561,7 +1578,8 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
                     _send_handout(event, context, revision, outbound_recipient, cfg, contact_key, load, clock, post)
                 except Exception:
                     db.session.rollback()
-                if isinstance(context, dict) and context.get(PICTO_KEY) is True:
+                # A screen reader gains nothing from an image of the options.
+                if isinstance(context, dict) and context.get(PICTO_KEY) is True and not accessible:
                     try:
                         _send_board(event, context, revision, buttons, outbound_recipient, cfg, contact_key,
                                     load, clock, post)
