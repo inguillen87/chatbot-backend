@@ -2276,3 +2276,15 @@ def test_a_remembered_city_is_named_when_it_shapes_the_answer(environment):
     assert context["institutional_knowledge"]["locality"] == "Río Grande"
     later, _, _, _ = pilot._answer(SimpleNamespace(content_type="text", text="requisitos"), context)
     assert later.startswith("Te respondo para Río Grande. Si es otra ciudad, escribí su nombre.")
+
+
+def test_accessible_parts_never_cut_a_sentence_in_two():
+    """Live test 9/12: an easy-read answer (one sentence per line) was cut mid-sentence."""
+    lines = ["Esta es la oración número %d de una respuesta en lectura fácil." % i for i in range(30)]
+    parts = pilot.accessible_parts("\n".join(lines) + "\n\n0. Contacto\n9. Volver")
+    assert len(parts) > 2 and all(len(part) <= pilot.ACCESSIBLE_PART_CHARS for part in parts)
+    assert all(part.split("\n")[0] in lines or part.startswith("0.") for part in parts)
+    assert all(part.rstrip().endswith((".", "Volver")) for part in parts)
+    prose = " ".join(lines)
+    assert all(part.endswith(".") for part in pilot.accessible_parts(prose))
+    assert " ".join(pilot.accessible_parts(prose)) == prose
