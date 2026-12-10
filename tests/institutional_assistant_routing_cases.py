@@ -184,7 +184,11 @@ class ExistingResponderCases:
                 for text in ('1','1\ufe0f\u20e3'):
                     self.assertIsNone(maybe_handle_institutional_question(text,owner,session))
 
-    def test_multiple_selected_nodes_do_not_advertise_ambiguous_reply_codes(self):
+    def test_multiple_selected_nodes_number_their_options_once_and_resolve_them(self):
+        from copy import deepcopy
+        # Reader-mode test (9/12): an answer made of two topics showed its options
+        # without numbers. Each node's own codes collide, so the merged list is
+        # numbered 1..N and a reply resolves against that list only.
         from services.institutional_assistant import maybe_handle_institutional_question
         with self.app.app_context():
             tenant,owner,state=self.prepare_published_owner()
@@ -192,15 +196,20 @@ class ExistingResponderCases:
             with patch('services.llm_utils.llamar_llm_para_json_estructurado',return_value={'node_ids':['start','requirements']}) as selector:
                 response=maybe_handle_institutional_question('consulta con dos temas',owner,session)
             selector.assert_called_once()
-            self.assertTrue(response['botones'])
-            self.assertTrue(all('reply_code' not in choice for choice in response['botones']))
-            previous=session.context_data.copy()
-            self.assertIsNone(previous['institutional_knowledge']['reply_node_id'])
-            with patch('services.llm_utils.llamar_llm_para_json_estructurado',side_effect=AssertionError('an ambiguous reply must not call the model')):
-                for code in ('1','9','1\ufe0f\u20e3','9\u20e3'):
-                    rejected=maybe_handle_institutional_question(code,owner,session)
-                    self.assertEqual(rejected['fuente'],'institutional_knowledge_stale')
-                    self.assertEqual(session.context_data,previous)
+            codes=[choice['reply_code'] for choice in response['botones']]
+            self.assertEqual(codes,[str(n) for n in range(1,len(codes)+1)])
+            previous=deepcopy(session.context_data)
+            knowledge=previous['institutional_knowledge']
+            self.assertIsNone(knowledge['reply_node_id'])
+            self.assertTrue(knowledge['reply_merged'])
+            self.assertEqual(knowledge['reply_choices'],{choice['reply_code']:choice['action_id'].split(':')[2] for choice in response['botones']})
+            with patch('services.llm_utils.llamar_llm_para_json_estructurado',side_effect=AssertionError('a shown number must not call the model')):
+                unlisted=maybe_handle_institutional_question(str(len(codes)+1),owner,session)
+                self.assertEqual(unlisted['fuente'],'institutional_knowledge_unknown_choice')
+                self.assertEqual(session.context_data,previous)
+                chosen=maybe_handle_institutional_question('1\ufe0f\u20e3',owner,session)
+                self.assertEqual(chosen['fuente'],'institutional_knowledge')
+                self.assertEqual(session.context_data['institutional_knowledge']['node_id'],knowledge['reply_choices']['1'])
 
     def test_legacy_context_without_displayed_numeric_menu_is_not_inferred(self):
         from services.institutional_assistant import maybe_handle_institutional_question
