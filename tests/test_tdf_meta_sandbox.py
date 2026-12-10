@@ -2262,3 +2262,17 @@ def test_accessible_mode_sends_long_answers_as_short_messages(environment):
     texts = [payload["text"]["body"] for payload in sent[count:] if payload["type"] == "text"]
     assert len(texts) >= 2 and all(len(text) <= pilot.ACCESSIBLE_PART_CHARS for text in texts)
     assert "Párrafo largo de la respuesta número 0." in texts[0]
+
+
+def test_a_remembered_city_is_named_when_it_shapes_the_answer(environment):
+    """Persona test 9/12: the city of an earlier turn was applied silently."""
+    raw = public_presentation_fixture()
+    raw["localities"] = [{"label": "Río Grande", "target": "requirements"}, {"label": "Ushuaia", "target": "requirements"}]
+    raw["nodes"]["requirements"]["text"] = "En Río Grande atienden en la oficina central."
+    publish_presentation_fixture(environment, raw)
+    _, context, _, _ = pilot._answer(SimpleNamespace(content_type="text", text="menu"), {})
+    first, context, _, _ = pilot._answer(SimpleNamespace(content_type="text", text="requisitos en Río Grande"), context)
+    assert "Te respondo para Río Grande" not in first
+    assert context["institutional_knowledge"]["locality"] == "Río Grande"
+    later, _, _, _ = pilot._answer(SimpleNamespace(content_type="text", text="requisitos"), context)
+    assert later.startswith("Te respondo para Río Grande. Si es otra ciudad, escribí su nombre.")
