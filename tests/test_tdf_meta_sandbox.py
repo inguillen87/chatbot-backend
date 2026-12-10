@@ -26,6 +26,12 @@ CONTACT = "5491112345678"
 URL = "/webhook/meta/tdf-sandbox"
 
 
+@pytest.fixture(autouse=True)
+def greeting_opens_menu(monkeypatch):
+    """Older tests greet and expect the menu; the answer-style question has its own tests."""
+    monkeypatch.setattr(pilot, "ASK_STYLE_ON_GREETING", False)
+
+
 @pytest.fixture
 def environment():
     app = Flask("tdf-meta-pilot-test")
@@ -2127,3 +2133,35 @@ def test_image_payload_only_carries_signed_board_links():
     for bad in ("https://evil.example/x.png", ok.replace("api.chatboc.ar", "api.chatboc.ar.evil.com"), ok + "&x=1"):
         with pytest.raises(MetaContractError):
             image_link_payload(recipient="5491112345678", link=bad, caption="x")
+
+
+def test_first_greeting_asks_how_to_answer_and_the_choice_opens_the_menu(environment, monkeypatch):
+    """TDF 9/12: nobody should have to guess AUDIO or PICTOGRAMAS."""
+    monkeypatch.setattr(pilot, "ASK_STYLE_ON_GREETING", True)
+    environment.app.config["SECRET_KEY"] = "synthetic-secret-key-for-audio-links"
+    sent = []
+    post = lambda url, **kw: sent.append(deepcopy(kw["json"])) or accepted_post()
+    process(text_document("Hola!", "wamid.style-hello"), post=post)
+    first = sent[-1]
+    assert sent_body(first) == pilot.PROFILE_TEXT
+    assert first["type"] == "interactive"
+    ids = [row["id"] for row in first["interactive"]["action"]["sections"][0]["rows"]]
+    assert ids == ["pref:style-text", "pref:style-audio", "pref:style-pictos", "pref:style-reader"]
+    count = len(sent)
+    process(document(mid="wamid.style-pictos", content={"type": "interactive", "interactive": {
+        "type": "list_reply", "list_reply": {"id": "pref:style-pictos"}}}), post=post)
+    kinds = [payload["type"] for payload in sent[count:]]
+    assert sent_body(sent[count]).startswith("✅ Listo: cuando haya opciones")
+    assert "Elegí una consulta." in sent_body(sent[count]) and kinds[-1] == "image"
+    assert "PREFERENCIAS" in sent_body(sent[count]) and "• ACCESIBLE" not in sent_body(sent[count])
+    # Not asked again on the next greeting; PREFERENCIAS asks again.
+    count = len(sent)
+    process(text_document("hola", "wamid.style-hello-2"), post=post)
+    assert sent_body(sent[count]) != pilot.PROFILE_TEXT
+    process(text_document("PREFERENCIAS", "wamid.style-again"), post=post)
+    assert sent_body(sent[-1]) == pilot.PROFILE_TEXT
+    count = len(sent)
+    process(text_document("4", "wamid.style-reader"), post=post)
+    reply = sent[count]
+    assert reply["type"] == "text" and reply["text"]["body"].startswith("Listo: te respondo solo con texto")
+    assert all(payload["type"] != "image" for payload in sent[count:])
