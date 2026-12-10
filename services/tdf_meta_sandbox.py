@@ -525,6 +525,28 @@ PICTO_ON_TEXT = ("Listo: cuando haya opciones, te mando también un tablero con 
                  "Escribí MENÚ para ver los temas.")
 PICTO_OFF_TEXT = "Listo, ya no te mando el tablero con dibujos. Para volver a recibirlo, escribí PICTOGRAMAS."
 PICTO_CAPTION = "Tablero de opciones: respondé con el número."
+# First «hola»: a short question about how to answer, before the big menu, so
+# nobody has to guess words like AUDIO or PICTOGRAMAS (TDF, 9/12).
+ASK_STYLE_ON_GREETING = True
+STYLE_JUST_CHOSEN = "answer_style_just_chosen"
+PROFILE_ASKED = "answer_style_asked"
+PROFILE_PENDING = "answer_style_pending"
+PROFILE_AGAIN = {"preferencias", "preferencia", "como responder", "como me respondes", "cambiar preferencias",
+                 "elegir como responder", "modo de respuesta"}
+PROFILE_CHOICES = (
+    ("1", "pref:style-text", "📝 Leer en texto", None, "Listo: te respondo en texto."),
+    ("2", "pref:style-audio", "🔊 Escuchar en audio", VOICE_KEY,
+     "Listo: cada respuesta te llega también como nota de voz."),
+    ("3", "pref:style-pictos", "🖼️ Ver con dibujos", PICTO_KEY,
+     "Listo: cuando haya opciones, te mando también un tablero con números y dibujos."),
+    ("4", "pref:style-reader", "🦯 Uso lector de pantalla", ACCESSIBLE_KEY,
+     "Listo: te respondo solo con texto, sin emojis ni botones. Elegí escribiendo el número."),
+)
+PROFILE_TEXT = ("Hola, soy Conversa TDF 👋\n\n"
+                "Antes de empezar: ¿cómo te resulta más cómodo que te responda?\n\n"
+                "1. 📝 Leer en texto\n2. 🔊 Escuchar en audio\n3. 🖼️ Ver con dibujos (pictogramas)\n"
+                "4. 🦯 Uso lector de pantalla\n\n"
+                "Respondé con el número o tocá «Elegir». Lo podés cambiar cuando quieras escribiendo PREFERENCIAS.")
 ACCESSIBLE_HINT = ("Si usás lector de pantalla, escribí ACCESIBLE: te respondo solo con texto, "
                    "sin emojis ni botones.")
 # The options are shown, not hidden behind words nobody knows (TDF, 9/12):
@@ -539,7 +561,8 @@ SIMPLE_HINT = "🧩 Para que te la explique con palabras más fáciles, escribí
 PREF_ROWS = {"pref:accessible": "accesible", "pref:audio": "audio", "pref:audio-off": "sin audio",
              "pref:listen": "escuchar"}
 SIMPLE_ROW = "pref:simple"
-PREF_ACTIONS = {*PREF_ROWS, SIMPLE_ROW}
+PREF_ACTIONS = {*PREF_ROWS, SIMPLE_ROW, "pref:style-text", "pref:style-audio", "pref:style-pictos",
+                "pref:style-reader"}
 
 
 _GREETING = re.compile(
@@ -558,6 +581,10 @@ def is_greeting(question):
 def accessibility_menu_hint(context):
     """What the opening menu says about reading and listening (short: the list must fit)."""
     context = context if isinstance(context, dict) else {}
+    if context.get(PROFILE_ASKED):
+        # The person already chose how to be answered: one short line, not the whole list.
+        return ("♿ Para cambiar cómo te respondo (texto, audio, dibujos o lector de pantalla), escribí "
+                "PREFERENCIAS. También podés escribir ESCUCHAR o MÁS SIMPLE, o mandarme un audio.")
     lines = ["♿ Accesibilidad:"]
     if not context.get(ACCESSIBLE_KEY):
         lines.append("• ACCESIBLE: solo texto, para lector de pantalla")
@@ -593,8 +620,40 @@ def _command_words(text):
     return " ".join(re.sub(r"[^a-z0-9 ]+", " ", plain).split())
 
 
+def _answer_style(event, context):
+    """The first greeting asks how to answer; the choice opens the menu that way."""
+    context = context if isinstance(context, dict) else {}
+    selection = getattr(event, "selection", None) if event.content_type == "interactive" else None
+    words = _command_words(event.text) if event.content_type == "text" else ""
+    chosen = next((choice for choice in PROFILE_CHOICES
+                   if selection == choice[1] or (context.get(PROFILE_PENDING) and words == choice[0])), None)
+    if chosen is not None:
+        _code, _action, _label, key, confirmation = chosen
+        following = {k: v for k, v in context.items()
+                     if k not in {PROFILE_PENDING, VOICE_KEY, PICTO_KEY, ACCESSIBLE_KEY}}
+        if key:
+            following[key] = True
+        from dataclasses import replace
+        body, menu_context, revision, buttons = _answer(
+            replace(event, content_type="text", text="menu", selection=None), following)
+        menu_context = {**(menu_context if isinstance(menu_context, dict) else {}),
+                        **{k: following[k] for k in (PROFILE_ASKED, VOICE_KEY, PICTO_KEY, ACCESSIBLE_KEY)
+                           if k in following}}
+        menu_context[STYLE_JUST_CHOSEN] = True  # this choice replaces the previous preferences
+        return "✅ " + confirmation + "\n\n" + body, menu_context, revision, buttons
+    greeting = (ASK_STYLE_ON_GREETING and event.content_type == "text" and is_greeting(event.text)
+                and not context.get(PROFILE_ASKED))
+    if greeting or (event.content_type == "text" and words in PROFILE_AGAIN):
+        rows = [{"action_id": action, "texto": label} for _code, action, label, _key, _text in PROFILE_CHOICES]
+        return PROFILE_TEXT, {**clear_source_scope(context), PROFILE_ASKED: True, PROFILE_PENDING: True}, None, rows
+    return None
+
+
 def _accessibility_command(event, context):
     """ACCESIBLE / MODO NORMAL / AUDIO / ESCUCHAR: answered here, before any other flow."""
+    style = _answer_style(event, context)
+    if style is not None:
+        return style
     if event.content_type == "interactive" and getattr(event, "selection", None) in PREF_ROWS:
         words = PREF_ROWS[event.selection]
     elif event.content_type != "text":
@@ -633,6 +692,8 @@ def _keep_preferences(event, previous, context):
     very message turned them off."""
     if not isinstance(context, dict):
         return context
+    if context.get(STYLE_JUST_CHOSEN):
+        return {key: value for key, value in context.items() if key != STYLE_JUST_CHOSEN}
     words = _command_words(event.text) if event.content_type == "text" else ""
     for key, off in ((ACCESSIBLE_KEY, ACCESSIBLE_OFF), (VOICE_KEY, VOICE_OFF), (PICTO_KEY, PICTO_OFF)):
         if previous.get(key) is True and key not in context and words not in off:
@@ -914,11 +975,14 @@ def _reply_payload(recipient, body, buttons, revision):
         except cloud.MetaContractError:
             return cloud.text_payload(recipient=recipient, body=body)
     rows, titles = [], set()
-    if revision and 0 < len(buttons) <= 10 and len(body) <= 1024:
+    only_preferences = bool(buttons) and all(isinstance(choice, dict) and choice.get("action_id") in PREF_ACTIONS
+                                             for choice in buttons)
+    if (revision or only_preferences) and 0 < len(buttons) <= 10 and len(body) <= 1024:
         for choice in buttons:
             action, label = choice.get("action_id"), choice.get("texto")
             if (not isinstance(action, str)
-                    or not (action.startswith("knowledge:" + revision[:16] + ":") or action in PREF_ACTIONS)
+                    or not ((revision and action.startswith("knowledge:" + revision[:16] + ":"))
+                            or action in PREF_ACTIONS)
                     or not isinstance(label, str) or not label.strip()):
                 return cloud.text_payload(recipient=recipient, body=body)
             label = " ".join(label.split())
