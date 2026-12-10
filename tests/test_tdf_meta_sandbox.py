@@ -2200,3 +2200,20 @@ def test_a_failed_simplification_is_said_not_hidden(environment, monkeypatch):
     process(text_document("requisitos", "wamid.nf-answer"), post=post)
     process(text_document("más simple", "wamid.nf-simple"), post=post)
     assert sent_body(sent[-1]).startswith("No se pudo preparar una versión más simple.")
+
+
+def test_simple_version_replaces_a_long_answer_instead_of_being_dropped(environment, monkeypatch):
+    raw = public_presentation_fixture()
+    raw["nodes"]["requirements"]["text"] = "Texto largo de la respuesta. " * 30
+    publish_presentation_fixture(environment, raw)
+    monkeypatch.setattr("services.institutional_assistant_easy_read.easy_read_capability",
+                        lambda: {"label": "Explicámelo más simple", "disclosure": "Versión simplificada."})
+    monkeypatch.setattr("services.institutional_assistant_easy_read.easy_read_node",
+                        lambda tenant, state, node_id, **kw: "Texto fácil.")
+    sent = []
+    post = lambda url, **kw: sent.append(deepcopy(kw["json"])) or accepted_post()
+    process(text_document("requisitos", "wamid.long-answer"), post=post)
+    process(text_document("no entiendo nada", "wamid.long-simple"), post=post)
+    replies = [message for message in sent if message["type"] in {"text", "interactive"}]
+    body = sent_body(replies[-1])
+    assert body.startswith("Texto fácil.") and "Texto largo de la respuesta." not in body, [m["type"] for m in sent]

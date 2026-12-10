@@ -869,6 +869,13 @@ def _answer(event, context, *, audio_text=None):
         raise PilotError("tdf_sandbox_knowledge_unavailable")
     parts, session.context_data = present_answer_parts(result, session.context_data,
         tenant_id=TENANT_ID, tenant_slug=TENANT_SLUG)
+    easy_text = result.get("knowledge_easy_read_text")
+    if isinstance(easy_text, str) and easy_text.strip() and isinstance(parts, dict):
+        # «Más simple»: the verified easy-read words take the place of the answer's
+        # text before the message is laid out, so it always fits (WhatsApp, 9/12:
+        # prepended to a long answer it was dropped and the original went out).
+        disclosure = (result.get("knowledge_easy_read") or {}).get("disclosure") or ""
+        parts = {**parts, "text": easy_text.strip() + ("\n\n" + disclosure if disclosure else "")}
     buttons = result.get("botones", [])
     body = _compose_menu_answer(parts, buttons)
     if body is not None and result.get("knowledge_easy_read_error"):
@@ -876,20 +883,6 @@ def _answer(event, context, *, audio_text=None):
         notice = str(result["knowledge_easy_read_error"])
         if len(body) + len(notice) + 2 <= (1024 if len(body) <= 1024 else 4096):
             body = notice + "\n\n" + body
-    easy_text = result.get("knowledge_easy_read_text")
-    nodes = result.get("knowledge_nodes") or []
-    if body is not None and isinstance(easy_text, str) and easy_text.strip() and len(nodes) == 1:
-        # «Más simple»: the verified easy-read words take the place of the answer's
-        # text in the same message, with its options and sources (TDF, 9/12).
-        original = str(nodes[0].get("text") or "")
-        disclosure = (result.get("knowledge_easy_read") or {}).get("disclosure") or ""
-        simple = easy_text.strip() + ("\n\n" + disclosure if disclosure else "")
-        if original and original in body:
-            candidate = body.replace(original, simple, 1)
-        else:
-            candidate = simple + "\n\n" + body
-        if len(candidate) <= (1024 if len(body) <= 1024 else 4096):
-            body = candidate
     if body is None:
         session.context_data = clear_source_scope(session.context_data)
         session.context_data.pop("institutional_knowledge", None)
