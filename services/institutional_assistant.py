@@ -411,10 +411,18 @@ def maybe_handle_institutional_question(question, owner, session=None, *, audio_
         known_context = previous.get('revision') == state['revision'] and previous.get('node_id') in state['bundle']['nodes']
         if is_reply_code:
             advertised = previous.get('reply_choices')
-            if not known_context or previous.get('reply_node_id') != previous['node_id'] or not isinstance(advertised, dict):
+            merged = previous.get('reply_merged') is True and previous.get('reply_node_id') is None
+            if (not known_context or not isinstance(advertised, dict)
+                    or (not merged and previous.get('reply_node_id') != previous['node_id'])):
                 return {'message_body': UI['error'], 'fuente': 'institutional_knowledge_stale'}
-            actions = state['bundle']['nodes'][previous['node_id']]['actions']
-            selected = next((a for a in actions if a['code'] == reply_code and a['target'] == advertised.get(reply_code)), None)
+            if merged:
+                # An answer made of several topics numbered its options 1..N itself;
+                # the number resolves against that list, same published revision.
+                target = advertised.get(reply_code)
+                selected = {'target': target} if target in state['bundle']['nodes'] else None
+            else:
+                actions = state['bundle']['nodes'][previous['node_id']]['actions']
+                selected = next((a for a in actions if a['code'] == reply_code and a['target'] == advertised.get(reply_code)), None)
             if selected is None:
                 return {'message_body': UI['unknown'], 'fuente': 'institutional_knowledge_unknown_choice'}
             command['node_id'] = selected['target']
@@ -487,10 +495,18 @@ def maybe_handle_institutional_question(question, owner, session=None, *, audio_
             if not any(a['target'] == choice['target'] and a['label'] == choice['label'] for a in choices): choices.append(choice)
     reply_choices = {c['code']: c['target'] for c in choices
         if len(nodes) == 1 and len(c['code']) <= 3 and c['code'].isascii() and c['code'].isdecimal()}
+    merged_codes = {}
+    if len(nodes) > 1 and choices:
+        # Options gathered from several topics share codes («1» in each); number
+        # them 1..N here so a text-only reader can still answer with a number.
+        merged_codes = {index: str(position) for position, index in enumerate(range(len(choices)), 1)}
+        reply_choices = {merged_codes[index]: c['target'] for index, c in enumerate(choices)}
     if session is not None and nodes:
         context = deepcopy(getattr(session, 'context_data', None) or {})
         context['institutional_knowledge'] = {'revision': state['revision'], 'node_id': nodes[-1]['id'],
             'reply_node_id': nodes[0]['id'] if len(nodes) == 1 else None, 'reply_choices': reply_choices}
+        if merged_codes:
+            context['institutional_knowledge']['reply_merged'] = True
         if nodes[0]['id'] != nodes[-1]['id']:
             # An answer shown with its topic menu: «más simple» re-reads the answer.
             context['institutional_knowledge']['answer_node_id'] = nodes[0]['id']
@@ -499,7 +515,8 @@ def maybe_handle_institutional_question(question, owner, session=None, *, audio_
             context['institutional_knowledge']['locality'] = locality
         session.context_data = context
     buttons = [{'texto': c['label'], 'action_id': 'knowledge:' + state['revision'][:16] + ':' + c['target'],
-        **({'reply_code': c['code']} if c['code'] in reply_choices else {})} for c in choices]
+        **({'reply_code': merged_codes[index]} if merged_codes
+           else {'reply_code': c['code']} if c['code'] in reply_choices else {})} for index, c in enumerate(choices)]
     if unknown_question:
         notice = UI['unknown']
         if unknown_title:
