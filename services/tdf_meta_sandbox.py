@@ -871,6 +871,11 @@ def _answer(event, context, *, audio_text=None):
         tenant_id=TENANT_ID, tenant_slug=TENANT_SLUG)
     buttons = result.get("botones", [])
     body = _compose_menu_answer(parts, buttons)
+    if body is not None and result.get("knowledge_easy_read_error"):
+        # Say it could not be simplified, instead of repeating the answer silently.
+        notice = str(result["knowledge_easy_read_error"])
+        if len(body) + len(notice) + 2 <= (1024 if len(body) <= 1024 else 4096):
+            body = notice + "\n\n" + body
     easy_text = result.get("knowledge_easy_read_text")
     nodes = result.get("knowledge_nodes") or []
     if body is not None and isinstance(easy_text, str) and easy_text.strip() and len(nodes) == 1:

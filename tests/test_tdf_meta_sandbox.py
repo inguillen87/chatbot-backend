@@ -2167,3 +2167,36 @@ def test_first_greeting_asks_how_to_answer_and_the_choice_opens_the_menu(environ
     reply = sent[count]
     assert reply["type"] == "text" and reply["text"]["body"].startswith("Listo: te respondo solo con texto")
     assert all(payload["type"] != "image" for payload in sent[count:])
+
+
+def test_no_entiendo_simplifies_the_answer_that_was_shown(environment, monkeypatch):
+    """WhatsApp 9/12: «no entiendo nada» and «más simple» repeated the long answer."""
+    from services.institutional_assistant_easy_read import is_easy_read_command
+    for text in ("no entiendo nada", "No entendí", "más simple", "explicame mejor", "es muy difícil", "no sé qué significa"):
+        assert is_easy_read_command(text), text
+    for text in ("no entiendo el trámite del CUD", "¿qué es más simple, A o B?"):
+        assert not is_easy_read_command(text), text
+    monkeypatch.setattr("services.institutional_assistant_easy_read.easy_read_capability",
+                        lambda: {"label": "Explicámelo más simple", "disclosure": "Versión simplificada."})
+    asked = []
+    monkeypatch.setattr("services.institutional_assistant_easy_read.easy_read_node",
+                        lambda tenant, state, node_id, **kw: asked.append(node_id) or "Texto fácil.")
+    sent = []
+    post = lambda url, **kw: sent.append(deepcopy(kw["json"])) or accepted_post()
+    process(text_document("requisitos", "wamid.ne-answer"), post=post)
+    process(text_document("no entiendo nada", "wamid.ne-simple"), post=post)
+    assert asked and "Texto fácil." in sent_body(sent[-1])
+
+
+def test_a_failed_simplification_is_said_not_hidden(environment, monkeypatch):
+    from services.institutional_assistant_content import ContentError
+    monkeypatch.setattr("services.institutional_assistant_easy_read.easy_read_capability",
+                        lambda: {"label": "Explicámelo más simple", "disclosure": "Versión simplificada."})
+    def fail(*a, **kw):
+        raise ContentError("knowledge_easy_read_unverified", 502)
+    monkeypatch.setattr("services.institutional_assistant_easy_read.easy_read_node", fail)
+    sent = []
+    post = lambda url, **kw: sent.append(deepcopy(kw["json"])) or accepted_post()
+    process(text_document("requisitos", "wamid.nf-answer"), post=post)
+    process(text_document("más simple", "wamid.nf-simple"), post=post)
+    assert sent_body(sent[-1]).startswith("No se pudo preparar una versión más simple.")

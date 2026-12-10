@@ -411,6 +411,10 @@ def maybe_handle_institutional_question(question, owner, session=None, *, audio_
             command['question'] = text
         if known_context and not is_reply_code:
             command['node_id'] = previous['node_id']
+            # «Más simple» re-reads the answer that was shown, not the menu that
+            # came with it (WhatsApp, 9/12: it returned the original unchanged).
+            if is_easy_read_command(text) and previous.get('answer_node_id') in state['bundle']['nodes']:
+                command['node_id'] = previous['answer_node_id']
     # The city of this conversation: named in the message or remembered from an
     # earlier turn. It accompanies a typed question; it is never asked for.
     locality = conversation_locality(state['bundle'], previous.get('locality'), text=command.get('question'))
@@ -476,6 +480,9 @@ def maybe_handle_institutional_question(question, owner, session=None, *, audio_
         context = deepcopy(getattr(session, 'context_data', None) or {})
         context['institutional_knowledge'] = {'revision': state['revision'], 'node_id': nodes[-1]['id'],
             'reply_node_id': nodes[0]['id'] if len(nodes) == 1 else None, 'reply_choices': reply_choices}
+        if nodes[0]['id'] != nodes[-1]['id']:
+            # An answer shown with its topic menu: «más simple» re-reads the answer.
+            context['institutional_knowledge']['answer_node_id'] = nodes[0]['id']
         locality = conversation_locality(state['bundle'], locality, node_ids=[n['id'] for n in nodes] if len(nodes) == 1 else ())
         if locality:
             context['institutional_knowledge']['locality'] = locality
@@ -498,6 +505,7 @@ def maybe_handle_institutional_question(question, owner, session=None, *, audio_
     easy_read = easy_read_capability()
     body = result['text']
     easy_read_text = None
+    easy_read_failed = False
     if result.get('easy_read_requested') and len(nodes) == 1 and nodes[0]['id'] != state['bundle']['start']:
         # Typed "explicámelo más simple" (web chat and WhatsApp): the verified
         # easy-read version of the current answer, or the original with a notice.
@@ -506,6 +514,7 @@ def maybe_handle_institutional_question(question, owner, session=None, *, audio_
             body = easy_read_text + '\n\n' + EASY_READ['disclosure']
         except ContentError:
             body = EASY_READ['error'] + '\n\n' + result['text']
+            easy_read_failed = True
     return {'message_body': body + ''.join('\n\n' + l['label'] + ': ' + l['url'] for l in links)
         + ('\n\n' + UI['sources'] + ':\n' + '\n'.join(citations) if citations else ''),
         'message_type': 'interactive_buttons' if choices else 'text',
@@ -516,4 +525,5 @@ def maybe_handle_institutional_question(question, owner, session=None, *, audio_
         **({'knowledge_audio_reading': capability} if capability is not None else {}),
         **({'knowledge_easy_read': easy_read} if easy_read is not None else {}),
         **({'knowledge_easy_read_text': easy_read_text} if easy_read_text is not None else {}),
+        **({'knowledge_easy_read_error': EASY_READ['error']} if easy_read_failed else {}),
         'fuente': 'institutional_knowledge', 'context_revision': state['revision']}
