@@ -63,10 +63,14 @@ _COMMAND = re.compile(
     r'(?:'
     r'(?:explicamelo|explicamela|explicame|explicalo|explicala|explicar(?:lo|la)?|decimelo|decilo|contamelo|'
     r'decir(?:lo|la)?|contar(?:lo|la)?|escribir(?:lo|la)?|escribimelo|reformulalo|reformular(?:lo|la)?)'
-    r'(?: (?:de forma|de manera|en palabras|con palabras))? (?:mas )?(?:simple|simples|facil|faciles|sencillo|sencilla|claro)'
+    r'(?: (?:de forma|de manera|en palabras|con palabras))? (?:mas )?(?:simple|simples|facil|faciles|sencillo|sencilla|claro|mejor)'
     r'|(?:mas|en) (?:simple|facil|sencillo)'
     r'|(?:version|modo|en) (?:de )?lectura facil|lectura facil'
     r'|en palabras (?:simples|faciles|sencillas)'
+    # «No entiendo» is the most natural way to ask (people testing in WhatsApp, 9/12).
+    r'|(?:no|nada|sigo sin) (?:entiendo|entendi|comprendo|comprendi|entender)(?: (?:nada|bien|mucho|esto|eso|la respuesta|lo que dice))?'
+    r'|(?:es |esta )?(?:muy |re )?(?:dificil|complicado|largo)(?: (?:de entender|para entender))?'
+    r'|no se que (?:significa|quiere decir)'
     r')(?: por favor)?')
 
 
