@@ -19,7 +19,8 @@ def _reply(data, status=200): return jsonify(data), status
 
 @institutional_assistant_bp.after_request
 def _private(response):
-    if response.status_code == 200 and request.endpoint == 'institutional_assistant.public_whatsapp_audio':
+    if response.status_code == 200 and request.endpoint in {
+            'institutional_assistant.public_whatsapp_audio', 'institutional_assistant.public_whatsapp_pictograms'}:
         # A signed link to published words of a fixed revision: the same for everyone.
         response.headers['Cache-Control'] = 'public, max-age=3600, s-maxage=86400'
         return response
@@ -234,6 +235,21 @@ def public_whatsapp_audio(slug, revision, nodes):
     # Published content of a fixed revision: the CDN may keep it for a day (see
     # _private), so a frequent answer is synthesized once, not on every request.
     response.headers['X-Chatboc-Knowledge-Revision'] = current
+    return response
+
+@institutional_assistant_bp.route(
+    '/api/public/tenants/<slug>/institutional-assistant/pictograms/whatsapp/<revision>/<node_id>.png', methods=['GET'])
+def public_whatsapp_pictograms(slug, revision, node_id):
+    """Pictogram board of a published answer's options (WhatsApp PICTOGRAMAS).
+    Only Chatboc's signed links; published content only."""
+    from services.whatsapp_pictogram_board import public_board, verify_board_link
+    if not verify_board_link(slug, revision, node_id, request.args.get('sig')):
+        raise ContentError('knowledge_pictograms_link_invalid', 403)
+    tenant = _tenant(slug, optional=('sig',))
+    image = public_board(tenant, revision, node_id)
+    response = Response(image, content_type='image/png')
+    response.headers['Content-Length'] = str(len(image))
+    response.headers['X-Content-Type-Options'] = 'nosniff'
     return response
 
 @institutional_assistant_bp.route('/api/public/tenants/<slug>/institutional-assistant/easy-read', methods=['POST'])

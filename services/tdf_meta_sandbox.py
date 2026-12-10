@@ -514,6 +514,17 @@ VOICE_OFF = {"sin audio", "sin audios", "no audio", "no mandes audio"}
 VOICE_ON_TEXT = ("Listo: después de cada respuesta te mando también un audio con la misma información. "
                  "Para dejar de recibirlos, escribí SIN AUDIO.\n\nEscribí MENÚ para ver los temas.")
 VOICE_OFF_TEXT = "Listo, ya no te mando audios. Para volver a recibirlos, escribí AUDIO."
+# Pictogram boards: WhatsApp lists cannot carry pictures, so the options also go
+# as one image with numbers and pictograms (people who read with difficulty).
+PICTO_KEY = "pictogram_boards"
+PICTO_ON = {"pictogramas", "con pictogramas", "tablero", "tablero de pictogramas", "dibujos", "con dibujos",
+            "imagenes", "con imagenes", "pictos"}
+PICTO_OFF = {"sin pictogramas", "sin dibujos", "sin tablero", "sin imagenes", "sin pictos"}
+PICTO_ON_TEXT = ("Listo: cuando haya opciones, te mando también un tablero con dibujos y números. "
+                 "Respondé con el número de lo que quieras. Para dejar de recibirlo, escribí SIN PICTOGRAMAS.\n\n"
+                 "Escribí MENÚ para ver los temas.")
+PICTO_OFF_TEXT = "Listo, ya no te mando el tablero con dibujos. Para volver a recibirlo, escribí PICTOGRAMAS."
+PICTO_CAPTION = "Tablero de opciones: respondé con el número."
 ACCESSIBLE_HINT = ("Si usás lector de pantalla, escribí ACCESIBLE: te respondo solo con texto, "
                    "sin emojis ni botones.")
 # The options are shown, not hidden behind words nobody knows (TDF, 9/12):
@@ -554,6 +565,8 @@ def accessibility_menu_hint(context):
                  else "• AUDIO: cada respuesta también en nota de voz")
     lines.append("• ESCUCHAR: la última respuesta en audio")
     lines.append("• MÁS SIMPLE: la respuesta con palabras fáciles")
+    lines.append("• SIN PICTOGRAMAS: dejar de recibir el tablero con dibujos" if context.get(PICTO_KEY)
+                 else "• PICTOGRAMAS: las opciones también con dibujos")
     lines.append("También podés mandarme un audio en vez de escribir.")
     return "\n".join(lines)
 
@@ -606,6 +619,12 @@ def _accessibility_command(event, context):
         following = clear_source_scope(context)
         following.pop(VOICE_KEY, None)
         return VOICE_OFF_TEXT, following, None, ()
+    if words in PICTO_ON:
+        return PICTO_ON_TEXT, {**clear_source_scope(context), PICTO_KEY: True}, None, ()
+    if words in PICTO_OFF:
+        following = clear_source_scope(context)
+        following.pop(PICTO_KEY, None)
+        return PICTO_OFF_TEXT, following, None, ()
     return None
 
 
@@ -615,7 +634,7 @@ def _keep_preferences(event, previous, context):
     if not isinstance(context, dict):
         return context
     words = _command_words(event.text) if event.content_type == "text" else ""
-    for key, off in ((ACCESSIBLE_KEY, ACCESSIBLE_OFF), (VOICE_KEY, VOICE_OFF)):
+    for key, off in ((ACCESSIBLE_KEY, ACCESSIBLE_OFF), (VOICE_KEY, VOICE_OFF), (PICTO_KEY, PICTO_OFF)):
         if previous.get(key) is True and key not in context and words not in off:
             context = {**context, key: True}
     return context
@@ -1022,6 +1041,54 @@ def _voice_link(context, revision):
         return None
 
 
+def _board_link(context, revision, buttons):
+    """Signed link to the pictogram board of the options just shown, or None."""
+    scope = context.get(SOURCE_SCOPE) if isinstance(context, dict) else None
+    if (not buttons or not revision or not isinstance(scope, dict) or scope.get("revision") != revision
+            or not isinstance(scope.get("node_ids"), list) or not scope["node_ids"]):
+        return None
+    from services.whatsapp_pictogram_board import signed_board_link
+    try:
+        return signed_board_link(TENANT_SLUG, revision, scope["node_ids"][-1])
+    except ContentError:
+        return None
+
+
+def _send_board(event, context, revision, buttons, recipient, cfg, contact_key, load, clock, post):
+    """With PICTOGRAMAS on: the options as one image with numbers and pictograms.
+
+    Its own ledger row; it never changes the outcome of the reply."""
+    link = _board_link(context, revision, buttons)
+    if link is None:
+        return
+    outbound = cloud.image_link_payload(recipient=recipient, link=link, caption=PICTO_CAPTION)
+    receipt = MessagingEventLedger(tenant_id=TENANT_ID, provider_connection_id=event.sender.connection_id,
+        provider_sender_id=event.sender.sender_id, channel="whatsapp", direction="outbound",
+        event_type="tdf_sandbox_pictograms", provider=PROVIDER, provider_event_id=event.event_key + ":pictograms",
+        external_status="send_uncertain", request_id=contact_key, payload=None,
+        metadata_json={"contract": CONTRACT})
+    db.session.add(receipt)
+    db.session.commit()
+
+    def policy(sender, payload):
+        live_cfg = settings(current_app.config)
+        return (sender == event.sender and payload == outbound
+                and live_cfg["REPLY_RECIPIENTS"] == cfg["REPLY_RECIPIENTS"]
+                and live_cfg["RECIPIENTS"] == cfg["RECIPIENTS"]
+                and event.contact in live_cfg["RECIPIENTS"]
+                and payload.get("to") == recipient == _reply_recipient(event.contact, live_cfg)
+                and 0 <= clock() - event.timestamp < 24 * 3600
+                and not cutover_writer_fence_enabled(current_app.config)
+                and _knowledge_revision_current(revision))
+    result = cloud.send_once(binding_loader=load, payload=outbound, now=clock(), policy_check=policy,
+        post=post or (lambda url, **kw: _graph_request("POST", url, **kw)))
+    receipt.external_status = result.state
+    receipt.external_message_sid = result.message_id
+    receipt.error_code = str(result.error_code) if result.error_code is not None else None
+    _log_send(event, cfg, receipt, result)
+    db.session.commit()
+
+
 def _send_voice(event, context, revision, recipient, cfg, contact_key, load, clock, post):
     """With AUDIO on: a voice note with the same answer, after the text.
 
@@ -1247,6 +1314,12 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
                     _send_handout(event, context, revision, outbound_recipient, cfg, contact_key, load, clock, post)
                 except Exception:
                     db.session.rollback()
+                if isinstance(context, dict) and context.get(PICTO_KEY) is True:
+                    try:
+                        _send_board(event, context, revision, buttons, outbound_recipient, cfg, contact_key,
+                                    load, clock, post)
+                    except Exception:
+                        db.session.rollback()
                 if voice_once or (isinstance(context, dict) and context.get(VOICE_KEY) is True):
                     try:
                         _send_voice(event, context, revision, outbound_recipient, cfg, contact_key, load, clock, post)
