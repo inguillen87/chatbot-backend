@@ -598,6 +598,55 @@ def accessibility_menu_hint(context):
     return "\n".join(lines)
 
 
+MENU_SEEN = "full_menu_seen"
+TEXT_ONCE_KEY = "text_once"
+ACCESSIBILITY_WORDS = {"accesibilidad", "opciones de accesibilidad", "ayuda de accesibilidad", "accesible opciones"}
+TEXT_AGAIN = {"texto", "ver texto", "leer texto", "en texto", "escrito", "por escrito", "mostrame el texto"}
+AFTER_VOICE_NO_OPTIONS = "Escribí TEXTO para leer esta respuesta. Escribí MENÚ para ver los temas."
+AFTER_VOICE_OPTIONS = "Respondé con el número. Escribí TEXTO para leer esta respuesta."
+
+
+def without_pictograms(text):
+    """Screen readers say emoji aloud («tarjeta de crédito» for RUPE): Gonzalo, 9/12."""
+    return re.sub(r"[ \t]{2,}", " ", _PICTOGRAMS.sub("", str(text))).replace(" \n", "\n").strip()
+
+
+def numbered_options(buttons, plain=False):
+    lines = []
+    for choice in buttons or ():
+        if not isinstance(choice, dict) or not choice.get("texto"):
+            continue
+        label = without_pictograms(choice["texto"]) if plain else " ".join(str(choice["texto"]).split())
+        code = choice.get("reply_code")
+        lines.append((str(code) + ". " if code else "• ") + label)
+    return "\n".join(lines)
+
+
+def short_menu(buttons, context):
+    """MENÚ after the first time: only the topics (TalkBack review, 9/12)."""
+    plain = isinstance(context, dict) and (context.get(VOICE_KEY) or context.get(ACCESSIBLE_KEY))
+    options = numbered_options([b for b in buttons or () if isinstance(b, dict)
+                                and str(b.get("action_id", "")).startswith("knowledge:")], plain=plain)
+    return ("Temas:\n" + options + "\n\nRespondé con el número o escribí tu consulta. "
+            "Escribí ACCESIBILIDAD para las opciones de lectura y audio.")
+
+
+def accessibility_options(context):
+    context = context if isinstance(context, dict) else {}
+    lines = ["Opciones de accesibilidad:",
+             "- PREFERENCIAS: elegir cómo te respondo (texto, audio, dibujos o lector de pantalla).",
+             "- SIN AUDIO: dejar de recibir audios." if context.get(VOICE_KEY) else "- AUDIO: las respuestas en nota de voz.",
+             "- MODO NORMAL: volver a la vista habitual." if context.get(ACCESSIBLE_KEY)
+             else "- ACCESIBLE: solo texto, sin emojis ni botones.",
+             "- ESCUCHAR: la última respuesta en audio.",
+             "- MÁS SIMPLE: la última respuesta con palabras fáciles.",
+             "- SIN PICTOGRAMAS: dejar el tablero con dibujos." if context.get(PICTO_KEY)
+             else "- PICTOGRAMAS: las opciones también con dibujos.",
+             "- MENÚ: la lista de temas.",
+             "También podés mandarme un audio en vez de escribir."]
+    return "\n".join(lines)
+
+
 def accessibility_rows(context):
     context = context if isinstance(context, dict) else {}
     rows = []
@@ -663,6 +712,22 @@ def _accessibility_command(event, context):
         return None
     else:
         words = _command_words(event.text)
+    if words in ACCESSIBILITY_WORDS:
+        return accessibility_options(context), context, None, ()
+    if words in TEXT_AGAIN:
+        scope = context.get(SOURCE_SCOPE) if isinstance(context, dict) else None
+        if not isinstance(scope, dict) or not scope.get("node_ids") or not scope.get("revision"):
+            return LISTEN_NOTHING_TEXT.replace("ESCUCHAR", "TEXTO"), clear_source_scope(context), None, ()
+        from dataclasses import replace
+        node = scope["node_ids"][0]
+        body, again, revision, buttons = _answer(
+            replace(event, content_type="interactive", text=None,
+                    selection="knowledge:" + scope["revision"][:16] + ":" + node),
+            {**context, VOICE_KEY: False})
+        again = {**(again if isinstance(again, dict) else {}), TEXT_ONCE_KEY: True}
+        if context.get(VOICE_KEY):
+            again[VOICE_KEY] = True
+        return body, again, revision, buttons
     if words in LISTEN_ONCE:
         scope = context.get(SOURCE_SCOPE) if isinstance(context, dict) else None
         if not isinstance(scope, dict) or not scope.get("node_ids") or not scope.get("revision"):
@@ -698,6 +763,9 @@ def _keep_preferences(event, previous, context):
     if context.get(STYLE_JUST_CHOSEN):
         return {key: value for key, value in context.items() if key != STYLE_JUST_CHOSEN}
     words = _command_words(event.text) if event.content_type == "text" else ""
+    for key in (MENU_SEEN, PROFILE_ASKED):
+        if previous.get(key) is True and key not in context:
+            context = {**context, key: True}
     for key, off in ((ACCESSIBLE_KEY, ACCESSIBLE_OFF), (VOICE_KEY, VOICE_OFF), (PICTO_KEY, PICTO_OFF)):
         if previous.get(key) is True and key not in context and words not in off:
             context = {**context, key: True}
@@ -915,6 +983,10 @@ def _answer(event, context, *, audio_text=None):
             and not (isinstance(knowledge, dict) and knowledge.get("locality")) and len(body) <= 1024):
         # First contact: city and topic in one screen. The numbered text keeps working.
         buttons = [FLOW_MENU]
+    if opening and context.get(MENU_SEEN) and buttons and buttons != [FLOW_MENU]:
+        body = short_menu(buttons, context)
+    if opening:
+        session.context_data[MENU_SEEN] = True
     session.context_data.pop(FEEDBACK_PENDING, None)
     scope = session.context_data.get(SOURCE_SCOPE)
     answered = (not opening and isinstance(scope, dict) and scope.get("node_ids")
@@ -939,6 +1011,12 @@ def _answer(event, context, *, audio_text=None):
         # The question goes last, and never at the cost of the list or the answer.
         body += "\n\n" + FEEDBACK_HINT
         session.context_data[FEEDBACK_PENDING] = {"revision": scope["revision"], "node_id": scope["node_ids"][0]}
+    if context.get(VOICE_KEY) or context.get(ACCESSIBLE_KEY):
+        # Emoji are read aloud and confuse more than they help (TalkBack, 9/12).
+        body = without_pictograms(body)
+        buttons = [{**choice, "texto": without_pictograms(choice["texto"])}
+                   if isinstance(choice, dict) and isinstance(choice.get("texto"), str) else choice
+                   for choice in buttons]
     return body, session.context_data, result.get("context_revision"), tuple(buttons)
 
 
@@ -1157,13 +1235,14 @@ def _send_board(event, context, revision, buttons, recipient, cfg, contact_key, 
 
 
 def _send_voice(event, context, revision, recipient, cfg, contact_key, load, clock, post):
-    """With AUDIO on: a voice note with the same answer, after the text.
+    """With AUDIO on: a voice note with the same answer (first, then short options).
 
-    Its own ledger row; it never changes the outcome of the reply."""
+    Its own ledger row; it never changes the outcome of the reply. Returns
+    (accepted, recipient used); tries the other spellings of the same Argentine
+    line on 131030, like the reply."""
     link = _voice_link(context, revision)
     if link is None:
-        return
-    outbound = cloud.audio_link_payload(recipient=recipient, link=link)
+        return False, recipient
     receipt = MessagingEventLedger(tenant_id=TENANT_ID, provider_connection_id=event.sender.connection_id,
         provider_sender_id=event.sender.sender_id, channel="whatsapp", direction="outbound",
         event_type="tdf_sandbox_voice", provider=PROVIDER, provider_event_id=event.event_key + ":voice",
@@ -1171,25 +1250,37 @@ def _send_voice(event, context, revision, recipient, cfg, contact_key, load, clo
         metadata_json={"contract": CONTRACT})
     db.session.add(receipt)
     db.session.commit()
+    result = None
+    for target in [recipient, *argentine_spellings(recipient)]:
+        if result is not None and not (result.state == "rejected" and str(result.error_code) == NOT_IN_ALLOWED_LIST):
+            break
+        outbound = cloud.audio_link_payload(recipient=target, link=link)
 
-    def policy(sender, payload):
-        live_cfg = settings(current_app.config)
-        return (sender == event.sender and payload == outbound
-                and live_cfg["REPLY_RECIPIENTS"] == cfg["REPLY_RECIPIENTS"]
-                and live_cfg["RECIPIENTS"] == cfg["RECIPIENTS"]
-                and event.contact in live_cfg["RECIPIENTS"]
-                and payload.get("to") == recipient == _reply_recipient(event.contact, live_cfg)
-                and 0 <= clock() - event.timestamp < 24 * 3600
-                and not cutover_writer_fence_enabled(current_app.config)
-                and _knowledge_revision_current(revision))
-    result = cloud.send_once(binding_loader=load, payload=outbound, now=clock(), policy_check=policy,
-        post=post or (lambda url, **kw: _graph_request("POST", url, **kw)))
-    receipt.external_status = result.state
-    receipt.external_message_sid = result.message_id
-    receipt.error_code = str(result.error_code) if result.error_code is not None else None
-    _log_send(event, cfg, receipt, result)
+        def policy(sender, payload, outbound=outbound, target=target):
+            live_cfg = settings(current_app.config)
+            configured = _reply_recipient(event.contact, live_cfg)
+            return (sender == event.sender and payload == outbound
+                    and live_cfg["REPLY_RECIPIENTS"] == cfg["REPLY_RECIPIENTS"]
+                    and live_cfg["RECIPIENTS"] == cfg["RECIPIENTS"]
+                    and event.contact in live_cfg["RECIPIENTS"]
+                    and payload.get("to") == target
+                    and (target == configured or target in argentine_spellings(configured))
+                    and 0 <= clock() - event.timestamp < 24 * 3600
+                    and not cutover_writer_fence_enabled(current_app.config)
+                    and _knowledge_revision_current(revision))
+        result = cloud.send_once(binding_loader=load, payload=outbound, now=clock(), policy_check=policy,
+            post=post or (lambda url, **kw: _graph_request("POST", url, **kw)))
+        receipt.external_status = result.state
+        receipt.external_message_sid = result.message_id
+        receipt.error_code = str(result.error_code) if result.error_code is not None else None
+        _log_send(event, cfg, receipt, result)
+        if result.state == "accepted":
+            if target != recipient:
+                _LEARNED_RECIPIENT[event.contact] = target
+            db.session.commit()
+            return True, target
     db.session.commit()
-
+    return False, recipient
 
 def _log_send(event, cfg, receipt, result):
     """Codes only, never a number or text: which tester slot, whether its reply
@@ -1309,7 +1400,25 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
             # person turned it off with this very message.
             context = _keep_preferences(event, previous, context)
             voice_once = isinstance(context, dict) and context.pop(VOICE_ONCE_KEY, None) is True
+            text_once = isinstance(context, dict) and context.pop(TEXT_ONCE_KEY, None) is True
             outbound_recipient = _reply_recipient(event.contact, cfg)
+            # AUDIO on: the voice note goes first and the text is only the options,
+            # so nobody has to scroll past a long text to find the audio (TalkBack, 9/12).
+            voice_first = (isinstance(context, dict) and context.get(VOICE_KEY) is True and not text_once
+                           and _voice_link(context, revision) is not None)
+            voice_sent = False
+            if voice_first:
+                try:
+                    voice_sent, outbound_recipient = _send_voice(event, context, revision, outbound_recipient,
+                                                                 cfg, contact_key, load, clock, post)
+                except Exception:
+                    db.session.rollback()
+                    voice_sent = False
+                if voice_sent:
+                    options = [b for b in buttons if isinstance(b, dict) and b.get("texto")]
+                    body = (numbered_options(options, plain=True) + "\n\n" + AFTER_VOICE_OPTIONS
+                            if options else AFTER_VOICE_NO_OPTIONS)
+                    context.pop(FEEDBACK_PENDING, None)
 
             def build(recipient):
                 if isinstance(context, dict) and context.get(ACCESSIBLE_KEY) is True:
@@ -1387,7 +1496,8 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
                                     load, clock, post)
                     except Exception:
                         db.session.rollback()
-                if voice_once or (isinstance(context, dict) and context.get(VOICE_KEY) is True):
+                if not voice_first and (voice_once or (isinstance(context, dict) and context.get(VOICE_KEY) is True
+                                                       and not text_once)):
                     try:
                         _send_voice(event, context, revision, outbound_recipient, cfg, contact_key, load, clock, post)
                     except Exception:
