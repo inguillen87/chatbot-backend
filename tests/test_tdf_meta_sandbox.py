@@ -27,6 +27,11 @@ URL = "/webhook/meta/tdf-sandbox"
 
 
 @pytest.fixture(autouse=True)
+def no_voice_head_start(monkeypatch):
+    monkeypatch.setattr(pilot, "VOICE_HEAD_START_SECONDS", 0)
+
+
+@pytest.fixture(autouse=True)
 def greeting_opens_menu(monkeypatch):
     """Older tests greet and expect the menu; the answer-style question has its own tests."""
     monkeypatch.setattr(pilot, "ASK_STYLE_ON_GREETING", False)
@@ -2157,13 +2162,16 @@ def test_first_greeting_asks_how_to_answer_and_the_choice_opens_the_menu(environ
     assert "Elegí una consulta." in sent_body(sent[count]) and kinds[-1] == "image"
     assert sent_body(sent[count]).count("Hola") <= sent_body(sent[count]).count("Hola,") and \
         not sent_body(sent[count]).split("\n\n", 1)[1].startswith("Hola")
-    assert "PREFERENCIAS" in sent_body(sent[count]) and "• ACCESIBLE" not in sent_body(sent[count])
+    assert "ACCESIBILIDAD" in sent_body(sent[count]) and "• ACCESIBLE" not in sent_body(sent[count])
+    assert "PREFERENCIAS" not in sent_body(sent[count])
     # Not asked again on the next greeting; PREFERENCIAS asks again.
     count = len(sent)
     process(text_document("hola", "wamid.style-hello-2"), post=post)
     assert sent_body(sent[count]) != pilot.PROFILE_TEXT
     process(text_document("PREFERENCIAS", "wamid.style-again"), post=post)
-    assert sent_body(sent[-1]) == pilot.PROFILE_TEXT
+    again = sent_body(sent[-1])
+    assert again.startswith("Accesibilidad: ¿cómo te respondo?") and "(activo)" in again
+    assert "3. 🖼️ Ver con dibujos (activo)" in again and "PREFERENCIAS" not in again
     count = len(sent)
     process(text_document("4", "wamid.style-reader"), post=post)
     reply = sent[count]
@@ -2221,7 +2229,10 @@ def test_simple_version_replaces_a_long_answer_instead_of_being_dropped(environm
     assert body.startswith("Texto fácil.") and "Texto largo de la respuesta." not in body, [m["type"] for m in sent]
 
 
-def test_talkback_review_short_menu_accessibility_and_text_again(environment):
+def test_talkback_review_short_menu_accessibility_and_text_again(environment, monkeypatch):
+    waits = []
+    monkeypatch.setattr(pilot, "VOICE_HEAD_START_SECONDS", 3)
+    monkeypatch.setattr(pilot.time, "sleep", waits.append)
     """Gonzalo with TalkBack, 9/12: MENÚ only the topics, ACCESIBILIDAD alone,
     no emoji read aloud in audio mode, TEXTO for the written answer."""
     environment.app.config["SECRET_KEY"] = "synthetic-secret-key-for-audio-links"
@@ -2234,11 +2245,16 @@ def test_talkback_review_short_menu_accessibility_and_text_again(environment):
     assert second.startswith("Temas:") and len(second) < len(first) and "ACCESIBILIDAD" in second
     process(text_document("Accesibilidad", "wamid.tb-access"), post=post)
     access = sent_body(sent[-1])
-    assert access.startswith("Opciones de accesibilidad:") and "PREFERENCIAS" in access
+    # One list, not two nearly equal ones (Gonzalo, 11/12): the same as PREFERENCIAS.
+    assert access.startswith("Accesibilidad: ¿cómo te respondo?") and "PREFERENCIAS" not in access
+    assert "1. Leer en texto" in access or "1. 📝 Leer en texto" in access
+    process(text_document("preferencias", "wamid.tb-prefs"), post=post)
+    assert sent_body(sent[-1]) == access
     process(text_document("AUDIO", "wamid.tb-audio"), post=post)
     count = len(sent)
     process(text_document("requisitos", "wamid.tb-answer"), post=post)
     assert sent[count]["type"] == "audio"
+    assert waits == [3]  # the voice note gets a head start over the options text
     assert not pilot._PICTOGRAMS.search(sent_body(sent[count + 1]))
     count = len(sent)
     process(text_document("texto", "wamid.tb-text"), post=post)

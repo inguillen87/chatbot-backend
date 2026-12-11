@@ -546,7 +546,7 @@ PROFILE_TEXT = ("Hola, soy Conversa TDF 👋\n\n"
                 "Antes de empezar: ¿cómo te resulta más cómodo que te responda?\n\n"
                 "1. 📝 Leer en texto\n2. 🔊 Escuchar en audio\n3. 🖼️ Ver con dibujos (pictogramas)\n"
                 "4. 🦯 Uso lector de pantalla\n\n"
-                "Respondé con el número o tocá «Elegir». Lo podés cambiar cuando quieras escribiendo PREFERENCIAS.")
+                "Respondé con el número o tocá «Elegir». Lo podés cambiar cuando quieras escribiendo ACCESIBILIDAD.")
 ACCESSIBLE_HINT = ("Si usás lector de pantalla, escribí ACCESIBLE: te respondo solo con texto, "
                    "sin emojis ni botones.")
 # The options are shown, not hidden behind words nobody knows (TDF, 9/12):
@@ -584,7 +584,7 @@ def accessibility_menu_hint(context):
     if context.get(PROFILE_ASKED):
         # The person already chose how to be answered: one short line, not the whole list.
         return ("♿ Para cambiar cómo te respondo (texto, audio, dibujos o lector de pantalla), escribí "
-                "PREFERENCIAS. También podés escribir ESCUCHAR o MÁS SIMPLE, o mandarme un audio.")
+                "ACCESIBILIDAD. También podés escribir ESCUCHAR o MÁS SIMPLE, o mandarme un audio.")
     lines = ["♿ Accesibilidad:"]
     if not context.get(ACCESSIBLE_KEY):
         lines.append("• ACCESIBLE: solo texto, para lector de pantalla")
@@ -632,18 +632,19 @@ def short_menu(buttons, context):
 
 
 def accessibility_options(context):
+    """One place for how to be answered. PREFERENCIAS and ACCESIBILIDAD used to be two
+    nearly equal lists (Gonzalo, 11/12): both words now open this one."""
     context = context if isinstance(context, dict) else {}
-    lines = ["Opciones de accesibilidad:",
-             "- PREFERENCIAS: elegir cómo te respondo (texto, audio, dibujos o lector de pantalla).",
-             "- SIN AUDIO: dejar de recibir audios." if context.get(VOICE_KEY) else "- AUDIO: las respuestas en nota de voz.",
-             "- MODO NORMAL: volver a la vista habitual." if context.get(ACCESSIBLE_KEY)
-             else "- ACCESIBLE: solo texto, sin emojis ni botones.",
-             "- ESCUCHAR: la última respuesta en audio.",
-             "- MÁS SIMPLE: la última respuesta con palabras fáciles.",
-             "- SIN PICTOGRAMAS: dejar el tablero con dibujos." if context.get(PICTO_KEY)
-             else "- PICTOGRAMAS: las opciones también con dibujos.",
-             "- MENÚ: la lista de temas.",
-             "También podés mandarme un audio en vez de escribir."]
+    active = (ACCESSIBLE_KEY if context.get(ACCESSIBLE_KEY) else VOICE_KEY if context.get(VOICE_KEY)
+              else PICTO_KEY if context.get(PICTO_KEY) else None)
+    plain = bool(context.get(ACCESSIBLE_KEY) or context.get(VOICE_KEY))
+    lines = ["Accesibilidad: ¿cómo te respondo?"]
+    for code, _action, label, key, _confirmation in PROFILE_CHOICES:
+        label = without_pictograms(label) if plain else label
+        lines.append(code + ". " + label + (" (activo)" if key == active else ""))
+    lines += ["", "Respondé con el número.", "",
+              "En cualquier momento: ESCUCHAR repite la última respuesta en audio, MÁS SIMPLE la explica "
+              "con palabras fáciles y MENÚ muestra los temas. También podés mandarme un audio."]
     return "\n".join(lines)
 
 
@@ -695,9 +696,11 @@ def _answer_style(event, context):
         return "✅ " + confirmation + "\n\n" + body, menu_context, revision, buttons
     greeting = (ASK_STYLE_ON_GREETING and event.content_type == "text" and is_greeting(event.text)
                 and not context.get(PROFILE_ASKED))
-    if greeting or (event.content_type == "text" and words in PROFILE_AGAIN):
+    again = event.content_type == "text" and (words in PROFILE_AGAIN or words in ACCESSIBILITY_WORDS)
+    if greeting or again:
         rows = [{"action_id": action, "texto": label} for _code, action, label, _key, _text in PROFILE_CHOICES]
-        return PROFILE_TEXT, {**clear_source_scope(context), PROFILE_ASKED: True, PROFILE_PENDING: True}, None, rows
+        return (accessibility_options(context) if again else PROFILE_TEXT,
+                {**clear_source_scope(context), PROFILE_ASKED: True, PROFILE_PENDING: True}, None, rows)
     return None
 
 
@@ -712,8 +715,6 @@ def _accessibility_command(event, context):
         return None
     else:
         words = _command_words(event.text)
-    if words in ACCESSIBILITY_WORDS:
-        return accessibility_options(context), context, None, ()
     if words in TEXT_AGAIN:
         scope = context.get(SOURCE_SCOPE) if isinstance(context, dict) else None
         if not isinstance(scope, dict) or not scope.get("node_ids") or not scope.get("revision"):
@@ -1193,6 +1194,7 @@ def _voice_link(context, revision):
 # TalkBack and then re-reads everything (Gonzalo, 9/12). In accessible mode a long
 # answer goes as several short messages, split between paragraphs.
 ACCESSIBLE_PART_CHARS = 600
+VOICE_HEAD_START_SECONDS = 3
 
 
 def _fit_pieces(text, limit):
@@ -1495,6 +1497,9 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
                     db.session.rollback()
                     voice_sent = False
                 if voice_sent:
+                    # WhatsApp fetches and converts the audio after accepting it, so a text
+                    # sent right behind overtakes it (Gonzalo, 11/12: text, then audio).
+                    time.sleep(VOICE_HEAD_START_SECONDS)
                     options = [b for b in buttons if isinstance(b, dict) and b.get("texto")]
                     body = (numbered_options(options, plain=True) + "\n\n" + AFTER_VOICE_OPTIONS
                             if options else AFTER_VOICE_NO_OPTIONS)
