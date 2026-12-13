@@ -302,3 +302,73 @@ def vista_vecino(current_user, comunidad_id, unidad_id, actor_principal=None):
         return denied
     from services import comunidades_vecino
     return _run(lambda: {"vista": comunidades_vecino.vista(db.session, tenant_id, comunidad_id, unidad_id)})
+
+
+def _vida(current_user, actor_principal, work, *, write=True, commit=True):
+    tenant_id, denied = _context(current_user, actor_principal, write=write)
+    if denied:
+        return denied
+    return _run(lambda: work(tenant_id), commit=commit)
+
+
+@comunidades_bp.get("/<int:comunidad_id>/vida")
+@token_requerido
+def ver_vida(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_vida as vida
+    return _vida(current_user, actor_principal, lambda t: {
+        "espacios": vida.espacios(db.session, t, comunidad_id), "reservas": vida.reservas(db.session, t, comunidad_id),
+        "votaciones": vida.votaciones(db.session, t, comunidad_id), "turnos": vida.TURNOS}, write=False, commit=False)
+
+
+@comunidades_bp.post("/<int:comunidad_id>/espacios")
+@token_requerido
+def crear_espacio(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_vida as vida
+    return _vida(current_user, actor_principal, lambda t: vida.crear_espacio(db.session, t, comunidad_id, _body()))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/reservas")
+@token_requerido
+def crear_reserva(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_vida as vida
+    return _vida(current_user, actor_principal, lambda t: vida.reservar(db.session, t, comunidad_id, _body()), write=False)
+
+
+@comunidades_bp.post("/<int:comunidad_id>/reservas/<int:reserva_id>/cancelar")
+@token_requerido
+def cancelar_reserva(current_user, comunidad_id, reserva_id, actor_principal=None):
+    from services import comunidades_vida as vida
+    return _vida(current_user, actor_principal, lambda t: vida.cancelar_reserva(db.session, t, comunidad_id, reserva_id), write=False)
+
+
+@comunidades_bp.post("/<int:comunidad_id>/votaciones")
+@token_requerido
+def abrir_votacion(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_vida as vida
+    return _vida(current_user, actor_principal, lambda t: vida.abrir_votacion(db.session, t, comunidad_id, _body()))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/votaciones/<int:votacion_id>/votos")
+@token_requerido
+def registrar_voto(current_user, comunidad_id, votacion_id, actor_principal=None):
+    from services import comunidades_vida as vida
+    return _vida(current_user, actor_principal, lambda t: vida.votar(db.session, t, comunidad_id, votacion_id, _body()))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/votaciones/<int:votacion_id>/cerrar")
+@token_requerido
+def cerrar_votacion(current_user, comunidad_id, votacion_id, actor_principal=None):
+    from services import comunidades_vida as vida
+    return _vida(current_user, actor_principal, lambda t: vida.cerrar_votacion(db.session, t, comunidad_id, votacion_id))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/unidades/<int:unidad_id>/conversacion")
+@token_requerido
+def simular_conversacion(current_user, comunidad_id, unidad_id, actor_principal=None):
+    """The neighbour's conversation, tried from the panel. Simulation only: nothing is written or sent."""
+    from services import comunidades_conversacion as conversacion
+    def work(tenant_id):
+        body = _body()
+        return {"respuesta": conversacion.responder(db.session, tenant_id, comunidad_id, unidad_id, body.get("entrada"),
+                                                    body.get("estado"), simular=True)}
+    return _vida(current_user, actor_principal, work, write=False, commit=False)
