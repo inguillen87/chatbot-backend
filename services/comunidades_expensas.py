@@ -191,12 +191,31 @@ def ver_liquidacion(session, tenant_id: int, comunidad_id: int, liquidacion_id: 
         por_rubro[g.rubro] = por_rubro.get(g.rubro, Decimal(0)) + g.importe
     return {"liquidacion": {
         **_cabecera(liquidacion), "total": str(total.quantize(CENT)), "aviso": aviso,
+        "comparacion": _comparacion(session, tenant_id, liquidacion, total, por_rubro),
         "gastos": [{"id": g.id, "concepto": g.concepto, "rubro": g.rubro, "tipo": g.tipo, "proveedor": g.proveedor,
                     "comprobante": g.comprobante, "importe": _m(g.importe)} for g in gastos],
         "por_rubro": [{"rubro": key, "importe": _m(value)} for key, value in sorted(por_rubro.items(), key=lambda kv: -kv[1])],
         "cargos": [{"unidad_id": u.id, "unidad": u.codigo,
                     "coeficiente": None if u.coeficiente is None else str(u.coeficiente),
                     "importe": _m(cargos[u.id])} for u in unidades if u.id in cargos]}}
+
+
+def _comparacion(session, tenant_id, liquidacion, total, por_rubro):
+    """This period against the last issued one before it: the answer to «why am I paying more?»."""
+    anterior = session.scalar(select(ComunidadLiquidacion).where(ComunidadLiquidacion.tenant_id == tenant_id,
+        ComunidadLiquidacion.comunidad_id == liquidacion.comunidad_id, ComunidadLiquidacion.estado == "emitida",
+        ComunidadLiquidacion.periodo < liquidacion.periodo).order_by(ComunidadLiquidacion.periodo.desc()).limit(1))
+    if anterior is None or not Decimal(anterior.total or 0):
+        return None
+    antes = {rubro: Decimal(str(valor)) for rubro, valor in session.execute(select(ComunidadGasto.rubro,
+        func.sum(ComunidadGasto.importe)).where(ComunidadGasto.liquidacion_id == anterior.id,
+        ComunidadGasto.tenant_id == tenant_id).group_by(ComunidadGasto.rubro)).all()}
+    previo = Decimal(str(anterior.total))
+    cambios = [{"rubro": rubro, "diferencia": _m(por_rubro.get(rubro, Decimal(0)) - antes.get(rubro, Decimal(0)))}
+               for rubro in set(por_rubro) | set(antes)]
+    cambios = sorted((c for c in cambios if Decimal(c["diferencia"])), key=lambda c: -abs(Decimal(c["diferencia"])))[:3]
+    return {"periodo": anterior.periodo, "total": _m(previo), "diferencia": _m(total - previo),
+            "variacion_pct": str(((total - previo) * 100 / previo).quantize(Decimal("0.1"))), "cambios": cambios}
 
 
 def _cabecera(row) -> dict:
