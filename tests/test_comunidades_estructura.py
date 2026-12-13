@@ -145,3 +145,61 @@ def test_an_organization_of_the_line_is_presented_as_its_own_type(panel):
     tenant = db.session.get(TenantProfile, tenant.id)
     # The line is a label on top: the engine the organization already runs on is untouched.
     assert is_comunidades(tenant) and tenant.tipo == kind and tenant.configuracion["tenant_line"] == "comunidades"
+
+
+def test_people_belong_to_units_with_roles_and_are_scoped_by_organization(panel):
+    from routes.comunidades_routes import comunidades_bp
+    panel.app.register_blueprint(comunidades_bp)
+    service.ensure_schema(db.engine)
+    first, second = _tenants()
+    torre = service.crear_comunidad(db.session, first, {"nombre": "Torre Personas"})
+    otra = service.crear_comunidad(db.session, second, {"nombre": "Ajena"})
+    service.cargar_unidades(db.session, first, torre.id, [{"codigo": "1A"}, {"codigo": "1B"}, {"codigo": "2A"}])
+    db.session.commit()
+    carga = [{"nombre": " Ana  Demo ", "unidad": "1a", "telefono": "+54 9 11 5555-0101", "email": "Ana@Example.test"},
+             {"nombre": "Luis Demo", "rol": "inquilino", "unidad": "1A", "telefono": "5491155550102"},
+             {"nombre": "Ana Demo", "rol": "consejo"},
+             {"nombre": "Ana Demo", "unidad": "1B", "telefono": "5491155550101"},
+             {"nombre": "Raúl Demo", "rol": "encargado"}]
+    assert service.cargar_personas(db.session, first, torre.id, carga) == {"creadas": 5, "actualizadas": 0}
+    # Loading the same list again changes nothing; a changed phone updates the same person.
+    carga[1]["telefono"] = "5491155550199"
+    assert service.cargar_personas(db.session, first, torre.id, carga) == {"creadas": 0, "actualizadas": 5}
+    db.session.commit()
+    detalle = service.detalle(db.session, first, torre.id)
+    por_codigo = {u["codigo"]: u["personas"] for u in detalle["unidades"]}
+    assert [(p["nombre"], p["rol"]) for p in por_codigo["1A"]] == [("Ana Demo", "propietario"), ("Luis Demo", "inquilino")]
+    assert por_codigo["1A"][0]["telefono"] == "5491155550101" and por_codigo["1A"][0]["email"] == "ana@example.test"
+    assert por_codigo["2A"] == [] and detalle["unidades_sin_personas"] == 1 and detalle["personas_total"] == 5
+    assert sorted(p["rol"] for p in detalle["personas_comunidad"]) == ["consejo", "encargado"]
+    assert service.resumen(db.session, first)[-1]["personas"] == 5
+    # One phone, every unit and role that person holds; nothing across organizations.
+    found = service.personas_por_telefono(db.session, first, "+54 9 11 5555 0101")
+    assert [(f["unidad"], f["rol"]) for f in found] == [("1A", "propietario"), ("1B", "propietario")]
+    assert service.personas_por_telefono(db.session, second, "5491155550101") == []
+    assert service.personas_por_telefono(db.session, first, "no es un teléfono") == []
+    for bad, code in (([{"nombre": "X"}], "persona_unidad_requerida"),
+                      ([{"nombre": "X", "unidad": "9Z"}], "persona_unidad_desconocida"),
+                      ([{"nombre": "X", "rol": "jefe", "unidad": "1A"}], "persona_rol_invalido"),
+                      ([{"nombre": "X", "unidad": "1A", "telefono": "011-4444"}], "persona_telefono_invalido"),
+                      ([{"nombre": "X", "unidad": "1A", "email": "sin arroba"}], "persona_email_invalido"),
+                      ([{"nombre": "X", "unidad": "1A"}, {"nombre": "x", "unidad": "1a"}], "persona_repetida"),
+                      ([{"nombre": "X", "unidad": "1A", "tenant_id": second}], "persona_campo_invalido"),
+                      ([], "personas_lista_invalida")):
+        with pytest.raises(service.ComunidadError, match=code):
+            service.cargar_personas(db.session, first, torre.id, bad)
+        db.session.rollback()
+    with pytest.raises(service.ComunidadError, match="comunidad_no_encontrada"):
+        service.cargar_personas(db.session, first, otra.id, [{"nombre": "X", "rol": "encargado"}])
+    # Over HTTP: a removed person leaves the unit and stops being recognized by phone.
+    slug = db.session.get(TenantProfile, first).slug
+    base = f"/api/v1/comunidades/{torre.id}/personas"
+    assert panel.client.post(base, json={"personas": carga}).status_code in (401, 403)
+    luis = por_codigo["1A"][1]["id"]
+    gone = panel.client.post(f"{base}/{luis}/baja?tenant_slug={slug}", headers=panel.auth)
+    assert gone.status_code == 201 and gone.get_json()["persona"]["estado"] == "baja"
+    assert panel.client.post(f"/api/v1/comunidades/{otra.id}/personas/{luis}/baja?tenant_slug={slug}",
+                             headers=panel.auth).status_code == 404
+    assert service.personas_por_telefono(db.session, first, "5491155550199") == []
+    seen = panel.client.get(f"/api/v1/comunidades/{torre.id}?tenant_slug={slug}", headers=panel.auth).get_json()
+    assert [p["nombre"] for u in seen["comunidad"]["unidades"] if u["codigo"] == "1A" for p in u["personas"]] == ["Ana Demo"]
