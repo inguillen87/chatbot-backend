@@ -93,8 +93,11 @@ def schema_ensure():
             db.session.add(AuditEvent(tenant_id=tenant_id, actor_user_id=actor.actor_id,
                 event_type="comunidades_esquema_created", resource_type="schema", details={"tables": created}))
         db.session.commit()
-    except Exception:
+    except Exception as exc:
         db.session.rollback()
-        return _error("comunidades_esquema_unavailable", 503)
+        # Only the error class: never SQL, parameters or connection details.
+        current_app.logger.warning("Comunidades schema operation failed error_type=%s", type(exc).__name__)
+        return response({"contract": CONTRACT, "ok": False, "reason_code": "comunidades_esquema_unavailable",
+                         "error_type": type(exc).__name__}, 503)
     tables = status_of(db.engine)
     return response({"contract": CONTRACT, "ok": True, "ready": all(tables.values()), "created": created, "tables": tables})
