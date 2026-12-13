@@ -6,7 +6,7 @@ its units are the things costs are split across (departamento, lote, socio).
 from datetime import datetime, timezone
 
 from database import db
-from sqlalchemy import UniqueConstraint
+from sqlalchemy import Index, UniqueConstraint
 
 
 def _utc_now():
@@ -65,5 +65,44 @@ class ComunidadPersona(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
     updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now)
 
+    __table_args__ = (Index("ix_com_personas_tenant_telefono", "tenant_id", "telefono"),)
 
-TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__table__)
+
+class ComunidadReclamo(db.Model):
+    """Which community (and unit, when known) a claim of the organization belongs to.
+
+    The claim itself stays in the platform's ticket engine; this row only places it.
+    """
+    __tablename__ = "com_reclamos"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    ticket_id = db.Column(db.Integer, db.ForeignKey("municipio_ticket.id"), nullable=False, unique=True)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    unidad_id = db.Column(db.Integer, db.ForeignKey("com_unidades.id"), nullable=True, index=True)
+    persona_id = db.Column(db.Integer, db.ForeignKey("com_personas.id"), nullable=True)
+    origen = db.Column(db.String(20), nullable=False, default="panel")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    __table_args__ = (Index("ix_com_reclamos_tenant_comunidad", "tenant_id", "comunidad_id"),)
+
+
+class ComunidadAviso(db.Model):
+    """A notice from the administration to one community."""
+    __tablename__ = "com_avisos"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    titulo = db.Column(db.String(200), nullable=False)
+    cuerpo = db.Column(db.Text, nullable=False)
+    estado = db.Column(db.String(20), nullable=False, default="publicado")
+    creado_por = db.Column(db.Integer, nullable=True)
+    publicado_en = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    __table_args__ = (Index("ix_com_avisos_tenant_comunidad_fecha", "tenant_id", "comunidad_id", "publicado_en"),)
+
+
+TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__table__,
+          ComunidadReclamo.__table__, ComunidadAviso.__table__)
