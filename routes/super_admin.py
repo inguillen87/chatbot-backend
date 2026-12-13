@@ -1105,7 +1105,7 @@ def list_tenants(current_user):
         status = "active" if tenant.is_active else "inactive"
 
         tenants_data.append({
-            **organization_type_descriptor(tenant.tipo),
+            **organization_type_descriptor(tenant.tipo, getattr(tenant, 'vertical', None)),
             "id": tenant.id,
             "slug": tenant.slug,
             "nombre": tenant.nombre,
@@ -1314,7 +1314,9 @@ def create_tenant(current_user):
     data = request.get_json() or {}
     nombre = str(data.get('nombre') or data.get('name') or "").strip()
     slug = _slugify(data.get('slug') or nombre)
-    tipo = normalize_tenant_type(data.get('tipo') or data.get('type') or data.get('vertical') or 'pyme')
+    from services.comunidades_rubro import mark_tenant as _mark_comunidades, requested_line
+    comunidades_line = requested_line(data.get('tipo') or data.get('type') or data.get('vertical'))
+    tipo = 'municipio' if comunidades_line else normalize_tenant_type(data.get('tipo') or data.get('type') or data.get('vertical') or 'pyme')
     email_admin = str(data.get('email_admin') or data.get('owner_email') or "").strip().lower()
     owner_email_generated = False
 
@@ -1374,6 +1376,8 @@ def create_tenant(current_user):
     )
     db.session.add(tenant)
     db.session.flush()
+    if comunidades_line:
+        _mark_comunidades(db.session, tenant)
 
     if owner:
         owner.tenant_id = tenant.id
@@ -1424,7 +1428,7 @@ def get_tenant_detail(current_user, slug):
     owner = tenant.municipio or tenant.pyme
 
     return jsonify({
-        **organization_type_descriptor(tenant.tipo),
+        **organization_type_descriptor(tenant.tipo, getattr(tenant, 'vertical', None)),
         "id": tenant.id,
         "slug": tenant.slug,
         "nombre": tenant.nombre,
@@ -2941,7 +2945,7 @@ def super_admin_tenant_profile_360(current_user, slug):
     return jsonify({
         'since_days': since_days,
         'tenant': {
-            **organization_type_descriptor(tenant.tipo),
+            **organization_type_descriptor(tenant.tipo, getattr(tenant, 'vertical', None)),
             'id': tenant.id,
             'slug': tenant.slug,
             'nombre': tenant.nombre,

@@ -72,13 +72,39 @@ def _body():
     return data
 
 
+def _organizacion(tenant_id):
+    from services.comunidades_rubro import is_comunidades
+    tenant = db.session.get(TenantProfile, tenant_id)
+    return {"nombre": tenant.nombre, "slug": tenant.slug, "linea_comunidades": is_comunidades(tenant)}
+
+
 @comunidades_bp.get("")
 @token_requerido
 def listar(current_user, actor_principal=None):
     tenant_id, denied = _context(current_user, actor_principal, write=False)
     if denied:
         return denied
-    return _run(lambda: {"comunidades": service.resumen(db.session, tenant_id)})
+    return _run(lambda: {"comunidades": service.resumen(db.session, tenant_id),
+                         "organizacion": _organizacion(tenant_id)})
+
+
+@comunidades_bp.post("/organizacion/linea")
+@token_requerido
+def marcar_linea(current_user, actor_principal=None):
+    """Platform super admin: make the named organization part of the communities line."""
+    actor = actor_principal or current_user
+    if canonical_role(getattr(actor, "rol", None)) != ROLE_SUPERADMIN:
+        return _error("comunidades_permiso_requerido", 403)
+    tenant_id, denied = _context(current_user, actor_principal, write=True)
+    if denied:
+        return denied
+
+    def work():
+        from services.comunidades_rubro import mark_tenant
+        mark_tenant(db.session, db.session.get(TenantProfile, tenant_id))
+        db.session.flush()
+        return {"organizacion": _organizacion(tenant_id)}
+    return _run(work, commit=True)
 
 
 @comunidades_bp.post("")

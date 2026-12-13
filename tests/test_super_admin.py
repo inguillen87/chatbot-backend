@@ -32,3 +32,26 @@ def test_super_admin_flow(client):
     resp = client.post("/api/admin/tenants/new-tenant/impersonate", headers=headers)
     assert resp.status_code == 200
     assert "token" in resp.json
+
+
+def test_super_admin_creates_an_organization_of_the_communities_line(client):
+    """«comunidad» is its own type for people; inside it keeps the claims engine (tipo municipio)."""
+    sa = User(name="Super Admin", email="sa-comunidades@chatboc.ar", rol="super_admin")
+    sa.set_password("admin123")
+    db.session.add(sa)
+    db.session.commit()
+    headers = clerk_superadmin_headers(sa)
+    resp = client.post("/api/admin/tenants", headers=headers,
+                       json={"slug": "admin-consorcios", "nombre": "Administración de Consorcios", "tipo": "comunidad"})
+    assert resp.status_code == 201, resp.json
+    tenant = TenantProfile.query.filter_by(slug="admin-consorcios").one()
+    assert tenant.tipo == "municipio" and tenant.vertical == "comunidades"
+    assert tenant.configuracion["tenant_line"] == "comunidades"
+    listed = client.get("/api/admin/tenants", headers=headers).json["tenants"]
+    row = next(item for item in listed if item["slug"] == "admin-consorcios")
+    assert row.get("organization_type_label") == "Comunidades"
+    # Other types are created exactly as before.
+    plain = client.post("/api/admin/tenants", headers=headers,
+                        json={"slug": "plain-gov", "nombre": "Plain Gov", "tipo": "municipio"})
+    assert plain.status_code == 201
+    assert TenantProfile.query.filter_by(slug="plain-gov").one().vertical != "comunidades"

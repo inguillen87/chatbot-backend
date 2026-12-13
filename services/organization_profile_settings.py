@@ -129,7 +129,7 @@ def build_profile_settings(tenant, owner, *, can_edit=False, writes_blocked=Fals
     return {'contract_version':CONTRACT,'tenant':{'id':tenant.id,'slug':tenant.slug},
         'revision':revision,'values':values,
         'can_edit':access['mode']=='editable','editability':access,'save_endpoint':f'/api/admin/tenants/{tenant.slug}/config',
-        'ui': {**organization_type_descriptor(getattr(tenant, 'tipo', None)),
+        'ui': {**organization_type_descriptor(getattr(tenant, 'tipo', None), getattr(tenant, 'vertical', None)),
             'activity_label': 'Rubro o actividad',
             'activity_description': 'Describe la actividad de la organización. Las funciones y los permisos se administran por separado.'},
         'concurrency':'expected_revision','provider_calls_performed':False}

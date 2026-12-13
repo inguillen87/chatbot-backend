@@ -42,3 +42,36 @@ def ensure_comunidades_rubros(session):
     for clave, nombre, descripcion in KINDS:
         ensure(clave, nombre, descripcion, root.id)
     return created
+
+
+# --- Organizations of this line -------------------------------------------------
+# An organization of the communities line keeps the claims/surveys/CRM engine it
+# already shares with government organizations (``tipo`` stays ``municipio``) and
+# is told apart by ``vertical``. Nothing else in the platform has to branch on a
+# fourth ``tipo``; presentation, vocabulary and modules read the line.
+LINE = "comunidades"
+LINE_LABEL = "Comunidades"
+LINE_ALIASES = frozenset({"comunidad", "comunidades", "consorcio", "consorcios", "community", "communities"})
+
+
+def requested_line(value) -> bool:
+    """True when a creation request asks for the communities line by any of its names."""
+    return isinstance(value, str) and value.strip().lower() in LINE_ALIASES
+
+
+def is_comunidades(tenant) -> bool:
+    return str(getattr(tenant, "vertical", "") or "").strip().lower() == LINE
+
+
+def mark_tenant(session, tenant) -> None:
+    """Make an organization part of the line. Idempotent; the caller commits."""
+    from models import Rubro
+    from sqlalchemy.orm.attributes import flag_modified
+    tenant.vertical = LINE
+    config = dict(tenant.configuracion) if isinstance(tenant.configuracion, dict) else {}
+    config["tenant_line"] = LINE
+    tenant.configuracion = config
+    flag_modified(tenant, "configuracion")
+    rubro = session.query(Rubro).filter_by(clave="consorcios").first()
+    if rubro is not None and hasattr(tenant, "rubro_id") and getattr(tenant, "rubro_id", None) is None:
+        tenant.rubro_id = rubro.id
