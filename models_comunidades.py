@@ -137,6 +137,7 @@ class ComunidadGasto(db.Model):
     tipo = db.Column(db.String(20), nullable=False, default="ordinario")
     proveedor = db.Column(db.String(200), nullable=True)
     comprobante = db.Column(db.String(80), nullable=True)
+    comprobante_url = db.Column(db.String(500), nullable=True)
     importe = db.Column(db.Numeric(14, 2), nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
 
@@ -240,7 +241,37 @@ class ComunidadVoto(db.Model):
     __table_args__ = (UniqueConstraint("votacion_id", "unidad_id", name="uq_com_voto_votacion_unidad"),)
 
 
+class ComunidadSancion(db.Model):
+    """A warning or fine given to a unit, with its date and reason: the same record for everyone."""
+    __tablename__ = "com_sanciones"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False, index=True)
+    unidad_id = db.Column(db.Integer, db.ForeignKey("com_unidades.id"), nullable=False, index=True)
+    tipo = db.Column(db.String(20), nullable=False, default="apercibimiento")
+    motivo = db.Column(db.String(300), nullable=False)
+    importe = db.Column(db.Numeric(14, 2), nullable=True)
+    fecha = db.Column(db.Date, nullable=False)
+    estado = db.Column(db.String(20), nullable=False, default="vigente")
+    registrada_por = db.Column(db.Integer, nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+
+class ComunidadEnlaceConsejo(db.Model):
+    """A read-only link for the owners' council. Only a hash of the secret is kept."""
+    __tablename__ = "com_enlaces_consejo"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False, index=True)
+    token_hash = db.Column(db.String(64), nullable=False, unique=True)
+    estado = db.Column(db.String(20), nullable=False, default="activo")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+
 TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__table__,
           ComunidadReclamo.__table__, ComunidadAviso.__table__, ComunidadLiquidacion.__table__,
           ComunidadGasto.__table__, ComunidadCargo.__table__, ComunidadPago.__table__,
-          ComunidadEspacio.__table__, ComunidadReserva.__table__, ComunidadVotacion.__table__, ComunidadVoto.__table__)
+          ComunidadEspacio.__table__, ComunidadReserva.__table__, ComunidadVotacion.__table__, ComunidadVoto.__table__,
+          ComunidadSancion.__table__, ComunidadEnlaceConsejo.__table__)

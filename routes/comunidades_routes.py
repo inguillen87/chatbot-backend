@@ -389,3 +389,52 @@ def ver_expensa_de_unidad(current_user, comunidad_id, liquidacion_id, unidad_id,
     if denied:
         return denied
     return _run(lambda: expensas.expensa_de_unidad(db.session, tenant_id, comunidad_id, liquidacion_id, unidad_id))
+
+
+@comunidades_bp.get("/<int:comunidad_id>/transparencia")
+@token_requerido
+def ver_transparencia(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_transparencia as transparencia
+    return _vida(current_user, actor_principal, lambda t: {
+        "sanciones": transparencia.sanciones(db.session, t, comunidad_id),
+        "enlace_consejo_activo": transparencia.enlace_activo(db.session, t, comunidad_id)}, write=False, commit=False)
+
+
+@comunidades_bp.post("/<int:comunidad_id>/sanciones")
+@token_requerido
+def crear_sancion(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_transparencia as transparencia
+    autor = getattr(actor_principal or current_user, "id", None)
+    return _vida(current_user, actor_principal, lambda t: transparencia.registrar_sancion(db.session, t, comunidad_id, _body(), autor_id=autor))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/sanciones/<int:sancion_id>/anular")
+@token_requerido
+def anular_sancion(current_user, comunidad_id, sancion_id, actor_principal=None):
+    from services import comunidades_transparencia as transparencia
+    return _vida(current_user, actor_principal, lambda t: transparencia.anular_sancion(db.session, t, comunidad_id, sancion_id))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/consejo/enlace")
+@token_requerido
+def crear_enlace_consejo(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_transparencia as transparencia
+    return _vida(current_user, actor_principal, lambda t: transparencia.crear_enlace_consejo(db.session, t, comunidad_id))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/consejo/enlace/revocar")
+@token_requerido
+def revocar_enlace_consejo(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_transparencia as transparencia
+    return _vida(current_user, actor_principal, lambda t: transparencia.revocar_enlace_consejo(db.session, t, comunidad_id))
+
+
+@comunidades_bp.get("/consejo/<token>")
+def vista_consejo(token):
+    """Public, read-only: whoever holds a live link sees the council page. No session, no personal data."""
+    from services import comunidades_transparencia as transparencia
+    response, status = _run(lambda: transparencia.vista_consejo(db.session, token))
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Robots-Tag"] = "noindex, nofollow"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response, status

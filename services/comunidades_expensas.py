@@ -114,7 +114,7 @@ def _retotalizar(session, liquidacion):
 
 def agregar_gasto(session, tenant_id: int, comunidad_id: int, liquidacion_id: int, data: dict) -> dict:
     liquidacion = _borrador(session, tenant_id, comunidad_id, liquidacion_id)
-    if not isinstance(data, dict) or set(data) - {"concepto", "rubro", "tipo", "proveedor", "comprobante", "importe"}:
+    if not isinstance(data, dict) or set(data) - {"concepto", "rubro", "tipo", "proveedor", "comprobante", "comprobante_url", "importe"}:
         raise ComunidadError("gasto_campo_invalido")
     rubro, tipo = data.get("rubro", "otros"), data.get("tipo", "ordinario")
     if rubro not in RUBROS or tipo not in TIPOS_GASTO:
@@ -124,8 +124,14 @@ def agregar_gasto(session, tenant_id: int, comunidad_id: int, liquidacion_id: in
         proveedor, comprobante = _text(data.get("proveedor") or None, 200), _text(data.get("comprobante") or None, 80)
     except ComunidadError:
         raise ComunidadError("gasto_campo_invalido") from None
+    enlace = data.get("comprobante_url") or None
+    # Only a plain https link to the receipt: nothing else is stored or fetched.
+    if enlace is not None and (not isinstance(enlace, str) or len(enlace) > 500
+                               or not re.fullmatch(r"https://[^\s<>\"']{4,}", enlace.strip())):
+        raise ComunidadError("gasto_campo_invalido")
     session.add(ComunidadGasto(tenant_id=tenant_id, comunidad_id=comunidad_id, liquidacion_id=liquidacion.id,
         concepto=concepto, rubro=rubro, tipo=tipo, proveedor=proveedor, comprobante=comprobante,
+        comprobante_url=enlace.strip() if enlace else None,
         importe=importe(data.get("importe"))))
     session.flush()
     _retotalizar(session, liquidacion)
@@ -246,7 +252,7 @@ def ver_liquidacion(session, tenant_id: int, comunidad_id: int, liquidacion_id: 
         **_cabecera(liquidacion), "total": str(total.quantize(CENT)), "aviso": aviso,
         "comparacion": _comparacion(session, tenant_id, liquidacion, total, por_rubro),
         "gastos": [{"id": g.id, "concepto": g.concepto, "rubro": g.rubro, "tipo": g.tipo, "proveedor": g.proveedor,
-                    "comprobante": g.comprobante, "importe": _m(g.importe)} for g in gastos],
+                    "comprobante": g.comprobante, "comprobante_url": g.comprobante_url, "importe": _m(g.importe)} for g in gastos],
         "por_rubro": [{"rubro": key, "importe": _m(value)} for key, value in sorted(por_rubro.items(), key=lambda kv: -kv[1])],
         "cargos": [{"unidad_id": u.id, "unidad": u.codigo,
                     "coeficiente": None if u.coeficiente is None else str(u.coeficiente),
