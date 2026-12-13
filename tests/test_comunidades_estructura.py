@@ -119,3 +119,29 @@ def test_super_admin_works_on_one_named_organization_and_never_without_naming_it
     theirs = panel.client.get("/api/v1/comunidades?tenant_slug=" + other.slug, headers=panel.auth).get_json()
     assert theirs["comunidades"] == []
     assert panel.client.get(f"/api/v1/comunidades/{community}?tenant_slug=" + other.slug, headers=panel.auth).status_code == 404
+
+
+def test_an_organization_of_the_line_is_presented_as_its_own_type(panel):
+    from routes.comunidades_routes import comunidades_bp
+    from services.comunidades_rubro import ensure_comunidades_rubros, is_comunidades, requested_line
+    from services.organization_type_presentation import organization_type_descriptor
+    panel.app.register_blueprint(comunidades_bp)
+    service.ensure_schema(db.engine)
+    ensure_comunidades_rubros(db.session)
+    db.session.commit()
+    assert all(requested_line(name) for name in ("comunidad", "Comunidades", " consorcios "))
+    assert not any(requested_line(name) for name in ("municipio", "pyme", "colegio", "", None, 3))
+    assert organization_type_descriptor("municipio")["organization_type_label"] == "Gobierno"
+    assert organization_type_descriptor("municipio", "comunidades")["organization_type_label"] == "Comunidades"
+    tenant = TenantProfile.query.order_by(TenantProfile.id).first()
+    kind, slug = tenant.tipo, tenant.slug
+    listed = panel.client.get("/api/v1/comunidades?tenant_slug=" + slug, headers=panel.auth).get_json()
+    assert listed["organizacion"] == {"nombre": tenant.nombre, "slug": slug, "linea_comunidades": False}
+    assert panel.client.post("/api/v1/comunidades/organizacion/linea").status_code in (401, 403)
+    assert panel.client.post("/api/v1/comunidades/organizacion/linea", headers=panel.auth).status_code == 403
+    marked = panel.client.post("/api/v1/comunidades/organizacion/linea?tenant_slug=" + slug, headers=panel.auth)
+    assert marked.status_code == 201 and marked.get_json()["organizacion"]["linea_comunidades"] is True
+    db.session.expire_all()
+    tenant = db.session.get(TenantProfile, tenant.id)
+    # The line is a label on top: the engine the organization already runs on is untouched.
+    assert is_comunidades(tenant) and tenant.tipo == kind and tenant.configuracion["tenant_line"] == "comunidades"

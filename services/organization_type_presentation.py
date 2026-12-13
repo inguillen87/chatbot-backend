@@ -6,8 +6,15 @@ CONTRACT = 'organization.type_label.v1'
 LABELS = {'municipio': 'Gobierno', 'colegio': 'Educación', 'pyme': 'Empresa'}
 
 
-def organization_type_descriptor(value):
-    """Unknown types remain unknown; this descriptor never grants access."""
+def organization_type_descriptor(value, vertical=None):
+    """Unknown types remain unknown; this descriptor never grants access.
+
+    An organization of the communities line is presented as its own type even
+    though it shares the claims engine of government organizations.
+    """
+    if str(vertical or '').strip().lower() == 'comunidades':
+        return {'organization_type_label_contract': CONTRACT, 'organization_type_label': 'Comunidades',
+                'organization_line': 'comunidades'}
     kind = normalize_tenant_type(value, default='')
     return {'organization_type_label_contract': CONTRACT,
             'organization_type_label': LABELS.get(kind)}
