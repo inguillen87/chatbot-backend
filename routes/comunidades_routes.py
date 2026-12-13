@@ -134,3 +134,22 @@ def unidades(current_user, comunidad_id, actor_principal=None):
         return denied
     return _run(lambda: service.cargar_unidades(db.session, tenant_id, comunidad_id, _body().get("unidades")),
                 commit=True)
+
+
+@comunidades_bp.post("/<int:comunidad_id>/personas")
+@token_requerido
+def personas(current_user, comunidad_id, actor_principal=None):
+    tenant_id, denied = _context(current_user, actor_principal, write=True)
+    if denied:
+        return denied
+    return _run(lambda: service.cargar_personas(db.session, tenant_id, comunidad_id, _body().get("personas")),
+                commit=True)
+
+
+@comunidades_bp.post("/<int:comunidad_id>/personas/<int:persona_id>/baja")
+@token_requerido
+def baja_persona(current_user, comunidad_id, persona_id, actor_principal=None):
+    tenant_id, denied = _context(current_user, actor_principal, write=True)
+    if denied:
+        return denied
+    return _run(lambda: service.dar_de_baja_persona(db.session, tenant_id, comunidad_id, persona_id), commit=True)
