@@ -73,7 +73,11 @@ def schema_status():
         return _error(exc.code, exc.status)
     from services.comunidades import schema_status as status_of
     tables = status_of(db.engine)
-    return response({"contract": CONTRACT, "ok": True, "ready": all(tables.values()), "tables": tables})
+    # Where this runtime is connected, so the module's tables are created in the right place.
+    # Server name and database name only: never the user, the password or the full URL.
+    url = db.engine.url
+    return response({"contract": CONTRACT, "ok": True, "ready": all(tables.values()), "tables": tables,
+                     "database": {"host": url.host, "name": url.database}})
 
 
 @comunidades_admin_bp.post("/esquema")
