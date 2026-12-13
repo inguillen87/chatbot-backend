@@ -95,3 +95,27 @@ def test_panel_api_requires_a_signed_in_panel_user(panel):
     assert panel.client.post("/api/v1/comunidades", json={"nombre": "X"}).status_code in (401, 403)
     assert panel.client.post("/api/v1/comunidades/1/unidades", json={"unidades": [{"codigo": "1"}]}).status_code in (401, 403)
     assert Comunidad.query.count() == 0
+
+
+def test_super_admin_works_on_one_named_organization_and_never_without_naming_it(panel):
+    from routes.comunidades_routes import comunidades_bp
+    panel.app.register_blueprint(comunidades_bp)
+    service.ensure_schema(db.engine)
+    tenant = TenantProfile.query.order_by(TenantProfile.id).first()
+    other = TenantProfile.query.order_by(TenantProfile.id.desc()).first()
+    assert tenant.slug and other.slug and tenant.id != other.id
+    assert panel.client.get("/api/v1/comunidades", headers=panel.auth).status_code == 403
+    assert panel.client.get("/api/v1/comunidades?tenant_slug=no-existe", headers=panel.auth).status_code == 403
+    assert panel.client.get("/api/v1/comunidades?tenant_slug=../x", headers=panel.auth).status_code == 403
+    made = panel.client.post("/api/v1/comunidades?tenant_slug=" + tenant.slug, headers=panel.auth,
+                             json={"nombre": "Edificio Demo"})
+    assert made.status_code == 201, made.get_json()
+    community = made.get_json()["comunidad"]["id"]
+    loaded = panel.client.post(f"/api/v1/comunidades/{community}/unidades?tenant_slug=" + tenant.slug,
+                               headers=panel.auth, json={"unidades": [{"codigo": "1A", "coeficiente": "50"}]})
+    assert loaded.status_code == 201 and loaded.get_json()["creadas"] == 1
+    mine = panel.client.get("/api/v1/comunidades?tenant_slug=" + tenant.slug, headers=panel.auth).get_json()
+    assert [c["nombre"] for c in mine["comunidades"]] == ["Edificio Demo"] and mine["comunidades"][0]["unidades"] == 1
+    theirs = panel.client.get("/api/v1/comunidades?tenant_slug=" + other.slug, headers=panel.auth).get_json()
+    assert theirs["comunidades"] == []
+    assert panel.client.get(f"/api/v1/comunidades/{community}?tenant_slug=" + other.slug, headers=panel.auth).status_code == 404

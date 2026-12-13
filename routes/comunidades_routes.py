@@ -1,17 +1,22 @@
 """Panel API for the communities line: an organization's communities and units."""
 from __future__ import annotations
 
+import re
+
 from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy.exc import OperationalError, ProgrammingError
 
 from models import TenantProfile, db
 from services import comunidades as service
 from utils.auth_helpers import auth_tenant_for_user, token_requerido
-from utils.roles import ROLE_EMPLEADO, ROLE_SUPERADMIN, ROLE_TENANT_ADMIN, canonical_role
+from utils.roles import (
+    ROLE_EMPLEADO, ROLE_SUPERADMIN, ROLE_TENANT_ADMIN, canonical_role, is_authorized_superadmin_user,
+)
 
 comunidades_bp = Blueprint("comunidades", __name__, url_prefix="/api/v1/comunidades")
 _WRITERS = {ROLE_TENANT_ADMIN, ROLE_SUPERADMIN}
 _READERS = _WRITERS | {ROLE_EMPLEADO}
+_SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
 
 
 def _error(code, status):
@@ -24,10 +29,18 @@ def _context(current_user, actor_principal, *, write):
     role = canonical_role(getattr(actor, "rol", None))
     if role not in (_WRITERS if write else _READERS):
         return None, _error("comunidades_permiso_requerido", 403)
-    try:
-        tenant = auth_tenant_for_user(actor)
-    except Exception:
-        tenant = None
+    if role == ROLE_SUPERADMIN:
+        # Platform support works on one explicitly named organization, as itself.
+        slug = request.args.get("tenant_slug", "")
+        if (not is_authorized_superadmin_user(actor) or not isinstance(slug, str)
+                or not _SLUG.fullmatch(slug)):
+            return None, _error("comunidades_organizacion_requerida", 403)
+        tenant = TenantProfile.query.filter_by(slug=slug).one_or_none()
+    else:
+        try:
+            tenant = auth_tenant_for_user(actor)
+        except Exception:
+            tenant = None
     if tenant is None or getattr(tenant, "is_active", True) is False:
         return None, _error("comunidades_organizacion_requerida", 403)
     return int(tenant.id), None
