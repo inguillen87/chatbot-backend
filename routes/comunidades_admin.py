@@ -28,6 +28,9 @@ def _rows():
     return [{"id": row.id, "clave": row.clave, "nombre": row.nombre, "padre_id": row.padre_id} for row in rows]
 
 
+# The panel signs in with a cookie, and browsers send no Origin on a same-origin GET:
+# the read is also offered as POST so the cookie path can prove its origin.
+@comunidades_admin_bp.post("/rubro/estado")
 @comunidades_admin_bp.get("/rubro")
 def status():
     try:
@@ -61,6 +64,7 @@ def ensure():
     return response({"contract": CONTRACT, "ok": True, "ready": True, "created": new, "rubros": _rows()})
 
 
+@comunidades_admin_bp.post("/esquema/estado")
 @comunidades_admin_bp.get("/esquema")
 def schema_status():
     try:
