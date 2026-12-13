@@ -291,3 +291,14 @@ def registrar_pago(current_user, comunidad_id, actor_principal=None):
 def anular_pago(current_user, comunidad_id, pago_id, actor_principal=None):
     return _dinero(current_user, actor_principal, "comunidad_pago_anulado", lambda tenant_id, actor:
                    expensas.anular_pago(db.session, tenant_id, comunidad_id, pago_id))
+
+
+@comunidades_bp.get("/<int:comunidad_id>/unidades/<int:unidad_id>/vecino")
+@token_requerido
+def vista_vecino(current_user, comunidad_id, unidad_id, actor_principal=None):
+    """What the neighbour of this unit is told in a conversation, for the administration to preview."""
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    from services import comunidades_vecino
+    return _run(lambda: {"vista": comunidades_vecino.vista(db.session, tenant_id, comunidad_id, unidad_id)})

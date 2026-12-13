@@ -150,3 +150,36 @@ def test_expenses_over_http_are_audited(panel):
     assert seen["liquidaciones"][0]["periodo"] == "2026-11" and seen["cuenta"]["totales"]["a_cobrar"] == "400.50"
     events = {e.event_type for e in AuditEvent.query.filter(AuditEvent.event_type.like("comunidad_%"))}
     assert {"comunidad_liquidacion_abierta", "comunidad_gasto_agregado", "comunidad_liquidacion_emitida", "comunidad_pago_registrado"} <= events
+
+
+def test_what_the_neighbour_is_told_matches_the_books(panel):
+    from services import comunidades_vecino as vecino
+    first, second, torre = _torre(("50", "30", "20"))
+    assert vecino.dinero("1234567.5", "ARS") == "$ 1.234.567,50" and vecino.dinero("-50", "USD") == "-US$ 50,00"
+    ids = {u["codigo"]: u["id"] for u in service.detalle(db.session, first, torre)["unidades"]}
+    empty = vecino.vista(db.session, first, torre, ids["U1"])
+    assert "todavía no hay expensas" in empty["mensajes"][0]["texto"] and len(empty["mensajes"][0]["botones"]) == 3
+    for periodo, monto in (("2026-10", "1000"), ("2026-11", "1500")):
+        lid = expensas.abrir_liquidacion(db.session, first, torre, {"periodo": periodo, "vencimiento": "2026-12-10"})["liquidacion"]["id"]
+        expensas.agregar_gasto(db.session, first, torre, lid, {"concepto": "Sueldo", "rubro": "sueldos_y_cargas", "importe": "800"})
+        expensas.agregar_gasto(db.session, first, torre, lid, {"concepto": "Ascensor", "rubro": "ascensores", "importe": str(int(monto) - 800)})
+        seen = expensas.emitir(db.session, first, torre, lid)["liquidacion"]
+    assert seen["comparacion"]["periodo"] == "2026-10" and seen["comparacion"]["variacion_pct"] == "50.0"
+    assert seen["comparacion"]["cambios"] == [{"rubro": "ascensores", "diferencia": "500.00"}]
+    expensas.registrar_pago(db.session, first, torre, {"unidad": "U2", "importe": "750"})
+    expensas.registrar_pago(db.session, first, torre, {"unidad": "U3", "importe": "600"})
+    db.session.commit()
+    debe = vecino.vista(db.session, first, torre, ids["U1"], hoy=date(2026, 12, 13))
+    assert debe["saldo"] == "1250.00"
+    assert debe["mensajes"][0]["texto"] == "Torre Expensas, unidad U1: tenés $ 1.250,00 para pagar.\nVenció el 10 de diciembre."
+    explicada = debe["mensajes"][1]["texto"]
+    assert "Tu expensa de noviembre de 2026: $ 750,00." in explicada and "Sueldos del personal: $ 800,00" in explicada
+    assert explicada.endswith("Es 50,0 % más que en octubre de 2026, sobre todo por ascensores.")
+    assert "estás al día" in vecino.vista(db.session, first, torre, ids["U2"])["mensajes"][0]["texto"]
+    assert "$ 100,00 a favor" in vecino.vista(db.session, first, torre, ids["U3"])["mensajes"][0]["texto"]
+    with pytest.raises(service.ComunidadError, match="unidad_no_encontrada"):
+        vecino.vista(db.session, second, torre, ids["U1"])
+    q = "?tenant_slug=" + db.session.get(TenantProfile, first).slug
+    url = f"/api/v1/comunidades/{torre}/unidades/{ids['U1']}/vecino"
+    assert panel.client.get(url).status_code in (401, 403)
+    assert panel.client.get(url + q, headers=panel.auth).get_json()["vista"]["unidad"] == "U1"
