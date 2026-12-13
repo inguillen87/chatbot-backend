@@ -20,6 +20,24 @@ CATEGORIAS = ("Mantenimiento", "Ascensor", "Limpieza", "Seguridad", "Ruidos y co
 MAX_CUERPO = 4000
 
 
+_TEMAS = (("Ascensor", ("ascensor",)),
+          ("Ruidos y convivencia", ("ruido", "musica", "fiesta", "perro", "mascota", "ladr", "grit", "pelea", "humo",
+                                    "basura en el pasillo", "estacion", "mal estacionad")),
+          ("Filtraciones y humedad", ("filtra", "humedad", "gote", "perdida", "cano", "inund", "agua", "cloaca")),
+          ("Seguridad", ("porton", "cerradura", "robo", "camara", "alarma", "extrano", "puerta de entrada", "portero")),
+          ("Limpieza", ("limpieza", "sucio", "basura", "olor", "residuo")),
+          ("Espacios comunes", ("sum", "parrilla", "pileta", "plaza", "plazoleta", "juegos", "gimnasio", "cancha", "jardin")),
+          ("Mantenimiento", ("luz", "lampara", "foco", "roto", "rota", "romp", "pintura", "vidrio", "no funciona", "no anda")),
+          ("Administración", ("expensa", "pago", "recibo", "liquidacion", "administra")))
+
+
+def clasificar(texto) -> str:
+    """The topic of a claim from the neighbour's own words, so nobody has to pick it from a list."""
+    import unicodedata
+    plano = "".join(c for c in unicodedata.normalize("NFD", str(texto or "").lower()) if unicodedata.category(c) != "Mn")
+    return next((tema for tema, palabras in _TEMAS if any(p in plano for p in palabras)), "Otro")
+
+
 def _abierto(estado) -> bool:
     return str(estado or "").strip().lower() not in CERRADOS
 
@@ -44,11 +62,14 @@ def registrar_reclamo(session, tenant_id: int, comunidad_id: int, data: dict, *,
     organization, so inbox, assignment, map and analytics see it as usual.
     """
     comunidad = _comunidad(session, tenant_id, comunidad_id)
-    if not isinstance(data, dict) or set(data) - {"asunto", "descripcion", "categoria", "unidad", "persona_id"}:
+    if not isinstance(data, dict) or set(data) - {"asunto", "descripcion", "categoria", "unidad", "persona_id", "foto", "origen"}:
         raise ComunidadError("reclamo_campo_invalido")
     asunto = _text(data.get("asunto"), 200, required=True)
     descripcion = data.get("descripcion") or ""
-    categoria = data.get("categoria") or "Otro"
+    categoria = data.get("categoria") or clasificar(f"{asunto} {data.get('descripcion') or ''}")
+    foto, origen = data.get("foto"), data.get("origen", "panel")
+    if (foto is not None and (not isinstance(foto, str) or not 1 <= len(foto) <= 255)) or origen not in ("panel", "canal"):
+        raise ComunidadError("reclamo_campo_invalido")
     if not isinstance(descripcion, str) or len(descripcion) > MAX_CUERPO or categoria not in CATEGORIAS:
         raise ComunidadError("reclamo_campo_invalido")
     unidad = _unidad(session, tenant_id, comunidad.id, data.get("unidad"))
@@ -66,7 +87,8 @@ def registrar_reclamo(session, tenant_id: int, comunidad_id: int, data: dict, *,
         "tenant_id": tenant_id, "municipio_id": getattr(tenant, "municipio_id", None),
         "asunto": asunto, "categoria": categoria, "pregunta": descripcion.strip() or asunto,
         "direccion": ", ".join(part for part in (comunidad.direccion, comunidad.localidad) if part) or None,
-        "detalles": lugar, "canal_ingreso": "Panel", "estado": "nuevo",
+        "detalles": lugar, "canal_ingreso": "Panel" if origen == "panel" else "WhatsApp", "estado": "nuevo",
+        "foto_url_directa": foto,
         "nombre_vecino": persona.nombre if persona else None,
         "telefono_vecino": persona.telefono if persona else None,
         "email_vecino": persona.email if persona else None,
@@ -81,9 +103,10 @@ def registrar_reclamo(session, tenant_id: int, comunidad_id: int, data: dict, *,
     if ticket is None or getattr(ticket, "id", None) is None:
         raise ComunidadError("reclamo_no_creado", 503)
     session.add(ComunidadReclamo(tenant_id=tenant_id, ticket_id=ticket.id, comunidad_id=comunidad_pk,
-                                 unidad_id=unidad_pk, persona_id=persona_pk, origen="panel"))
+                                 unidad_id=unidad_pk, persona_id=persona_pk, origen=origen))
     session.flush()
-    return {"reclamo": {"ticket_id": ticket.id, "nro_ticket": ticket.nro_ticket, "estado": ticket.estado}}
+    return {"reclamo": {"ticket_id": ticket.id, "nro_ticket": ticket.nro_ticket, "estado": ticket.estado,
+                        "categoria": categoria}}
 
 
 def ubicar_reclamo_por_telefono(session, tenant_id: int, ticket_id: int, telefono) -> bool:

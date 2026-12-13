@@ -114,20 +114,50 @@ def test_the_neighbour_conversation_books_votes_claims_and_hands_over(panel):
     assert "quedó registrado" in say("voto_1", step["estado"])["mensajes"][0]["texto"]
     assert vida.votaciones(db.session, first, torre)[0]["participacion_pct"] == "20.00"
 
-    # By phone: one unit goes straight in; two units are asked which; an unknown number goes to a person.
-    assert chat.responder_por_telefono(db.session, first, "+54 9 11 5555 0103", "hola", hoy=HOY)["estado"] == {"unidad": f"{torre}-{ids['U3']}"}
+    # The phone number is the identity: nobody is asked who they are.
+    one = chat.responder_por_telefono(db.session, first, "+54 9 11 5555 0103", "hola", hoy=HOY)
+    assert one["mensajes"][0]["texto"].startswith("Hola, Leo. Soy el asistente de Torre Vida.") and one["derivar"] is False
     two = chat.responder_por_telefono(db.session, first, "5491155550101", "hola", hoy=HOY)
-    assert len(two["mensajes"][0]["botones"]) == 2 and two["estado"] == {}
-    picked = chat.responder_por_telefono(db.session, first, "5491155550101", two["mensajes"][0]["botones"][1]["id"], hoy=HOY)
-    assert picked["estado"]["unidad"] == f"{torre}-{ids['U2']}"
-    assert chat.responder_por_telefono(db.session, first, "5491100000000", "hola")["derivar"] is True
+    assert two["mensajes"][0]["texto"].startswith("Hola, Ana. Así están tus unidades:") and "unidad U1" in two["mensajes"][0]["texto"] \
+        and "unidad U2" in two["mensajes"][0]["texto"]
+    ask = chat.responder_por_telefono(db.session, first, "5491155550101", "quiero votar", hoy=HOY)
+    assert [b["titulo"] for b in ask["mensajes"][0]["botones"]] == ["U1", "U2"] and ask["estado"] == {"pendiente": "vecino_votar"}
+    picked = chat.responder_por_telefono(db.session, first, "5491155550101", ask["mensajes"][0]["botones"][1]["id"], ask["estado"], hoy=HOY)
+    assert picked["estado"]["unidad"] == f"{torre}-{ids['U2']}" and picked["estado"]["paso"] == "voto"
+    unknown = chat.responder_por_telefono(db.session, first, "5491100000000", "hola")
+    assert unknown["derivar"] is True and "no está asociado" in unknown["mensajes"][0]["texto"]
     assert chat.responder_por_telefono(db.session, second, "5491155550103", "hola")["derivar"] is True
+
+    # A photo starts a claim; the topic comes from the neighbour's own words; a full sentence is not asked twice.
+    before = MunicipioTicket.query.filter_by(tenant_id=first).count()
+    photo = chat.responder_por_telefono(db.session, first, "5491155550103", "", foto="whatsapp-media:abc", hoy=HOY)
+    assert "Recibí la foto" in photo["mensajes"][0]["texto"] and photo["estado"]["foto"] == "whatsapp-media:abc"
+    filed = chat.responder_por_telefono(db.session, first, "5491155550103", "El vecino del 2 tiene los perros sueltos en el pasillo", photo["estado"], hoy=HOY)
+    assert "con tu foto en «Ruidos y convivencia»" in filed["mensajes"][0]["texto"]
+    last = MunicipioTicket.query.filter_by(tenant_id=first).order_by(MunicipioTicket.id.desc()).first()
+    assert last.foto_url_directa == "whatsapp-media:abc" and last.canal_ingreso == "WhatsApp" and last.nombre_vecino == "Leo Demo"
+    direct = chat.responder_por_telefono(db.session, first, "5491155550103", "Hay un caño roto que pierde agua en la cochera", hoy=HOY)
+    assert "«Filtraciones y humedad»" in direct["mensajes"][0]["texto"]
+    assert MunicipioTicket.query.filter_by(tenant_id=first).count() == before + 2
+    from services.comunidades_operacion import clasificar
+    assert [clasificar(t) for t in ("música alta toda la noche", "se rompió un juego de la plazoleta", "no anda el ascensor", "hola")] == [
+        "Ruidos y convivencia", "Espacios comunes", "Ascensor", "Otro"]
+    assert chat.etiquetas(["Parrilla de la terraza", "SUM"]) == ["Parrilla", "SUM"]
+    assert chat.etiquetas(["Cancha de tenis del norte", "Cancha de tenis del sur"]) == ["1. Cancha de tenis", "2. Cancha de tenis"]
+    assert all(len(t) <= 20 for t in chat.etiquetas(["Supercalifragilisticoespialidoso", "Salón de usos múltiples del primer piso"]))
+
+    # WhatsApp in and out.
+    assert chat.a_whatsapp(one["mensajes"][0])["interactive"]["action"]["buttons"][0]["reply"] == {"id": "vecino_saldo", "title": "Mis expensas"}
+    assert chat.a_whatsapp({"texto": "ok", "botones": []}) == {"type": "text", "text": {"body": "ok", "preview_url": False}}
+    assert chat.de_whatsapp({"type": "interactive", "interactive": {"button_reply": {"id": "voto_1"}}})["entrada"] == "voto_1"
+    assert chat.de_whatsapp({"type": "image", "image": {"id": "M1", "caption": "caño roto"}}) == {"entrada": "caño roto", "foto": "whatsapp-media:M1"}
+    assert chat.de_whatsapp({"type": "sticker"}) == {"entrada": "", "foto": None}
 
     q = "?tenant_slug=" + db.session.get(TenantProfile, first).slug
     url = f"/api/v1/comunidades/{torre}/unidades/{ids['U3']}/conversacion"
     assert panel.client.post(url, json={"entrada": "hola"}).status_code in (401, 403)
     sim = panel.client.post(url + q, headers=panel.auth, json={"entrada": "El timbre no anda en mi piso", "estado": {"paso": "reclamo_texto"}})
     assert "Simulación" in sim.get_json()["respuesta"]["mensajes"][0]["texto"]
-    assert MunicipioTicket.query.filter_by(tenant_id=first).count() == 1
+    assert MunicipioTicket.query.filter_by(tenant_id=first).count() == before + 2
     seen = panel.client.get(f"/api/v1/comunidades/{torre}/vida" + q, headers=panel.auth).get_json()
     assert seen["espacios"][0]["nombre"] == "Parrilla" and seen["votaciones"][0]["pregunta"] == "¿Cambiamos el portero?"

@@ -370,5 +370,6 @@ def simular_conversacion(current_user, comunidad_id, unidad_id, actor_principal=
     def work(tenant_id):
         body = _body()
         return {"respuesta": conversacion.responder(db.session, tenant_id, comunidad_id, unidad_id, body.get("entrada"),
-                                                    body.get("estado"), simular=True)}
+                                                    body.get("estado"), simular=True,
+                                                    foto="foto-de-prueba" if body.get("foto") is True else None)}
     return _vida(current_user, actor_principal, work, write=False, commit=False)
