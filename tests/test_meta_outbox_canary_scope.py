@@ -160,3 +160,37 @@ def test_outbound_hold_can_stage_but_cannot_claim_or_send(isolated):
     assert "canary_scope_digest" in _attempt(receipt).payload_json
     assert worker.dispatch_next_whatsapp_outbound_attempt().status == "idle"
     assert _attempt(receipt).status == "pending" and env.calls["post"] == []
+
+
+def test_open_number_answers_an_unlisted_contact_and_narrowing_stops_pending_replies(isolated):
+    """The database admission of a number widens who it may answer; narrowing it kills queued replies."""
+    from services.meta_sender_admission import set_sender_admission
+    env = isolated
+    _change_scope(env, "contact")  # the writer is no longer on the configured list
+    with pytest.raises(MetaRuntimeError, match="meta_outbox_canary_recipient_denied"):
+        _stage(env)
+    db.session.rollback()
+    set_sender_admission(db.session, sender_id=env.sender.id, tenant_id=env.tenant.id, mode="open")
+    db.session.commit()
+    receipt = _stage(env)
+    envelope = deepcopy(_attempt(receipt).payload_json)
+    assert len(envelope["canary_scope_digest"]) == 64 and envelope["message"]["to"] == CONTACT
+    result = worker.dispatch_next_whatsapp_outbound_attempt(tenant_id=env.tenant.id)
+    assert result.status == "accepted" and env.calls["post"][0]["json"]["to"] == CONTACT
+
+
+def test_reply_queued_while_open_is_not_sent_after_the_number_returns_to_canary(isolated):
+    from services.meta_sender_admission import set_sender_admission
+    env = isolated
+    _change_scope(env, "contact")
+    set_sender_admission(db.session, sender_id=env.sender.id, tenant_id=env.tenant.id, mode="open")
+    db.session.commit()
+    receipt = _stage(env)
+    claim = queue.claim_next_whatsapp_outbound_attempt(tenant_id=env.tenant.id, providers=("meta",))
+    assert claim is not None
+    set_sender_admission(db.session, sender_id=env.sender.id, tenant_id=env.tenant.id, mode="canary")
+    db.session.commit()
+    starts = []
+    result = outbox.dispatch_meta_outbound_claim(claim, on_post_started=lambda: starts.append(True))
+    assert result.status == "dead" and starts == [] and env.calls["post"] == []
+    assert _attempt(receipt).status == "dead"

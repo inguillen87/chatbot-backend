@@ -28,6 +28,7 @@ from models import WhatsAppInboundTurn, WhatsAppOutboundAttempt
 from services import meta_whatsapp_cloud as cloud
 from services.meta_contact_phone_resolver import phone_contact_resolver
 from services.channel_session_identity import stage_meta_channel_session_identity
+from services.meta_sender_admission import sender_admission_open
 from services.meta_whatsapp_credentials import meta_id
 from services.meta_whatsapp_runtime import APP_SECRETS_KEY, MetaOutboundRuntime
 from services.meta_whatsapp_webhook import _unique_pairs, parse_webhook, verify_signature
@@ -398,12 +399,19 @@ def stage_meta_webhook_batch(session: Session, transaction: SessionTransaction, 
                 allow_sandbox_content=True)
             if not events:
                 raise MetaBatchAdmissionError("meta_batch_empty")
+            open_numbers = {}
             for item in events:
                 tenant, contacts = canary_scope[(item.sender.waba_id, item.sender.phone_number_id)]
                 # Inbound `from` and status `recipient_id` both describe the
                 # contact. Neither the business phone ID nor opaque IDs suffice.
-                if (item.sender.tenant_id != tenant or item.contact_identity is not None
-                        or item.contact not in contacts):
+                if item.sender.tenant_id != tenant or item.contact_identity is not None:
+                    raise MetaBatchAdmissionError("meta_batch_canary_contact_denied")
+                # A number marked open in the database serves any contact; a canary
+                # number keeps its configured list. Read once per number per batch.
+                number = (item.sender.waba_id, item.sender.phone_number_id)
+                if number not in open_numbers:
+                    open_numbers[number] = sender_admission_open(session, item.sender)
+                if item.contact not in contacts and not open_numbers[number]:
                     raise MetaBatchAdmissionError("meta_batch_canary_contact_denied")
             payloads, streams = {}, {}
             for item in events:
@@ -425,6 +433,12 @@ def stage_meta_webhook_batch(session: Session, transaction: SessionTransaction, 
             owners = _lock_scopes(session, bindings, runtime)
             if meta_callback_recipient_scope(runtime.config, app_id) != canary_scope:
                 raise MetaBatchAdmissionError("meta_batch_canary_scope_retired")
+            # The number rows are locked now: an admission that was narrowed back
+            # to canary while this batch waited must not be served as open.
+            for binding in bindings.values():
+                number = (binding.sender.waba_id, binding.sender.phone_number_id)
+                if open_numbers.get(number) and not sender_admission_open(session, binding.sender):
+                    raise MetaBatchAdmissionError("meta_batch_canary_scope_retired")
             # Verify that a config replacement did not silently retire this RAW
             # signature while remote GETs/lock waits were in flight.
             current = runtime.config.get(APP_SECRETS_KEY)
