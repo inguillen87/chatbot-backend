@@ -391,12 +391,22 @@ def _recipient_canary_scope(identity, source, *, required=False):
     except MetaBatchAdmissionError:
         raise MetaRuntimeError("meta_outbox_canary_scope_retired") from None
     allowed = scope.get((identity.waba_id, identity.phone_number_id))
-    if (allowed is None or allowed[0] != identity.tenant_id
-            or source["recipient"] not in allowed[1]):
+    if allowed is None or allowed[0] != identity.tenant_id:
         raise MetaRuntimeError("meta_outbox_canary_recipient_denied")
+    contacts = sorted(allowed[1])
+    if source["recipient"] not in allowed[1]:
+        # Outside the configured list only a number marked open in the database
+        # may answer. Its digest names the open scope, so narrowing the number
+        # back to canary invalidates every reply still waiting to be sent.
+        from models import db
+        from services.meta_sender_admission import OPEN_CONTACTS, sender_admission_open
+        with db.session.no_autoflush:
+            if not sender_admission_open(db.session, identity):
+                raise MetaRuntimeError("meta_outbox_canary_recipient_denied")
+        contacts = list(OPEN_CONTACTS)
     return _canonical({"app_id": identity.app_id, "waba_id": identity.waba_id,
         "phone_number_id": identity.phone_number_id, "tenant_id": identity.tenant_id,
-        "contacts": sorted(allowed[1])})
+        "contacts": contacts})
 
 
 def _completed_meta_source_matches(turn, reference, *, now):

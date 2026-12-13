@@ -517,3 +517,53 @@ def test_pending_caller_work_is_preserved_without_flush_or_rollback(raw_env):
             app_id=APP, runtime=e.runtime)
     assert owner.name == "Synthetic pending caller work" and owner in e.session.dirty
     assert e.session.get_transaction() is transaction and "DML" not in e.trace and "GET" not in e.trace
+
+
+OTHER_PHONE = "12025550199"
+
+
+def _denied(env, document, code="meta_batch_canary_contact_denied"):
+    with pytest.raises(batch.MetaBatchAdmissionError, match=code):
+        _stage(env, document)
+    env.session.rollback()
+
+
+def test_number_marked_open_in_database_serves_any_contact_and_canary_stays_closed(raw_env):
+    """A canary number answers only its listed contacts; `open` is per number, per tenant."""
+    from services.meta_sender_admission import SenderAdmissionError, set_sender_admission
+    e = raw_env
+    stranger = _document((e.a, [_message("open", phone=OTHER_PHONE)], []))
+    _denied(e, stranger)
+    assert _counts(e) == (0, 0, 0)
+    # Only the exact number of the exact tenant can be opened.
+    with pytest.raises(SenderAdmissionError, match="meta_sender_admission_sender_unknown"):
+        set_sender_admission(e.session, sender_id=e.a.sender, tenant_id=e.b.tenant, mode="open")
+    with pytest.raises(SenderAdmissionError, match="meta_sender_admission_invalid"):
+        set_sender_admission(e.session, sender_id=e.a.sender, tenant_id=e.a.tenant, mode="everyone")
+    e.session.rollback()
+    assert set_sender_admission(e.session, sender_id=e.a.sender, tenant_id=e.a.tenant, mode="open") == "open"
+    e.session.commit()
+    result = _stage(e, stranger)
+    assert [item.outcome for item in result.events] == ["staged"]
+    e.session.commit()
+    assert _counts(e) == (1, 1, 1)
+    # The listed contact keeps working, and the other tenant's number is still a canary.
+    assert len(_stage(e, _document((e.a, [_message("listed")], []))).events) == 1
+    e.session.commit()
+    _denied(e, _document((e.b, [_message("b-open", phone=OTHER_PHONE)], [])))
+    # Narrowing the number back closes it for new strangers at once.
+    set_sender_admission(e.session, sender_id=e.a.sender, tenant_id=e.a.tenant, mode="canary")
+    e.session.commit()
+    assert e.session.get(ProviderSender, e.a.sender).metadata_json in (None, {})
+    _denied(e, _document((e.a, [_message("closed", phone=OTHER_PHONE)], [])))
+
+
+def test_admission_narrowed_while_the_batch_waits_is_not_served_as_open(raw_env, monkeypatch):
+    from services import meta_sender_admission as admission
+    e = raw_env
+    admission.set_sender_admission(e.session, sender_id=e.a.sender, tenant_id=e.a.tenant, mode="open")
+    e.session.commit()
+    answers = iter([True, False])
+    monkeypatch.setattr(batch, "sender_admission_open", lambda session, sender: next(answers))
+    _denied(e, _document((e.a, [_message("race", phone=OTHER_PHONE)], [])), "meta_batch_canary_scope_retired")
+    assert _counts(e) == (0, 0, 0)
