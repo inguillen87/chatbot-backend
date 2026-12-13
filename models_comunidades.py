@@ -25,6 +25,8 @@ class Comunidad(db.Model):
     pais = db.Column(db.String(2), nullable=False, default="AR")
     moneda = db.Column(db.String(3), nullable=False, default="ARS")
     zona_horaria = db.Column(db.String(64), nullable=False, default="America/Argentina/Buenos_Aires")
+    # Monthly rate (percent) charged on overdue principal when a new period is issued; NULL = no interest.
+    interes_mensual = db.Column(db.Numeric(6, 3), nullable=True)
     estado = db.Column(db.String(20), nullable=False, default="activa")
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
     updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now)
@@ -150,6 +152,8 @@ class ComunidadCargo(db.Model):
     unidad_id = db.Column(db.Integer, db.ForeignKey("com_unidades.id"), nullable=False, index=True)
     coeficiente = db.Column(db.Numeric(9, 6), nullable=False)
     importe = db.Column(db.Numeric(14, 2), nullable=False)
+    # Interest for paying late, fixed when this period was issued. Never part of the base of later interest.
+    interes = db.Column(db.Numeric(14, 2), nullable=False, default=0, server_default="0")
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
 
     __table_args__ = (UniqueConstraint("liquidacion_id", "unidad_id", name="uq_com_cargo_liquidacion_unidad"),

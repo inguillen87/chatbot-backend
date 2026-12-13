@@ -373,3 +373,19 @@ def simular_conversacion(current_user, comunidad_id, unidad_id, actor_principal=
                                                     body.get("estado"), simular=True,
                                                     foto="foto-de-prueba" if body.get("foto") is True else None)}
     return _vida(current_user, actor_principal, work, write=False, commit=False)
+
+
+@comunidades_bp.post("/<int:comunidad_id>/expensas/interes")
+@token_requerido
+def configurar_interes(current_user, comunidad_id, actor_principal=None):
+    return _dinero(current_user, actor_principal, "comunidad_interes_configurado", lambda tenant_id, actor:
+                   expensas.configurar_interes(db.session, tenant_id, comunidad_id, _body()))
+
+
+@comunidades_bp.get("/<int:comunidad_id>/expensas/liquidaciones/<int:liquidacion_id>/unidades/<int:unidad_id>")
+@token_requerido
+def ver_expensa_de_unidad(current_user, comunidad_id, liquidacion_id, unidad_id, actor_principal=None):
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    return _run(lambda: expensas.expensa_de_unidad(db.session, tenant_id, comunidad_id, liquidacion_id, unidad_id))

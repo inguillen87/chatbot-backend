@@ -183,3 +183,45 @@ def test_what_the_neighbour_is_told_matches_the_books(panel):
     url = f"/api/v1/comunidades/{torre}/unidades/{ids['U1']}/vecino"
     assert panel.client.get(url).status_code in (401, 403)
     assert panel.client.get(url + q, headers=panel.auth).get_json()["vista"]["unidad"] == "U1"
+
+
+def test_interest_for_late_payment_is_on_principal_only_and_the_statement_adds_up(panel):
+    first, second, torre = _torre(("50", "30", "20"))
+    ids = {u["codigo"]: u["id"] for u in service.detalle(db.session, first, torre)["unidades"]}
+    for bad in ("-1", "21", "abc", "1.2345", True):
+        with pytest.raises(service.ComunidadError, match="interes_invalido"):
+            expensas.configurar_interes(db.session, first, torre, {"interes_mensual": bad})
+    assert expensas.configurar_interes(db.session, first, torre, {"interes_mensual": "3,5"}) == {"interes_mensual": "3.5"}
+
+    def periodo(nombre, vence, hoy):
+        lid = expensas.abrir_liquidacion(db.session, first, torre, {"periodo": nombre, "vencimiento": vence})["liquidacion"]["id"]
+        expensas.agregar_gasto(db.session, first, torre, lid, {"concepto": "Todo", "importe": "1000"})
+        return lid, expensas.emitir(db.session, first, torre, lid, hoy=hoy)["liquidacion"]
+    _, octubre = periodo("2026-10", "2026-11-10", date(2026, 11, 1))
+    assert octubre["intereses_total"] == "0.00"                       # nothing was overdue yet
+    expensas.registrar_pago(db.session, first, torre, {"unidad": "U1", "importe": "500"})   # U1 pays in full
+    expensas.registrar_pago(db.session, first, torre, {"unidad": "U2", "importe": "100"})   # U2 pays part
+    lid, noviembre = periodo("2026-11", "2026-12-10", date(2026, 12, 1))
+    por = {c["unidad"]: c["interes"] for c in noviembre["cargos"]}
+    assert por == {"U1": "0.00", "U2": "7.00", "U3": "7.00"} and noviembre["intereses_total"] == "14.00"
+    _, diciembre = periodo("2026-12", "2027-01-10", date(2026, 12, 20))
+    # U3 owes 200 + 200 of principal and 7 of interest: the new interest is 3.5 % of 400, not of 407.
+    assert {c["unidad"]: c["interes"] for c in diciembre["cargos"]}["U3"] == "14.00"
+    cuenta = {f["unidad"]: f["saldo"] for f in expensas.cuenta_corriente(db.session, first, torre)["unidades"]}
+    assert cuenta == {"U1": "1017.50", "U2": "824.50", "U3": "621.00"}   # U2: 3.5 % of 500, never of 507
+    assert expensas.configurar_interes(db.session, first, torre, {"interes_mensual": ""}) == {"interes_mensual": None}
+    db.session.commit()
+
+    doc = expensas.expensa_de_unidad(db.session, first, torre, lid, ids["U2"])["expensa"]
+    assert (doc["expensa_del_mes"], doc["interes"], doc["unidad"], doc["titular"]) == ("300.00", "7.00", "U2", None)
+    assert doc["periodo"] == "2026-11" and doc["gastos"][0]["rubro_texto"] == "Otros gastos" and doc["comunidad"] == "Torre Expensas"
+    assert Decimal(doc["saldo_anterior"]) + Decimal(doc["expensa_del_mes"]) + Decimal(doc["interes"]) == Decimal(doc["saldo"])
+    with pytest.raises(service.ComunidadError, match="comunidad_no_encontrada"):
+        expensas.expensa_de_unidad(db.session, second, torre, lid, ids["U2"])
+    draft = expensas.abrir_liquidacion(db.session, first, torre, {"periodo": "2027-01"})["liquidacion"]["id"]
+    with pytest.raises(service.ComunidadError, match="expensa_no_encontrada"):
+        expensas.expensa_de_unidad(db.session, first, torre, draft, ids["U2"])
+    q = "?tenant_slug=" + db.session.get(TenantProfile, first).slug
+    url = f"/api/v1/comunidades/{torre}/expensas/liquidaciones/{lid}/unidades/{ids['U2']}"
+    assert panel.client.get(url).status_code in (401, 403)
+    assert panel.client.get(url + q, headers=panel.auth).get_json()["expensa"]["interes"] == "7.00"

@@ -55,13 +55,13 @@ def vista(session, tenant_id: int, comunidad_id: int, unidad_id: int, *, hoy: da
         raise ComunidadError("unidad_no_encontrada", 404)
     unidad, comunidad = fila
     moneda = comunidad.moneda
-    cargado = Decimal(str(session.scalar(select(func.coalesce(func.sum(ComunidadCargo.importe), 0))
+    cargado = Decimal(str(session.scalar(select(func.coalesce(func.sum(ComunidadCargo.importe + ComunidadCargo.interes), 0))
         .where(ComunidadCargo.tenant_id == tenant_id, ComunidadCargo.unidad_id == unidad.id)) or 0))
     pagado = Decimal(str(session.scalar(select(func.coalesce(func.sum(ComunidadPago.importe), 0))
         .where(ComunidadPago.tenant_id == tenant_id, ComunidadPago.unidad_id == unidad.id,
                ComunidadPago.estado == "registrado")) or 0))
     saldo = cargado - pagado
-    ultima = session.execute(select(ComunidadLiquidacion, ComunidadCargo.importe)
+    ultima = session.execute(select(ComunidadLiquidacion, ComunidadCargo.importe + ComunidadCargo.interes)
         .join(ComunidadCargo, ComunidadCargo.liquidacion_id == ComunidadLiquidacion.id)
         .where(ComunidadCargo.unidad_id == unidad.id, ComunidadCargo.tenant_id == tenant_id)
         .order_by(ComunidadLiquidacion.periodo.desc()).limit(1)).first()
