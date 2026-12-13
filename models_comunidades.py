@@ -175,6 +175,68 @@ class ComunidadPago(db.Model):
     __table_args__ = (Index("ix_com_pagos_tenant_comunidad", "tenant_id", "comunidad_id"),)
 
 
+class ComunidadEspacio(db.Model):
+    """A shared place that units can book: SUM, parrilla, cancha."""
+    __tablename__ = "com_espacios"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False, index=True)
+    nombre = db.Column(db.String(120), nullable=False)
+    estado = db.Column(db.String(20), nullable=False, default="activo")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+
+class ComunidadReserva(db.Model):
+    __tablename__ = "com_reservas"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    espacio_id = db.Column(db.Integer, db.ForeignKey("com_espacios.id"), nullable=False)
+    unidad_id = db.Column(db.Integer, db.ForeignKey("com_unidades.id"), nullable=False, index=True)
+    fecha = db.Column(db.Date, nullable=False)
+    turno = db.Column(db.String(10), nullable=False)
+    estado = db.Column(db.String(20), nullable=False, default="confirmada")
+    # «espacio:fecha:turno» while the booking stands, NULL once cancelled: the database itself
+    # refuses two bookings of the same slot, however many requests arrive at once.
+    clave = db.Column(db.String(60), nullable=True, unique=True)
+    origen = db.Column(db.String(20), nullable=False, default="panel")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    __table_args__ = (Index("ix_com_reservas_tenant_comunidad_fecha", "tenant_id", "comunidad_id", "fecha"),)
+
+
+class ComunidadVotacion(db.Model):
+    __tablename__ = "com_votaciones"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False, index=True)
+    pregunta = db.Column(db.String(300), nullable=False)
+    opciones = db.Column(db.JSON, nullable=False)
+    estado = db.Column(db.String(20), nullable=False, default="abierta")
+    cerrada_en = db.Column(db.DateTime(timezone=True), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+
+class ComunidadVoto(db.Model):
+    """One vote per unit, weighted by the unit's coefficient at the moment of voting."""
+    __tablename__ = "com_votos"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    votacion_id = db.Column(db.Integer, db.ForeignKey("com_votaciones.id"), nullable=False)
+    unidad_id = db.Column(db.Integer, db.ForeignKey("com_unidades.id"), nullable=False)
+    opcion = db.Column(db.Integer, nullable=False)
+    coeficiente = db.Column(db.Numeric(9, 6), nullable=False, default=0)
+    origen = db.Column(db.String(20), nullable=False, default="panel")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    __table_args__ = (UniqueConstraint("votacion_id", "unidad_id", name="uq_com_voto_votacion_unidad"),)
+
+
 TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__table__,
           ComunidadReclamo.__table__, ComunidadAviso.__table__, ComunidadLiquidacion.__table__,
-          ComunidadGasto.__table__, ComunidadCargo.__table__, ComunidadPago.__table__)
+          ComunidadGasto.__table__, ComunidadCargo.__table__, ComunidadPago.__table__,
+          ComunidadEspacio.__table__, ComunidadReserva.__table__, ComunidadVotacion.__table__, ComunidadVoto.__table__)
