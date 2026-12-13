@@ -31,6 +31,8 @@ def _mode(metadata):
     return OPEN if isinstance(metadata, dict) and metadata.get(ADMISSION_KEY) == OPEN else CANARY
 
 
+# Also POST: a cookie-authenticated panel can only prove its origin on a non-GET request.
+@meta_sender_admission_bp.post("/estado")
 @meta_sender_admission_bp.get("")
 def list_senders():
     try:

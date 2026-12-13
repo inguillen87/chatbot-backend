@@ -44,3 +44,17 @@ def test_only_a_super_admin_can_enable_the_line_and_it_is_audited_once(panel):
     assert repeat["ready"] and repeat["created"] == []
     assert AuditEvent.query.filter_by(event_type="comunidades_rubro_created").count() == 1
     assert panel.client.get(PATH, headers=panel.auth).get_json()["ready"] is True
+
+
+def test_cookie_panel_reads_status_by_post_with_its_origin(panel):
+    """Browsers omit Origin on a same-origin GET, so the cookie path reads by POST."""
+    from routes.meta_sender_admission import meta_sender_admission_bp
+    panel.app.register_blueprint(meta_sender_admission_bp)
+    panel.client.set_cookie("auth_token", panel.bearer)
+    origin = {"Origin": "https://www.chatboc.ar"}
+    assert panel.client.get(PATH).status_code == 403
+    for path in (PATH + "/estado", "/api/internal/comunidades/esquema/estado", "/api/internal/meta-senders/estado"):
+        assert panel.client.post(path).status_code == 403
+        result = panel.client.post(path, headers=origin)
+        assert result.status_code == 200 and result.get_json()["ok"] is True
+    assert Rubro.query.filter(Rubro.clave.in_(KEYS)).count() == 0
