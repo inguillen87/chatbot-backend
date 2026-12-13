@@ -1,0 +1,46 @@
+"""The «Comunidades» catalogue rows: idempotent service and super admin operation."""
+import pytest
+
+from models import AuditEvent, Rubro, db
+from routes.comunidades_admin import comunidades_admin_bp
+from services.comunidades_rubro import KEYS, ensure_comunidades_rubros
+from tests.test_meta_credential_admin import http, environment  # noqa: F401  (fixtures)
+
+PATH = "/api/internal/comunidades/rubro"
+
+
+@pytest.fixture
+def panel(http):
+    http.app.register_blueprint(comunidades_admin_bp)
+    http.auth = {"Authorization": "Bearer " + http.bearer}
+    return http
+
+
+def test_service_creates_the_line_once_and_keeps_ids(panel):
+    first = ensure_comunidades_rubros(db.session)
+    db.session.commit()
+    assert set(first) == set(KEYS) and all(first.values())
+    ids = {row.clave: row.id for row in Rubro.query.filter(Rubro.clave.in_(KEYS))}
+    root = ids["comunidades_root"]
+    assert {row.padre_id for row in Rubro.query.filter(Rubro.clave.in_(KEYS[1:]))} == {root}
+    Rubro.query.filter_by(clave="consorcios").one().nombre = "Renamed by hand"
+    db.session.commit()
+    again = ensure_comunidades_rubros(db.session)
+    db.session.commit()
+    assert not any(again.values())
+    assert {row.clave: row.id for row in Rubro.query.filter(Rubro.clave.in_(KEYS))} == ids
+    assert Rubro.query.filter_by(clave="consorcios").one().nombre == "Consorcios y edificios"
+
+
+def test_only_a_super_admin_can_enable_the_line_and_it_is_audited_once(panel):
+    assert panel.client.get(PATH).status_code == 401
+    assert panel.client.post(PATH).status_code == 401
+    assert Rubro.query.filter(Rubro.clave.in_(KEYS)).count() == 0
+    before = panel.client.get(PATH, headers=panel.auth).get_json()
+    assert before["ok"] and before["ready"] is False and before["rubros"] == []
+    done = panel.client.post(PATH, headers=panel.auth).get_json()
+    assert done["ready"] and sorted(done["created"]) == sorted(KEYS) and len(done["rubros"]) == len(KEYS)
+    repeat = panel.client.post(PATH, headers=panel.auth).get_json()
+    assert repeat["ready"] and repeat["created"] == []
+    assert AuditEvent.query.filter_by(event_type="comunidades_rubro_created").count() == 1
+    assert panel.client.get(PATH, headers=panel.auth).get_json()["ready"] is True

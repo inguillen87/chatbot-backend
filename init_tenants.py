@@ -203,6 +203,10 @@ def ensure_rubro_hierarchy():
         "gastronomia": ("cat_alimentacion", "Gastronomía"),
     }
 
+    # Communities line (consorcios, barrios cerrados, clubes): catalogue rows only.
+    from services.comunidades_rubro import ensure_comunidades_rubros
+    ensure_comunidades_rubros(db.session)
+
     # We return the roots and the mapping so init_tenants can use it
     return municipios_root, comerciales_root, l1_map, demo_mapping
 

@@ -1095,6 +1095,8 @@ def create_app(config_class=Config):
     app.register_blueprint(meta_credential_admin_bp)
     from routes.meta_sender_admission import meta_sender_admission_bp
     app.register_blueprint(meta_sender_admission_bp)
+    from routes.comunidades_admin import comunidades_admin_bp
+    app.register_blueprint(comunidades_admin_bp)
     app.register_blueprint(voice_bp)
     app.register_blueprint(browser_realtime_bp)
     app.register_blueprint(public_realtime_voice_bp)
