@@ -59,3 +59,38 @@ def ensure():
         db.session.rollback()
         return _error("comunidades_rubro_unavailable", 503)
     return response({"contract": CONTRACT, "ok": True, "ready": True, "created": new, "rubros": _rows()})
+
+
+@comunidades_admin_bp.get("/esquema")
+def schema_status():
+    try:
+        _authenticate()
+    except RequestDenied as exc:
+        return _error(exc.code, exc.status)
+    from services.comunidades import schema_status as status_of
+    tables = status_of(db.engine)
+    return response({"contract": CONTRACT, "ok": True, "ready": all(tables.values()), "tables": tables})
+
+
+@comunidades_admin_bp.post("/esquema")
+def schema_ensure():
+    """Create the module's own missing tables. Additive only: no existing table is altered."""
+    try:
+        actor = _authenticate()
+    except RequestDenied as exc:
+        return _error(exc.code, exc.status)
+    if cutover_writer_fence_enabled(current_app.config):
+        return _error("comunidades_esquema_writes_fenced", 503)
+    from services.comunidades import ensure_schema, schema_status as status_of
+    try:
+        created = ensure_schema(db.engine)
+        tenant_id = db.session.scalar(select(TenantProfile.id).order_by(TenantProfile.id).limit(1))
+        if created and tenant_id is not None:
+            db.session.add(AuditEvent(tenant_id=tenant_id, actor_user_id=actor.actor_id,
+                event_type="comunidades_esquema_created", resource_type="schema", details={"tables": created}))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return _error("comunidades_esquema_unavailable", 503)
+    tables = status_of(db.engine)
+    return response({"contract": CONTRACT, "ok": True, "ready": all(tables.values()), "created": created, "tables": tables})

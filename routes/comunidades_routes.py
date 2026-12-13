@@ -1,0 +1,97 @@
+"""Panel API for the communities line: an organization's communities and units."""
+from __future__ import annotations
+
+from flask import Blueprint, current_app, jsonify, request
+from sqlalchemy.exc import OperationalError, ProgrammingError
+
+from models import TenantProfile, db
+from services import comunidades as service
+from utils.auth_helpers import auth_tenant_for_user, token_requerido
+from utils.roles import ROLE_EMPLEADO, ROLE_SUPERADMIN, ROLE_TENANT_ADMIN, canonical_role
+
+comunidades_bp = Blueprint("comunidades", __name__, url_prefix="/api/v1/comunidades")
+_WRITERS = {ROLE_TENANT_ADMIN, ROLE_SUPERADMIN}
+_READERS = _WRITERS | {ROLE_EMPLEADO}
+
+
+def _error(code, status):
+    return jsonify(ok=False, reason_code=code), status
+
+
+def _context(current_user, actor_principal, *, write):
+    """The one active organization of the signed-in panel user, or an error."""
+    actor = actor_principal or current_user
+    role = canonical_role(getattr(actor, "rol", None))
+    if role not in (_WRITERS if write else _READERS):
+        return None, _error("comunidades_permiso_requerido", 403)
+    try:
+        tenant = auth_tenant_for_user(actor)
+    except Exception:
+        tenant = None
+    if tenant is None or getattr(tenant, "is_active", True) is False:
+        return None, _error("comunidades_organizacion_requerida", 403)
+    return int(tenant.id), None
+
+
+def _run(work, *, commit=False):
+    try:
+        result = work()
+        if commit:
+            db.session.commit()
+        return jsonify(ok=True, **result), (201 if commit else 200)
+    except service.ComunidadError as exc:
+        db.session.rollback()
+        return _error(exc.code, exc.status)
+    except (OperationalError, ProgrammingError):
+        # The module's tables are created by a platform operation; until then it is not available.
+        db.session.rollback()
+        return _error("comunidades_no_habilitado", 503)
+    except Exception:
+        db.session.rollback()
+        current_app.logger.warning("Comunidades request failed")
+        return _error("comunidades_no_disponible", 503)
+
+
+def _body():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or (request.content_length or 0) > 512 * 1024:
+        raise service.ComunidadError("comunidad_campo_invalido")
+    return data
+
+
+@comunidades_bp.get("")
+@token_requerido
+def listar(current_user, actor_principal=None):
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    return _run(lambda: {"comunidades": service.resumen(db.session, tenant_id)})
+
+
+@comunidades_bp.post("")
+@token_requerido
+def crear(current_user, actor_principal=None):
+    tenant_id, denied = _context(current_user, actor_principal, write=True)
+    if denied:
+        return denied
+    return _run(lambda: {"comunidad": service._publica(service.crear_comunidad(db.session, tenant_id, _body()))},
+                commit=True)
+
+
+@comunidades_bp.get("/<int:comunidad_id>")
+@token_requerido
+def ver(current_user, comunidad_id, actor_principal=None):
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    return _run(lambda: {"comunidad": service.detalle(db.session, tenant_id, comunidad_id)})
+
+
+@comunidades_bp.post("/<int:comunidad_id>/unidades")
+@token_requerido
+def unidades(current_user, comunidad_id, actor_principal=None):
+    tenant_id, denied = _context(current_user, actor_principal, write=True)
+    if denied:
+        return denied
+    return _run(lambda: service.cargar_unidades(db.session, tenant_id, comunidad_id, _body().get("unidades")),
+                commit=True)
