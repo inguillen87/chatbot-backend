@@ -1,0 +1,23 @@
+{
+  "title": "Atención al vecino",
+  "greeting": "¡Hola! Soy el asistente de atención al vecino. Te ayudo con reclamos, trámites y consultas.",
+  "help_text": "Contame qué necesitás con tus palabras. También podés mandar una foto, una nota de voz o tu ubicación y lo dejo registrado para el área que corresponde.",
+  "sections": [
+    {
+      "title": "¿En qué te ayudo?",
+      "options": [
+        {
+          "id": "pyme_otras_consultas",
+          "label": "Hacer una consulta",
+          "description": "Trámites, horarios y servicios"
+        },
+        {
+          "id": "pyme_hablar_agente",
+          "label": "Hablar con una persona",
+          "description": "Pasá la conversación al equipo de atención"
+        }
+      ]
+    }
+  ],
+  "footer": "Tip: para un reclamo en la vía pública, compartí la ubicación y una foto."
+}
