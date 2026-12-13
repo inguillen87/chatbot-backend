@@ -8,6 +8,7 @@ from sqlalchemy.exc import OperationalError, ProgrammingError
 
 from models import TenantProfile, db
 from services import comunidades as service
+from services import comunidades_operacion as operacion
 from utils.auth_helpers import auth_tenant_for_user, token_requerido
 from utils.roles import (
     ROLE_EMPLEADO, ROLE_SUPERADMIN, ROLE_TENANT_ADMIN, canonical_role, is_authorized_superadmin_user,
@@ -153,3 +154,61 @@ def baja_persona(current_user, comunidad_id, persona_id, actor_principal=None):
     if denied:
         return denied
     return _run(lambda: service.dar_de_baja_persona(db.session, tenant_id, comunidad_id, persona_id), commit=True)
+
+
+@comunidades_bp.get("/tablero")
+@token_requerido
+def tablero(current_user, actor_principal=None):
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    return _run(lambda: {"tablero": operacion.tablero(db.session, tenant_id), "organizacion": _organizacion(tenant_id)})
+
+
+@comunidades_bp.get("/<int:comunidad_id>/reclamos")
+@token_requerido
+def listar_reclamos(current_user, comunidad_id, actor_principal=None):
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    return _run(lambda: {"reclamos": operacion.reclamos(db.session, tenant_id, comunidad_id),
+                         "categorias": list(operacion.CATEGORIAS)})
+
+
+@comunidades_bp.post("/<int:comunidad_id>/reclamos")
+@token_requerido
+def crear_reclamo(current_user, comunidad_id, actor_principal=None):
+    # Recording a claim is everyday front-desk work: employees may do it too.
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    return _run(lambda: operacion.registrar_reclamo(db.session, tenant_id, comunidad_id, _body()), commit=True)
+
+
+@comunidades_bp.get("/<int:comunidad_id>/avisos")
+@token_requerido
+def listar_avisos(current_user, comunidad_id, actor_principal=None):
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    return _run(lambda: {"avisos": operacion.avisos(db.session, tenant_id, comunidad_id)})
+
+
+@comunidades_bp.post("/<int:comunidad_id>/avisos")
+@token_requerido
+def crear_aviso(current_user, comunidad_id, actor_principal=None):
+    tenant_id, denied = _context(current_user, actor_principal, write=True)
+    if denied:
+        return denied
+    autor = getattr(actor_principal or current_user, "id", None)
+    return _run(lambda: operacion.publicar_aviso(db.session, tenant_id, comunidad_id, _body(), autor_id=autor),
+                commit=True)
+
+
+@comunidades_bp.post("/<int:comunidad_id>/avisos/<int:aviso_id>/archivar")
+@token_requerido
+def archivar_aviso(current_user, comunidad_id, aviso_id, actor_principal=None):
+    tenant_id, denied = _context(current_user, actor_principal, write=True)
+    if denied:
+        return denied
+    return _run(lambda: operacion.archivar_aviso(db.session, tenant_id, comunidad_id, aviso_id), commit=True)

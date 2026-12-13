@@ -502,6 +502,9 @@ def init_tenants():
     valid_keys.add("municipios_root")
     valid_keys.add("comerciales_root")
     valid_keys.update(l1_map.keys())
+    # The communities line is seeded by its own module; it is not a legacy leftover.
+    from services.comunidades_rubro import KEYS as comunidades_keys
+    valid_keys.update(comunidades_keys)
 
     all_rubros = Rubro.query.all()
     for r in all_rubros:

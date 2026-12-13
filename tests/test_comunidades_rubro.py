@@ -58,3 +58,13 @@ def test_cookie_panel_reads_status_by_post_with_its_origin(panel):
         result = panel.client.post(path, headers=origin)
         assert result.status_code == 200 and result.get_json()["ok"] is True
     assert Rubro.query.filter(Rubro.clave.in_(KEYS)).count() == 0
+
+
+def test_tenant_initialization_does_not_hide_the_communities_line_as_legacy():
+    """init_tenants hides catalogue rows it does not know; this line must be known to it."""
+    import inspect
+    import init_tenants
+    from services.comunidades_rubro import KEYS
+    source = inspect.getsource(init_tenants.init_tenants)
+    assert "comunidades_keys" in source and "valid_keys.update(comunidades_keys)" in source
+    assert set(KEYS) == {"comunidades_root", "consorcios", "barrios_cerrados", "clubes"}
