@@ -104,5 +104,77 @@ class ComunidadAviso(db.Model):
     __table_args__ = (Index("ix_com_avisos_tenant_comunidad_fecha", "tenant_id", "comunidad_id", "publicado_en"),)
 
 
+class ComunidadLiquidacion(db.Model):
+    """One period of common costs of a community. A draft collects expenses; once issued it never changes."""
+    __tablename__ = "com_liquidaciones"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    periodo = db.Column(db.String(7), nullable=False)  # YYYY-MM
+    estado = db.Column(db.String(20), nullable=False, default="borrador")
+    vencimiento = db.Column(db.Date, nullable=True)
+    total = db.Column(db.Numeric(14, 2), nullable=False, default=0)
+    emitida_en = db.Column(db.DateTime(timezone=True), nullable=True)
+    emitida_por = db.Column(db.Integer, nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    __table_args__ = (UniqueConstraint("comunidad_id", "periodo", name="uq_com_liquidacion_comunidad_periodo"),
+                      Index("ix_com_liquidaciones_tenant_comunidad", "tenant_id", "comunidad_id"))
+
+
+class ComunidadGasto(db.Model):
+    __tablename__ = "com_gastos"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    liquidacion_id = db.Column(db.Integer, db.ForeignKey("com_liquidaciones.id"), nullable=False, index=True)
+    concepto = db.Column(db.String(200), nullable=False)
+    rubro = db.Column(db.String(40), nullable=False, default="otros")
+    tipo = db.Column(db.String(20), nullable=False, default="ordinario")
+    proveedor = db.Column(db.String(200), nullable=True)
+    comprobante = db.Column(db.String(80), nullable=True)
+    importe = db.Column(db.Numeric(14, 2), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+
+class ComunidadCargo(db.Model):
+    """What one unit owes for one issued period: its share, fixed at the moment of issuing."""
+    __tablename__ = "com_cargos"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    liquidacion_id = db.Column(db.Integer, db.ForeignKey("com_liquidaciones.id"), nullable=False)
+    unidad_id = db.Column(db.Integer, db.ForeignKey("com_unidades.id"), nullable=False, index=True)
+    coeficiente = db.Column(db.Numeric(9, 6), nullable=False)
+    importe = db.Column(db.Numeric(14, 2), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    __table_args__ = (UniqueConstraint("liquidacion_id", "unidad_id", name="uq_com_cargo_liquidacion_unidad"),
+                      Index("ix_com_cargos_tenant_comunidad", "tenant_id", "comunidad_id"))
+
+
+class ComunidadPago(db.Model):
+    """Money received from a unit. Never edited: a mistake is voided and recorded again."""
+    __tablename__ = "com_pagos"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    unidad_id = db.Column(db.Integer, db.ForeignKey("com_unidades.id"), nullable=False, index=True)
+    importe = db.Column(db.Numeric(14, 2), nullable=False)
+    fecha = db.Column(db.Date, nullable=False)
+    medio = db.Column(db.String(20), nullable=False, default="transferencia")
+    referencia = db.Column(db.String(80), nullable=True)
+    estado = db.Column(db.String(20), nullable=False, default="registrado")
+    registrado_por = db.Column(db.Integer, nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    __table_args__ = (Index("ix_com_pagos_tenant_comunidad", "tenant_id", "comunidad_id"),)
+
+
 TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__table__,
-          ComunidadReclamo.__table__, ComunidadAviso.__table__)
+          ComunidadReclamo.__table__, ComunidadAviso.__table__, ComunidadLiquidacion.__table__,
+          ComunidadGasto.__table__, ComunidadCargo.__table__, ComunidadPago.__table__)

@@ -8,6 +8,7 @@ from sqlalchemy.exc import OperationalError, ProgrammingError
 
 from models import TenantProfile, db
 from services import comunidades as service
+from services import comunidades_expensas as expensas
 from services import comunidades_operacion as operacion
 from utils.auth_helpers import auth_tenant_for_user, token_requerido
 from utils.roles import (
@@ -212,3 +213,81 @@ def archivar_aviso(current_user, comunidad_id, aviso_id, actor_principal=None):
     if denied:
         return denied
     return _run(lambda: operacion.archivar_aviso(db.session, tenant_id, comunidad_id, aviso_id), commit=True)
+
+
+def _dinero(current_user, actor_principal, event, work):
+    """Money operations: administrators only, and every one leaves an audit record."""
+    tenant_id, denied = _context(current_user, actor_principal, write=True)
+    if denied:
+        return denied
+    actor = getattr(actor_principal or current_user, "id", None)
+
+    def audited():
+        result = work(tenant_id, actor)
+        from models import AuditEvent
+        db.session.add(AuditEvent(tenant_id=tenant_id, actor_user_id=actor if type(actor) is int else None,
+                                  event_type=event, resource_type="comunidad_expensas",
+                                  details={"comunidad_id": request.view_args.get("comunidad_id")}))
+        return result
+    return _run(audited, commit=True)
+
+
+@comunidades_bp.get("/<int:comunidad_id>/expensas")
+@token_requerido
+def ver_expensas(current_user, comunidad_id, actor_principal=None):
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    return _run(lambda: {"liquidaciones": expensas.liquidaciones(db.session, tenant_id, comunidad_id),
+                         "cuenta": expensas.cuenta_corriente(db.session, tenant_id, comunidad_id)})
+
+
+@comunidades_bp.post("/<int:comunidad_id>/expensas/liquidaciones")
+@token_requerido
+def abrir_liquidacion(current_user, comunidad_id, actor_principal=None):
+    return _dinero(current_user, actor_principal, "comunidad_liquidacion_abierta",
+                   lambda tenant_id, actor: expensas.abrir_liquidacion(db.session, tenant_id, comunidad_id, _body()))
+
+
+@comunidades_bp.get("/<int:comunidad_id>/expensas/liquidaciones/<int:liquidacion_id>")
+@token_requerido
+def ver_liquidacion(current_user, comunidad_id, liquidacion_id, actor_principal=None):
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    return _run(lambda: expensas.ver_liquidacion(db.session, tenant_id, comunidad_id, liquidacion_id))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/expensas/liquidaciones/<int:liquidacion_id>/gastos")
+@token_requerido
+def agregar_gasto(current_user, comunidad_id, liquidacion_id, actor_principal=None):
+    return _dinero(current_user, actor_principal, "comunidad_gasto_agregado", lambda tenant_id, actor:
+                   expensas.agregar_gasto(db.session, tenant_id, comunidad_id, liquidacion_id, _body()))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/expensas/liquidaciones/<int:liquidacion_id>/gastos/<int:gasto_id>/quitar")
+@token_requerido
+def quitar_gasto(current_user, comunidad_id, liquidacion_id, gasto_id, actor_principal=None):
+    return _dinero(current_user, actor_principal, "comunidad_gasto_quitado", lambda tenant_id, actor:
+                   expensas.quitar_gasto(db.session, tenant_id, comunidad_id, liquidacion_id, gasto_id))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/expensas/liquidaciones/<int:liquidacion_id>/emitir")
+@token_requerido
+def emitir_liquidacion(current_user, comunidad_id, liquidacion_id, actor_principal=None):
+    return _dinero(current_user, actor_principal, "comunidad_liquidacion_emitida", lambda tenant_id, actor:
+                   expensas.emitir(db.session, tenant_id, comunidad_id, liquidacion_id, autor_id=actor))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/expensas/pagos")
+@token_requerido
+def registrar_pago(current_user, comunidad_id, actor_principal=None):
+    return _dinero(current_user, actor_principal, "comunidad_pago_registrado", lambda tenant_id, actor:
+                   expensas.registrar_pago(db.session, tenant_id, comunidad_id, _body(), autor_id=actor))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/expensas/pagos/<int:pago_id>/anular")
+@token_requerido
+def anular_pago(current_user, comunidad_id, pago_id, actor_principal=None):
+    return _dinero(current_user, actor_principal, "comunidad_pago_anulado", lambda tenant_id, actor:
+                   expensas.anular_pago(db.session, tenant_id, comunidad_id, pago_id))
