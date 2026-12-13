@@ -8,7 +8,10 @@ from __future__ import annotations
 from sqlalchemy import func, select
 
 from models import MunicipioTicket, TenantProfile
-from models_comunidades import Comunidad, ComunidadAviso, ComunidadPersona, ComunidadReclamo, ComunidadUnidad
+from decimal import Decimal
+
+from models_comunidades import (Comunidad, ComunidadAviso, ComunidadCargo, ComunidadPago, ComunidadPersona,
+                                ComunidadReclamo, ComunidadUnidad)
 from services.comunidades import ComunidadError, _comunidad, _text, personas_por_telefono
 
 CERRADOS = ("resuelto", "cerrado", "closed", "resolved", "finalizado", "completado", "completed", "done")
@@ -193,6 +196,13 @@ def tablero(session, tenant_id: int) -> dict:
         .where(ComunidadReclamo.tenant_id == tenant_id, MunicipioTicket.tenant_id == tenant_id,
                func.lower(func.coalesce(MunicipioTicket.estado, "")).notin_(CERRADOS))
         .order_by(MunicipioTicket.id.desc()).limit(8)).all()
+    emitido = dict(session.execute(select(ComunidadCargo.comunidad_id, func.coalesce(func.sum(ComunidadCargo.importe), 0))
+        .where(ComunidadCargo.tenant_id == tenant_id).group_by(ComunidadCargo.comunidad_id)).all())
+    cobrado = dict(session.execute(select(ComunidadPago.comunidad_id, func.coalesce(func.sum(ComunidadPago.importe), 0))
+        .where(ComunidadPago.tenant_id == tenant_id, ComunidadPago.estado == "registrado")
+        .group_by(ComunidadPago.comunidad_id)).all())
+    def saldo(comunidad_id):
+        return max(Decimal(0), Decimal(str(emitido.get(comunidad_id, 0))) - Decimal(str(cobrado.get(comunidad_id, 0))))
     filas = []
     for c in comunidades:
         n = int(unidades.get(c.id, 0))
@@ -202,7 +212,8 @@ def tablero(session, tenant_id: int) -> dict:
                       "unidades_sin_personas": max(0, n - int(con_personas.get(c.id, 0))),
                       "coeficientes_completos": n > 0 and abs(suma - 100) < 0.000001,
                       "reclamos_abiertos": int(abiertos.get(c.id, 0)), "reclamos_total": int(totales.get(c.id, 0)),
-                      "avisos_vigentes": int(vigentes.get(c.id, 0))})
+                      "avisos_vigentes": int(vigentes.get(c.id, 0)), "moneda": c.moneda,
+                      "saldo_a_cobrar": str(saldo(c.id).quantize(Decimal("0.01")))})
     pendientes = []
     for fila in filas:
         if fila["unidades"] == 0:
@@ -215,6 +226,10 @@ def tablero(session, tenant_id: int) -> dict:
     return {"totales": {key: sum(fila[key] for fila in filas) for key in
                         ("unidades", "personas", "reclamos_abiertos", "reclamos_total", "avisos_vigentes")}
                        | {"comunidades": len(filas)},
+            # One figure per currency: amounts in different currencies are never added together.
+            "saldos_a_cobrar": [{"moneda": moneda, "importe": str(sum((Decimal(f["saldo_a_cobrar"]) for f in filas
+                                 if f["moneda"] == moneda), Decimal(0)).quantize(Decimal("0.01")))}
+                                for moneda in sorted({f["moneda"] for f in filas})],
             "comunidades": filas, "pendientes": pendientes,
             "reclamos_recientes": [{**_reclamo(t, codigo), "comunidad": nombre} for t, codigo, nombre in recientes],
             "categorias": list(CATEGORIAS)}
