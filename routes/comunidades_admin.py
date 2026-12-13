@@ -96,8 +96,13 @@ def schema_ensure():
     except Exception as exc:
         db.session.rollback()
         # Only the error class: never SQL, parameters or connection details.
-        current_app.logger.warning("Comunidades schema operation failed error_type=%s", type(exc).__name__)
-        return response({"contract": CONTRACT, "ok": False, "reason_code": "comunidades_esquema_unavailable",
-                         "error_type": type(exc).__name__}, 503)
+        original = getattr(exc, "orig", None)
+        state = str(getattr(original, "pgcode", None) or getattr(original, "sqlstate", None) or "")
+        state = state if len(state) == 5 and state.isalnum() else "none"
+        current_app.logger.warning("Comunidades schema operation failed error_type=%s sqlstate=%s",
+                                   type(exc).__name__, state)
+        reason = "comunidades_esquema_sin_permiso" if state == "42501" else "comunidades_esquema_unavailable"
+        return response({"contract": CONTRACT, "ok": False, "reason_code": reason,
+                         "error_type": type(exc).__name__, "sqlstate": state}, 503)
     tables = status_of(db.engine)
     return response({"contract": CONTRACT, "ok": True, "ready": all(tables.values()), "created": created, "tables": tables})
