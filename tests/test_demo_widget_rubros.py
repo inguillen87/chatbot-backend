@@ -80,3 +80,6 @@ def test_the_widget_opens_the_neighbour_demo_session(http):
     })
     assert farmacia.status_code == 200, farmacia.get_json()
     assert farmacia.get_json().get("next_step") != "select_rubro"
+    items = farmacia.get_json()["workspace"]["default_menu"]["items"]
+    assert items[0]["id"] == "enviar_receta"
+    assert len(items) <= 6
