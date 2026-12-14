@@ -35,6 +35,7 @@ def _intencion(entrada: str) -> str | None:
         return entrada
     texto = _plano(entrada)
     for palabras, intencion in ((("persona", "humano", "administrador", "alguien", "operador"), "vecino_persona"),
+                                (("visita", "viene ", "vienen ", "invitad", "dejar pasar", "dejen pasar", "autoriz"), "vecino_visita"),
                                 (("reclamo", "problema", "perdida", "roto", "rota", "romp", "gote", "inund", "no funciona", "no anda",
                                   "no cierra", "no prende", "sin luz", "sin agua", "queja"), "vecino_reclamo"),
                                 (("reserv", "sum", "parrilla", "quincho", "cancha"), "vecino_reservar"),
@@ -149,6 +150,38 @@ def responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entrad
                 return fin([_msg("Esa votación ya cerró o la opción no es válida.", MENU)])
         return fin([_msg(f"Tu voto quedó registrado. Podés cambiarlo mientras la votación siga abierta.{nota}", MENU)])
 
+    if paso == "visita_nombre" and intencion is None:
+        nombre = " ".join(entrada.split())[:120]
+        if len(nombre) < 2:
+            return fin([_msg("¿Cómo se llama quien viene?")], estado)
+        return fin([_msg(f"¿Para qué día autorizo a {nombre}?", (("visita_hoy", "Hoy"), ("visita_manana", "Mañana")))],
+                   {"paso": "visita_fecha", "nombre": nombre})
+    if paso == "visita_fecha" and (intencion is None or entrada in ("visita_hoy", "visita_manana")):
+        plano = _plano(entrada).lower()
+        if entrada == "visita_hoy" or plano == "hoy":
+            dia = hoy
+        elif entrada == "visita_manana" or plano in ("manana", "mañana"):
+            dia = hoy + timedelta(days=1)
+        else:
+            match = _FECHA.match(entrada)
+            try:
+                dia = date(hoy.year, int(match.group(2)), int(match.group(1))) if match else None
+                if dia and dia < hoy:
+                    dia = dia.replace(year=hoy.year + 1)
+            except ValueError:
+                dia = None
+        if dia is None or dia > hoy + timedelta(days=vida.MAX_VISITA_DIAS):
+            return fin([_msg("Decime hoy, mañana o una fecha como 24/12.", (("visita_hoy", "Hoy"), ("visita_manana", "Mañana")))], estado)
+        if not simular:
+            try:
+                vida.autorizar_visita(session, tenant_id, comunidad_id, {"unidad_id": unidad_id, "nombre": estado.get("nombre"),
+                                      "fecha": dia.isoformat()}, origen="canal", hoy=hoy)
+            except ComunidadError:
+                return fin([_msg("No pude registrar la visita. Te paso con la administración.")], derivar=True)
+        cuando = "hoy" if dia == hoy else "mañana" if dia == hoy + timedelta(days=1) else f"el {dia.day} de {MESES[dia.month - 1]}"
+        return fin([_msg(f"Listo: {estado.get('nombre')} puede entrar {cuando}. Ya figura en la lista de la entrada. ✅{nota}", MENU)])
+    if intencion == "vecino_visita":
+        return fin([_msg("¿Cómo se llama quien viene? Lo anoto en la lista de la entrada.")], {"paso": "visita_nombre"})
     if intencion == "vecino_persona":
         return fin([_msg("Te paso con una persona de la administración. Mientras tanto el asistente no va a responder.")], derivar=True)
     if intencion == "vecino_reclamo":
