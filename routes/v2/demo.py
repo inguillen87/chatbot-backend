@@ -437,6 +437,92 @@ def _demo_rubro_context(*, sector: str, rubro: str, tenant: TenantProfile) -> di
             ],
         },
     }
+    def acciones(*items):
+        return [{"id": key, "label": label, "intent": key, "description": desc} for key, label, desc in items]
+
+    pyme_profiles.update({
+        "almacen": {
+            "display_name": "Almacén",
+            "description": "Pedidos por chat, precios, ofertas del día y envío a domicilio.",
+            "welcome": "¡Hola! Soy el asistente del almacén. Pasame la lista como te salga (o una foto de la lista escrita) y te armo el pedido con precios. También te digo las ofertas de hoy.",
+            "prompt_context": "Demo PYME rubro almacén y mercado. Tomá pedidos de alimentos, bebidas y limpieza, sugerí reemplazos si falta algo, ofertas del día, horario y envío o retiro.",
+            "quick_actions": acciones(
+                ("crear_pedido", "Hacer un pedido", "Mandá la lista, una foto o un audio."),
+                ("ofertas_del_dia", "Ofertas de hoy", "Lo que está en promoción."),
+                ("cotizar_envio", "Envío a domicilio", "Compartí tu ubicación y te digo cuándo llega."),
+                ("consultar_stock", "¿Tienen…?", "Preguntá por un producto."),
+                ("hablar_asesor", "Hablar con el local", "Te atiende una persona."),
+            ),
+            "sample_prompts": ["Quiero 2 leches, 1 kg de yerba y pan", "¿Qué ofertas tienen hoy?", "¿Llegan hasta mi casa?", "Te mando una foto de la lista"],
+        },
+        "farmacia": {
+            "display_name": "Farmacia",
+            "description": "Recetas por foto, disponibilidad, obras sociales, turnos de vacunación y envío.",
+            "welcome": "¡Hola! Soy el asistente de la farmacia. Podés mandarme una foto de la receta y te confirmo disponibilidad y precio con tu obra social. También te aviso si llega a domicilio.",
+            "prompt_context": "Demo PYME rubro farmacia. Ayudá con recetas (por foto), disponibilidad, obras sociales y descuentos, perfumería, vacunación, horario de turno y envío. Nunca indiques dosis ni diagnósticos: para eso derivá al farmacéutico o al médico.",
+            "quick_actions": acciones(
+                ("enviar_receta", "Mandar receta", "Sacale una foto y te confirmo disponibilidad."),
+                ("consultar_stock", "¿Tienen este remedio?", "Disponibilidad y precio."),
+                ("obras_sociales", "Obras sociales", "Coberturas y descuentos."),
+                ("cotizar_envio", "Envío a domicilio", "Compartí tu ubicación."),
+                ("farmacia_de_turno", "Horario y turno", "Cuándo y dónde estamos abiertos."),
+                ("hablar_asesor", "Hablar con el farmacéutico", "Te atiende una persona."),
+            ),
+            "sample_prompts": ["Te mando la foto de la receta", "¿Tienen ibuprofeno 400?", "¿Aceptan mi obra social?", "¿Están de turno hoy?"],
+        },
+        "gastronomia": {
+            "display_name": "Restaurante",
+            "description": "Menú, pedidos para delivery o retiro, reservas de mesa y promociones.",
+            "welcome": "¡Hola! Soy el asistente del restaurante. ¿Pedimos algo para llevar, reservamos una mesa o te muestro el menú? Si querés, mandame un audio con tu pedido.",
+            "prompt_context": "Demo PYME rubro gastronomía. Mostrá el menú, tomá pedidos para delivery o retiro con aclaraciones (sin sal, sin TACC), reservas de mesa con cantidad de personas y horario, promociones y tiempos de entrega.",
+            "quick_actions": acciones(
+                ("ver_catalogo", "Ver el menú", "Platos, precios y promos."),
+                ("crear_pedido", "Pedir delivery", "Armamos el pedido por acá."),
+                ("reservar_mesa", "Reservar mesa", "Día, hora y cuántos son."),
+                ("ofertas_del_dia", "Promos de hoy", "Lo que conviene pedir."),
+                ("cotizar_envio", "¿Llega a mi casa?", "Compartí tu ubicación."),
+            ),
+            "sample_prompts": ["Quiero 2 pizzas muzzarella para las 21", "Mesa para 4 el sábado a la noche", "¿Tienen opciones sin TACC?", "¿Cuánto tarda el delivery?"],
+        },
+        "energia": {
+            "display_name": "Energía e industria",
+            "description": "Pedidos de insumos, servicio técnico, cotizaciones y seguimiento de contratos.",
+            "welcome": "¡Hola! Soy el asistente técnico-comercial. Puedo cotizar insumos, abrir un pedido de servicio técnico (mandame foto del equipo y la ubicación) o seguir una orden.",
+            "prompt_context": "Demo PYME rubro energía e industria. Priorizá cotizaciones B2B, pedidos de servicio técnico con foto, ubicación del equipo, urgencia y contacto, seguimiento de órdenes y documentación.",
+            "quick_actions": acciones(
+                ("pedir_cotizacion", "Pedir cotización", "Insumos, equipos o servicios."),
+                ("servicio_tecnico", "Servicio técnico", "Mandá foto del equipo y ubicación."),
+                ("seguir_orden", "Seguir una orden", "Estado de pedido o servicio."),
+                ("hablar_asesor", "Hablar con un ejecutivo", "Te atiende una persona."),
+            ),
+            "sample_prompts": ["Necesito cotizar 200 m de cable", "La bomba hace un ruido raro, te mando video", "¿En qué estado está mi orden?"],
+        },
+        "fintech": {
+            "display_name": "Fintech y banca",
+            "description": "Alta de cuenta, consultas de saldo y movimientos, préstamos y soporte.",
+            "welcome": "¡Hola! Soy el asistente de la billetera. Te ayudo a abrir tu cuenta, entender un movimiento, simular un préstamo o resolver un problema con una transferencia.",
+            "prompt_context": "Demo PYME rubro fintech. Ayudá con alta de cuenta, requisitos, movimientos, transferencias, préstamos (simulación sin compromiso) y soporte. Nunca pidas claves ni códigos: avisá que el banco nunca los pide por chat.",
+            "quick_actions": acciones(
+                ("abrir_cuenta", "Abrir una cuenta", "Requisitos y pasos."),
+                ("simular_prestamo", "Simular un préstamo", "Monto, plazo y cuota estimada."),
+                ("consultar_movimiento", "No reconozco un movimiento", "Lo revisamos juntos."),
+                ("hablar_asesor", "Hablar con soporte", "Te atiende una persona."),
+            ),
+            "sample_prompts": ["Quiero abrir una cuenta", "Simulame un préstamo de $500.000 a 12 meses", "No me llegó una transferencia"],
+        },
+    })
+    for key, profile_item in pyme_profiles.items():
+        profile_item.setdefault("welcome", f"¡Hola! Soy el asistente de {profile_item['display_name'].lower()}. Elegí una opción o escribime; también podés mandarme una foto, un audio o tu ubicación.")
+    comunidad_profiles = {
+        "consorcios": {"display_name": "Consorcio", "description": "Expensas, reclamos con foto, reservas y votaciones, por chat."},
+        "barrios_cerrados": {"display_name": "Barrio cerrado", "description": "Expensas, reclamos, reservas y votaciones del barrio."},
+        "clubes": {"display_name": "Club", "description": "Cuotas, reclamos, reservas de instalaciones y votaciones."},
+    }
+    if sector == "comunidades":
+        base.update(comunidad_profiles.get(slug) or comunidad_profiles["consorcios"])
+        base["label"] = base.get("display_name") or base["label"]
+        return base
+
     generic_pyme = {
         "display_name": "Comercio general",
         "description": "Catálogo, pedidos, stock, promociones, envíos y seguimiento comercial.",
@@ -3305,7 +3391,20 @@ def demo_session_v2():
         )
 
     tenant = None
-    if tenant_slug:
+    if sector == "comunidades":
+        # The neighbour demo runs on the demonstration administration and its invented
+        # building, so visitors see real balances, claims, bookings and votes (simulated).
+        demo_slug = str(current_app.config.get("DEMO_COMUNIDADES_TENANT_SLUG") or "administracion-aurora-demo")
+        try:
+            tenant = resolve_tenant_only(tenant_slug=demo_slug, require_explicit_slug=True)
+        except Exception:
+            tenant = None
+        if not tenant:
+            return _error_response("Demo de consorcios no disponible", 404, "comunidades_demo_unavailable", "retry_later")
+        tenant_slug = None
+    if tenant is not None:
+        pass
+    elif tenant_slug:
         if sector == "educacion":
             tenant = _active_education_tenant_for_demo_slug(tenant_slug)
         else:
@@ -3345,7 +3444,7 @@ def demo_session_v2():
     tenant_type = (tenant.tipo or "pyme").strip().lower()
     if sector == "gobierno":
         tenant_type = "municipio"
-    elif sector in {"educacion", "empresas"}:
+    elif sector in {"educacion", "empresas", "comunidades"}:
         tenant_type = "pyme"
     if rubro and tenant.slug and rubro.replace("_", "-") == tenant.slug:
         rubro = tenant.slug
