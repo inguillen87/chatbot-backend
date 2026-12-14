@@ -54,3 +54,25 @@ def test_the_neighbour_demo_uses_the_real_engine_and_writes_nothing(http):
     assert MunicipioTicket.query.count() == 0
     assert ComunidadReserva.query.count() == 0
     assert ComunidadVoto.query.count() == 0
+
+
+def test_the_widget_opens_the_neighbour_demo_session(http):
+    service.ensure_schema(db.engine)
+    tenant = _demo_building()
+    http.app.config["DEMO_COMUNIDADES_TENANT_SLUG"] = tenant.slug
+    from routes.v2.demo import demo_compat_bp
+    if "demo_compat" not in http.app.blueprints:
+        http.app.register_blueprint(demo_compat_bp, url_prefix="/api")
+    client = http.app.test_client()
+    response = client.post("/api/v2/demo/session", json={
+        "surface": "widget", "source": "landing_widget_selector",
+        "sector": "comunidades", "rubro": "consorcios", "label": "Consorcios y edificios",
+    })
+    assert response.status_code == 200, response.get_json()
+    assert response.get_json().get("tenant_slug") == tenant.slug
+    farmacia = client.post("/api/v2/demo/session", json={
+        "surface": "widget", "source": "landing_widget_selector", "sector": "empresas", "rubro": "farmacia",
+        "response_profile": "widget_compact",
+    })
+    assert farmacia.status_code == 200, farmacia.get_json()
+    assert farmacia.get_json().get("next_step") != "select_rubro"
