@@ -702,6 +702,26 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
                 if owner is None:
                     unit.fail("meta_inbound_owner_missing")
                 incoming = claim.payload["input"]
+                from services.comunidades_rubro import is_comunidades
+                if is_comunidades(tenant):
+                    # Buildings, gated communities and clubs: the phone is the neighbour's identity
+                    # and the community engine answers every kind of message.
+                    turn = ConversationTurn(
+                        owner_user=owner, tenant_profile=tenant, tenant_id=claim.tenant_id,
+                        end_user=None, session_context=context, chat_session_id=claim.chat_session_id,
+                        contact_identity=unit.contact_identity,
+                        message_body=(voice_text if kind == "audio" else incoming.get("text")) or "",
+                        location=None, action_id=None,
+                        source_event_id=claim.provider_message_sid, durable_claim=claim,
+                        mode=ConversationMode(False, False), unit_of_work=unit,
+                    )
+                    unit.require_turn(turn)
+                    sink = MetaConversationSink(unit)
+                    from services.comunidades_meta import execute_comunidades_meta_turn
+                    execute_comunidades_meta_turn(turn, sink, kind=kind, incoming=incoming,
+                                                  voice_text=voice_text, voice_problem=voice_problem)
+                    committed = unit.commit_reply(sink.bundle(), runtime=runtime)
+                    return result("completed", outbound_count=len(committed.receipt.outbound_attempt_ids))
                 if kind == "interactive":
                     # Buttons and Flows belong to the store (when this organization
                     # turned it on). Anything else gets a plain way back.
