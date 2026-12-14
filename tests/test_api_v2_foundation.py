@@ -65,7 +65,7 @@ class ApiV2FoundationTest(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         payload = resp.get_json()
         self.assertEqual(payload.get("contract_version"), "demo.catalog.v2")
-        self.assertEqual(payload.get("sectors"), ["gobierno", "empresas", "educacion"])
+        self.assertEqual(payload.get("sectors"), ["gobierno", "empresas", "educacion", "comunidades"])
         self.assertEqual(payload.get("pillar_contract_version"), "demo.pillars.v1")
         self.assertTrue(any(pillar.get("key") == "empresas" for pillar in payload.get("pillars") or []))
         self.assertIn("rubros", payload)

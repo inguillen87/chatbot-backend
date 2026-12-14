@@ -2331,6 +2331,7 @@ def _demo_catalog_selector_response(
     empresas: list[dict[str, Any]],
     educacion: list[dict[str, Any]],
     education_tenant_slug: str | None,
+    comunidades: list[dict[str, Any]] | None = None,
 ):
     selector_rubros = [_demo_catalog_selector_rubro(rubro) for rubro in rubros]
     resources_by_id: dict[str, dict[str, Any]] = {}
@@ -2348,7 +2349,7 @@ def _demo_catalog_selector_response(
         "contract_version": "demo.catalog.v2",
         "response_profile": "selector",
         "pillar_contract_version": DEMO_PILLAR_CONTRACT_VERSION,
-        "sectors": ["gobierno", "empresas", "educacion"],
+        "sectors": ["gobierno", "empresas", "educacion", "comunidades"],
         "pillars": demo_pillars(),
         "rubros": selector_rubros,
         "resources": list(resources_by_id.values()),
@@ -2371,6 +2372,12 @@ def _demo_catalog_selector_response(
                 tenant_slug=education_tenant_slug,
                 rubros=educacion,
                 available=education_tenant_slug is not None,
+            ),
+            _demo_catalog_selector_group(
+                key="comunidades",
+                label="Consorcios",
+                tenant_slug=None,
+                rubros=comunidades or [],
             ),
         ],
     }
@@ -2547,7 +2554,14 @@ def demo_catalog_v2():
         if _is_education_rubro(r)
     ]
     gobierno = [r for r in rubros if (r.get("tipo_chat") or "").lower() == "municipio" and not _is_education_rubro(r)]
-    empresas = [r for r in rubros if (r.get("tipo_chat") or "").lower() == "pyme" and not _is_education_rubro(r)]
+    def _is_comunidad_rubro(rubro: dict[str, Any]) -> bool:
+        return sector_for_rubro(rubro.get("slug") or rubro.get("key")) == "comunidades"
+
+    comunidades = [r for r in rubros if _is_comunidad_rubro(r)]
+    empresas = [
+        r for r in rubros
+        if (r.get("tipo_chat") or "").lower() == "pyme" and not _is_education_rubro(r) and not _is_comunidad_rubro(r)
+    ]
     if not educacion:
         educacion = [
             {
@@ -2574,6 +2588,7 @@ def demo_catalog_v2():
             empresas=empresas,
             educacion=educacion,
             education_tenant_slug=education_tenant_slug,
+            comunidades=comunidades,
         )
 
     for rubro_item in rubros:
@@ -2641,7 +2656,7 @@ def demo_catalog_v2():
         {
             "contract_version": "demo.catalog.v2",
             "pillar_contract_version": DEMO_PILLAR_CONTRACT_VERSION,
-            "sectors": ["gobierno", "empresas", "educacion"],
+            "sectors": ["gobierno", "empresas", "educacion", "comunidades"],
             "pillars": pillars,
             "rubros": rubros,
             "resources": list(resources_by_id.values()),
@@ -2670,6 +2685,14 @@ def demo_catalog_v2():
                     "default_rubro": default_rubro_for_sector("educacion"),
                     "rubros": educacion,
                     "categories": pillar_categories.get("educacion", []),
+                },
+                {
+                    "key": "comunidades",
+                    "label": "Consorcios",
+                    "tenant_slug": None,
+                    "default_rubro": default_rubro_for_sector("comunidades"),
+                    "rubros": comunidades,
+                    "categories": pillar_categories.get("comunidades", []),
                 },
             ],
         }

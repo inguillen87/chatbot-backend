@@ -104,7 +104,7 @@ class DemoCatalogSelectorTest(unittest.TestCase):
         payload = response.get_json()
         self.assertEqual(payload.get("contract_version"), "demo.catalog.v2")
         self.assertEqual(payload.get("response_profile"), "selector")
-        self.assertEqual(payload.get("sectors"), ["gobierno", "empresas", "educacion"])
+        self.assertEqual(payload.get("sectors"), ["gobierno", "empresas", "educacion", "comunidades"])
         self.assertTrue(payload.get("pillars"))
         self.assertTrue(payload.get("resources"))
 
@@ -144,6 +144,7 @@ class DemoCatalogSelectorTest(unittest.TestCase):
             "gobierno": "municipio",
             "empresas": "bodega",
             "educacion": None,
+            "comunidades": None,
         }
         grouped_slugs = set()
         for group in payload.get("sector_groups") or []:
