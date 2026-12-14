@@ -141,6 +141,8 @@ def agregar_gasto(session, tenant_id: int, comunidad_id: int, liquidacion_id: in
 
 def quitar_gasto(session, tenant_id: int, comunidad_id: int, liquidacion_id: int, gasto_id: int) -> dict:
     liquidacion = _borrador(session, tenant_id, comunidad_id, liquidacion_id)
+    from services.comunidades_proveedores import liberar_por_gasto
+    liberar_por_gasto(session, tenant_id, gasto_id)
     gasto = session.scalar(select(ComunidadGasto).where(ComunidadGasto.id == gasto_id,
         ComunidadGasto.liquidacion_id == liquidacion.id, ComunidadGasto.tenant_id == tenant_id))
     if gasto is None:
