@@ -1085,9 +1085,11 @@ def _first_education_tenant_for_chat_demo() -> Optional[TenantProfile]:
         TenantProfile.created_at.asc(),
         TenantProfile.id.asc(),
     )
-    for tenant in query.all():
-        if is_education_tenant(tenant):
-            return tenant
+    from services.demo_pillar_catalog import demo_tenant_preference
+
+    schools = sorted((tenant for tenant in query.all() if is_education_tenant(tenant)), key=demo_tenant_preference)
+    if schools:
+        return schools[0]
     return _first_active_tenant_for_demo("pyme")
 
 
