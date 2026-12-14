@@ -1747,7 +1747,7 @@ def _demo_widget_runtime_response(
     if sector == "empresas":
         # The chosen category leads: its own greeting and its own actions first.
         rubro_buttons = _normalized_demo_action_buttons(rubro_context, {"quick_actions": buttons}, sector=sector)[:6]
-        if is_menu_request:
+        if is_menu_request or (normalized_action == "initial_greeting" and rubro_context.get("welcome")):
             welcome = str(rubro_context.get("welcome") or "").strip()
             payload = {
                 "contract_version": "demo.widget_runtime.v1",

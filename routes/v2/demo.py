@@ -3446,7 +3446,19 @@ def demo_session_v2():
                 tenant = _first_education_tenant_for_demo()
             else:
                 requested_tipo = "municipio" if sector == "gobierno" else "pyme"
-                tenant = _first_active_tenant_for_demo(requested_tipo)
+                if requested_tipo == "pyme":
+                    # A category without its own demo runs on a demonstration business,
+                    # never on the oldest real customer.
+                    tenant = (
+                        TenantProfile.query.filter(
+                            TenantProfile.is_active.is_(True),
+                            TenantProfile.tipo == "pyme",
+                            TenantProfile.slug.ilike("%demo%"),
+                        )
+                        .order_by(TenantProfile.id.asc())
+                        .first()
+                    )
+                tenant = tenant or _first_active_tenant_for_demo(requested_tipo)
         if not tenant:
             return _error_response("No se pudo resolver tenant demo", 404, "tenant_resolution_failed", "send_tenant_slug")
 
@@ -3546,6 +3558,11 @@ def demo_session_v2():
     if sector == "comunidades":
         # The neighbour's own menu, the same buttons the WhatsApp engine sends.
         primary_actions = [dict(item) for item in rubro_context.get("quick_actions") or []]
+    elif sector == "empresas" and rubro_context.get("welcome") and rubro_context.get("quick_actions"):
+        # The chosen category's own actions lead; generic ones only fill the remaining room.
+        own = [dict(item) for item in rubro_context["quick_actions"]]
+        own_ids = {str(item.get("id")) for item in own}
+        primary_actions = (own + [item for item in primary_actions if str(item.get("id")) not in own_ids])[:6]
     if isinstance(education_payload, dict):
         education_payload["primary_actions"] = primary_actions
         education_payload["quick_menu"] = primary_actions
@@ -3677,6 +3694,10 @@ def demo_session_v2():
         education_payload=education_payload,
         primary_actions=primary_actions,
     )
+    if sector == "empresas" and rubro_context.get("welcome") and rubro_context.get("quick_actions"):
+        lead = [str(item.get("id")) for item in rubro_context["quick_actions"]]
+        items = default_menu.get("items") or []
+        default_menu["items"] = sorted(items, key=lambda item: lead.index(str(item.get("id"))) if str(item.get("id")) in lead else len(lead))[:6]
     if sector == "comunidades":
         vecino_ids = {str(item.get("id")) for item in primary_actions}
         default_menu["items"] = [item for item in default_menu.get("items") or [] if str(item.get("id")) in vecino_ids]
