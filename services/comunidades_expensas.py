@@ -447,3 +447,55 @@ def expensa_de_unidad(session, tenant_id: int, comunidad_id: int, liquidacion_id
         "multas": _m(cargo.multas or 0), "multas_detalle": multas,
         # What was owed or in favour before this period: today's balance without this period's charge.
         "saldo_anterior": _m(saldo - este), "total_a_pagar": _m(max(Decimal(0), saldo)), "saldo": _m(saldo)}}
+
+
+def recordatorios(session, tenant_id: int, comunidad_id: int, *, hoy: date | None = None) -> dict:
+    """Who owes, ready to remind: one message per unit with a balance, overdue first.
+
+    Phone numbers come from the unit's active people (owner first) so the administrator can
+    send the reminder from WhatsApp; nothing is sent from here.
+    """
+    hoy = hoy or date.today()
+    comunidad = _comunidad(session, tenant_id, comunidad_id)
+    cuenta = cuenta_corriente(session, tenant_id, comunidad_id)
+    ultimo = session.scalar(select(ComunidadLiquidacion).where(ComunidadLiquidacion.tenant_id == tenant_id,
+        ComunidadLiquidacion.comunidad_id == comunidad_id, ComunidadLiquidacion.estado == "emitida")
+        .order_by(ComunidadLiquidacion.periodo.desc()).limit(1))
+    contactos: dict = {}
+    for unidad_id, nombre, telefono, rol in session.execute(select(ComunidadPersona.unidad_id, ComunidadPersona.nombre,
+            ComunidadPersona.telefono, ComunidadPersona.rol).where(ComunidadPersona.tenant_id == tenant_id,
+            ComunidadPersona.comunidad_id == comunidad_id, ComunidadPersona.estado == "activa")
+            .order_by(ComunidadPersona.id)).all():
+        actual = contactos.get(unidad_id)
+        mejor = rol == "propietario" and (actual is None or actual["rol"] != "propietario")
+        if actual is None or mejor or (not actual["telefono"] and telefono and actual["rol"] == rol):
+            contactos[unidad_id] = {"nombre": nombre, "telefono": telefono, "rol": rol}
+    moneda = "US$" if comunidad.moneda == "USD" else "$"
+
+    def plata(valor) -> str:
+        entero, _, centavos = f"{Decimal(valor):,.2f}".partition(".")
+        return f"{moneda} {entero.replace(',', '.')},{centavos}"
+
+    vence = ultimo.vencimiento if ultimo is not None else None
+    filas = []
+    for fila in cuenta["unidades"]:
+        saldo, vencido = Decimal(fila["saldo"]), Decimal(fila["vencido"])
+        if saldo <= 0:
+            continue
+        contacto = contactos.get(fila["unidad_id"]) or {}
+        nombre = (contacto.get("nombre") or "").split(" ")[0] or None
+        if vencido > 0:
+            detalle = f"tiene {plata(vencido)} vencidos"
+        elif vence is not None:
+            detalle = f"tiene {plata(saldo)} que vencen el {vence.day:02d}/{vence.month:02d}"
+        else:
+            detalle = f"tiene un saldo de {plata(saldo)}"
+        texto = (f"Hola{' ' + nombre if nombre else ''}. Te escribimos de la administración de {comunidad.nombre}: "
+                 f"la unidad {fila['unidad']} {detalle}. Si ya pagaste, ignorá este mensaje. "
+                 f"Podés consultar el detalle respondiendo por este mismo chat.")
+        filas.append({"unidad_id": fila["unidad_id"], "unidad": fila["unidad"], "titular": contacto.get("nombre"),
+                      "telefono": contacto.get("telefono"), "saldo": fila["saldo"], "vencido": fila["vencido"],
+                      "estado": "vencido" if vencido > 0 else "por_vencer", "mensaje": texto})
+    filas.sort(key=lambda f: (f["estado"] != "vencido", -Decimal(f["saldo"])))
+    return {"recordatorios": filas, "vencimiento": vence.isoformat() if vence else None,
+            "sin_telefono": sum(1 for f in filas if not f["telefono"])}

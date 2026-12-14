@@ -242,6 +242,15 @@ def ver_expensas(current_user, comunidad_id, actor_principal=None):
                          "cuenta": expensas.cuenta_corriente(db.session, tenant_id, comunidad_id)})
 
 
+@comunidades_bp.get("/<int:comunidad_id>/expensas/recordatorios")
+@token_requerido
+def ver_recordatorios(current_user, comunidad_id, actor_principal=None):
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    return _run(lambda: expensas.recordatorios(db.session, tenant_id, comunidad_id))
+
+
 @comunidades_bp.post("/<int:comunidad_id>/expensas/liquidaciones")
 @token_requerido
 def abrir_liquidacion(current_user, comunidad_id, actor_principal=None):
