@@ -422,6 +422,43 @@ def entregar_encomienda(current_user, comunidad_id, encomienda_id, actor_princip
     return _vida(current_user, actor_principal, lambda t: porteria.entregar(db.session, t, comunidad_id, encomienda_id))
 
 
+@comunidades_bp.post("/<int:comunidad_id>/conciliacion/analizar")
+@token_requerido
+def analizar_extracto(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_conciliacion as conciliacion
+    tenant_id, denied = _context(current_user, actor_principal, write=True)
+    if denied:
+        return denied
+    archivo = request.files.get("archivo")
+    if archivo is not None:
+        crudo = archivo.read(2 * 1024 * 1024 + 1)
+        if len(crudo) > 2 * 1024 * 1024:
+            return _error("extracto_muy_largo", 400)
+        texto = next((crudo.decode(enc) for enc in ("utf-8-sig", "latin-1") if _decodifica(crudo, enc)), "")
+    else:
+        datos = request.get_json(silent=True)
+        texto = datos.get("texto") if isinstance(datos, dict) and isinstance(datos.get("texto"), str) else ""
+        if len(texto) > 2 * 1024 * 1024:
+            return _error("extracto_muy_largo", 400)
+    return _run(lambda: conciliacion.conciliar(db.session, tenant_id, comunidad_id, texto))
+
+
+def _decodifica(crudo: bytes, encoding: str) -> bool:
+    try:
+        crudo.decode(encoding)
+        return True
+    except UnicodeDecodeError:
+        return False
+
+
+@comunidades_bp.post("/<int:comunidad_id>/conciliacion/confirmar")
+@token_requerido
+def confirmar_conciliacion(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_conciliacion as conciliacion
+    return _dinero(current_user, actor_principal, "comunidad_conciliacion_confirmada",
+                   lambda tenant_id, actor: conciliacion.confirmar(db.session, tenant_id, comunidad_id, _body(), autor_id=actor))
+
+
 @comunidades_bp.get("/proveedores")
 @token_requerido
 def ver_proveedores(current_user, actor_principal=None):
