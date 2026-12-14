@@ -38,7 +38,7 @@ def test_the_neighbour_demo_uses_the_real_engine_and_writes_nothing(http):
         return _demo_comunidades_response(tenant=tenant, entrada=text, contexto_chat=contexto,
                                           attachment_info=foto, request_id="t", chat_session_id="s")
 
-    hello = say("__INIT__")
+    hello = say("initial_greeting")
     assert "Edificio Demo" in hello["message_body"]
     assert [b.get("action_id") or b.get("id") for b in hello["botones"]][:2] == ["vecino_saldo", "vecino_reclamo"]
 
@@ -69,7 +69,11 @@ def test_the_widget_opens_the_neighbour_demo_session(http):
         "sector": "comunidades", "rubro": "consorcios", "label": "Consorcios y edificios",
     })
     assert response.status_code == 200, response.get_json()
-    assert response.get_json().get("tenant_slug") == tenant.slug
+    body = response.get_json()
+    assert body.get("tenant_slug") == tenant.slug
+    menu = body["workspace"]["default_menu"]["items"]
+    assert [item["id"] for item in menu][:2] == ["vecino_saldo", "vecino_reclamo"]
+    assert all(item["id"].startswith("vecino_") for item in menu)
     farmacia = client.post("/api/v2/demo/session", json={
         "surface": "widget", "source": "landing_widget_selector", "sector": "empresas", "rubro": "farmacia",
         "response_profile": "widget_compact",

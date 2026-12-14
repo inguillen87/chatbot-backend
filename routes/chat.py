@@ -1418,7 +1418,8 @@ def _demo_comunidades_response(
         return None
     unidad = unidades[min(4, len(unidades) - 1)]
     estado = contexto_chat.get("comunidades_demo_estado") if isinstance(contexto_chat, dict) else None
-    entrada = "" if str(entrada or "").strip() in {"__INIT__", "menu", "menu_principal", "main_menu"} else str(entrada or "")
+    inicio = {"__INIT__", "initial_greeting", "menu", "menu_principal", "main_menu", "start", "inicio"}
+    entrada = "" if str(entrada or "").strip() in inicio else str(entrada or "")
     foto = "foto-demo" if attachment_info else None
     resultado = responder_comunidad(
         db.session, tenant_id, comunidad.id, unidad.id, entrada, estado, simular=True, foto=foto,

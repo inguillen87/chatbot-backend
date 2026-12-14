@@ -513,6 +513,14 @@ def _demo_rubro_context(*, sector: str, rubro: str, tenant: TenantProfile) -> di
     })
     for key, profile_item in pyme_profiles.items():
         profile_item.setdefault("welcome", f"¡Hola! Soy el asistente de {profile_item['display_name'].lower()}. Elegí una opción o escribime; también podés mandarme una foto, un audio o tu ubicación.")
+    vecino_acciones = acciones(
+        ("vecino_saldo", "Mis expensas", "Cuánto debo y hasta cuándo, sin decir quién soy."),
+        ("vecino_reclamo", "Hacer un reclamo", "Contalo o mandá una foto: llega al panel al instante."),
+        ("vecino_reservar", "Reservar un espacio", "SUM, parrilla o cochera de cortesía."),
+        ("vecino_votar", "Votar", "La votación abierta del consorcio."),
+        ("vecino_avisos", "Avisos", "Lo que publicó la administración."),
+        ("vecino_persona", "Hablar con alguien", "Pasás con la administración."),
+    )
     comunidad_profiles = {
         "consorcios": {"display_name": "Consorcio", "description": "Expensas, reclamos con foto, reservas y votaciones, por chat."},
         "barrios_cerrados": {"display_name": "Barrio cerrado", "description": "Expensas, reclamos, reservas y votaciones del barrio."},
@@ -520,6 +528,7 @@ def _demo_rubro_context(*, sector: str, rubro: str, tenant: TenantProfile) -> di
     }
     if sector == "comunidades":
         base.update(comunidad_profiles.get(slug) or comunidad_profiles["consorcios"])
+        base["quick_actions"] = vecino_acciones
         base["label"] = base.get("display_name") or base["label"]
         return base
 
@@ -3534,6 +3543,9 @@ def demo_session_v2():
         tenant=tenant,
         education_payload=education_payload,
     )
+    if sector == "comunidades":
+        # The neighbour's own menu, the same buttons the WhatsApp engine sends.
+        primary_actions = [dict(item) for item in rubro_context.get("quick_actions") or []]
     if isinstance(education_payload, dict):
         education_payload["primary_actions"] = primary_actions
         education_payload["quick_menu"] = primary_actions
@@ -3665,6 +3677,9 @@ def demo_session_v2():
         education_payload=education_payload,
         primary_actions=primary_actions,
     )
+    if sector == "comunidades":
+        vecino_ids = {str(item.get("id")) for item in primary_actions}
+        default_menu["items"] = [item for item in default_menu.get("items") or [] if str(item.get("id")) in vecino_ids]
     demo_metadata = _demo_chat_metadata(
         sector=sector,
         rubro=effective_rubro,
