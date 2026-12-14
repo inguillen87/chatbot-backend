@@ -219,7 +219,7 @@ def tablero(session, tenant_id: int) -> dict:
         .where(ComunidadReclamo.tenant_id == tenant_id, MunicipioTicket.tenant_id == tenant_id,
                func.lower(func.coalesce(MunicipioTicket.estado, "")).notin_(CERRADOS))
         .order_by(MunicipioTicket.id.desc()).limit(8)).all()
-    emitido = dict(session.execute(select(ComunidadCargo.comunidad_id, func.coalesce(func.sum(ComunidadCargo.importe + ComunidadCargo.interes), 0))
+    emitido = dict(session.execute(select(ComunidadCargo.comunidad_id, func.coalesce(func.sum(ComunidadCargo.importe + ComunidadCargo.interes + ComunidadCargo.multas), 0))
         .where(ComunidadCargo.tenant_id == tenant_id).group_by(ComunidadCargo.comunidad_id)).all())
     cobrado = dict(session.execute(select(ComunidadPago.comunidad_id, func.coalesce(func.sum(ComunidadPago.importe), 0))
         .where(ComunidadPago.tenant_id == tenant_id, ComunidadPago.estado == "registrado")

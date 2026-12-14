@@ -155,6 +155,8 @@ class ComunidadCargo(db.Model):
     importe = db.Column(db.Numeric(14, 2), nullable=False)
     # Interest for paying late, fixed when this period was issued. Never part of the base of later interest.
     interes = db.Column(db.Numeric(14, 2), nullable=False, default=0, server_default="0")
+    # Fines billed with this period (see ComunidadSancion.liquidacion_id).
+    multas = db.Column(db.Numeric(14, 2), nullable=False, default=0, server_default="0")
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
 
     __table_args__ = (UniqueConstraint("liquidacion_id", "unidad_id", name="uq_com_cargo_liquidacion_unidad"),
@@ -254,6 +256,8 @@ class ComunidadSancion(db.Model):
     importe = db.Column(db.Numeric(14, 2), nullable=True)
     fecha = db.Column(db.Date, nullable=False)
     estado = db.Column(db.String(20), nullable=False, default="vigente")
+    # The period whose statement charged this fine. Once set, the fine can no longer be voided.
+    liquidacion_id = db.Column(db.Integer, db.ForeignKey("com_liquidaciones.id"), nullable=True)
     registrada_por = db.Column(db.Integer, nullable=True)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
 

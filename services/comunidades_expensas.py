@@ -185,7 +185,7 @@ def intereses_por_mora(session, tenant_id: int, comunidad_id: int, tasa, *, hoy:
     if tasa is None or Decimal(str(tasa)) <= 0:
         return {}
     hoy = hoy or date.today()
-    principal = dict(session.execute(select(ComunidadCargo.unidad_id, func.coalesce(func.sum(ComunidadCargo.importe), 0))
+    principal = dict(session.execute(select(ComunidadCargo.unidad_id, func.coalesce(func.sum(ComunidadCargo.importe + ComunidadCargo.multas), 0))
         .join(ComunidadLiquidacion, ComunidadLiquidacion.id == ComunidadCargo.liquidacion_id)
         .where(ComunidadCargo.tenant_id == tenant_id, ComunidadCargo.comunidad_id == comunidad_id,
                ComunidadLiquidacion.vencimiento.isnot(None), ComunidadLiquidacion.vencimiento < hoy)
@@ -214,14 +214,31 @@ def emitir(session, tenant_id: int, comunidad_id: int, liquidacion_id: int, *, a
     partes = prorratear(total, coeficientes)
     comunidad = _comunidad(session, tenant_id, comunidad_id)
     mora = intereses_por_mora(session, tenant_id, comunidad_id, comunidad.interes_mensual, hoy=hoy)
+    multas = _multas_pendientes(session, tenant_id, comunidad_id)
     for unidad_id, parte in partes.items():
         session.add(ComunidadCargo(tenant_id=tenant_id, comunidad_id=comunidad_id, liquidacion_id=liquidacion.id,
                                    unidad_id=unidad_id, coeficiente=coeficientes[unidad_id], importe=parte,
-                                   interes=mora.get(unidad_id, Decimal(0))))
+                                   interes=mora.get(unidad_id, Decimal(0)),
+                                   multas=sum((m.importe for m in multas.get(unidad_id, [])), Decimal(0))))
+        for multa in multas.get(unidad_id, []):
+            multa.liquidacion_id = liquidacion.id
     liquidacion.estado, liquidacion.emitida_en = "emitida", datetime.now(timezone.utc)
     liquidacion.emitida_por = autor_id if type(autor_id) is int else None
     session.flush()
     return ver_liquidacion(session, tenant_id, comunidad_id, liquidacion.id)
+
+
+def _multas_pendientes(session, tenant_id: int, comunidad_id: int) -> dict:
+    """Fines in force that no statement has charged yet, by unit."""
+    from models_comunidades import ComunidadSancion
+    out: dict = {}
+    for row in session.scalars(select(ComunidadSancion).where(ComunidadSancion.tenant_id == tenant_id,
+            ComunidadSancion.comunidad_id == comunidad_id, ComunidadSancion.tipo == "multa",
+            ComunidadSancion.estado == "vigente", ComunidadSancion.liquidacion_id.is_(None),
+            ComunidadSancion.importe.isnot(None), ComunidadSancion.importe > 0)
+            .order_by(ComunidadSancion.fecha, ComunidadSancion.id)).all():
+        out.setdefault(row.unidad_id, []).append(row)
+    return out
 
 
 def ver_liquidacion(session, tenant_id: int, comunidad_id: int, liquidacion_id: int) -> dict:
@@ -232,10 +249,12 @@ def ver_liquidacion(session, tenant_id: int, comunidad_id: int, liquidacion_id: 
     total = sum((g.importe for g in gastos), Decimal(0))
     aviso = None
     if liquidacion.estado == "emitida":
-        filas = session.execute(select(ComunidadCargo.unidad_id, ComunidadCargo.importe, ComunidadCargo.interes)
+        filas = session.execute(select(ComunidadCargo.unidad_id, ComunidadCargo.importe, ComunidadCargo.interes,
+                                       ComunidadCargo.multas)
             .where(ComunidadCargo.liquidacion_id == liquidacion.id, ComunidadCargo.tenant_id == tenant_id)).all()
-        cargos = {unidad_id: valor for unidad_id, valor, _ in filas}
-        intereses = {unidad_id: interes for unidad_id, _, interes in filas}
+        cargos = {unidad_id: valor for unidad_id, valor, _, _ in filas}
+        intereses = {unidad_id: interes for unidad_id, _, interes, _ in filas}
+        multas = {unidad_id: multa for unidad_id, _, _, multa in filas}
     else:
         try:
             cargos = prorratear(total, {u.id: Decimal(u.coeficiente) for u in unidades
@@ -245,6 +264,9 @@ def ver_liquidacion(session, tenant_id: int, comunidad_id: int, liquidacion_id: 
         # While preparing, show the interest each unit would get if the period were issued today.
         intereses = intereses_por_mora(session, tenant_id, comunidad_id,
                                        _comunidad(session, tenant_id, comunidad_id).interes_mensual)
+        # Fines not charged yet would go into this period.
+        multas = {unidad_id: sum((m.importe for m in filas), Decimal(0))
+                  for unidad_id, filas in _multas_pendientes(session, tenant_id, comunidad_id).items()}
     por_rubro: dict = {}
     for g in gastos:
         por_rubro[g.rubro] = por_rubro.get(g.rubro, Decimal(0)) + g.importe
@@ -256,9 +278,10 @@ def ver_liquidacion(session, tenant_id: int, comunidad_id: int, liquidacion_id: 
         "por_rubro": [{"rubro": key, "importe": _m(value)} for key, value in sorted(por_rubro.items(), key=lambda kv: -kv[1])],
         "cargos": [{"unidad_id": u.id, "unidad": u.codigo,
                     "coeficiente": None if u.coeficiente is None else str(u.coeficiente),
-                    "importe": _m(cargos[u.id]), "interes": _m(intereses.get(u.id, 0))}
+                    "importe": _m(cargos[u.id]), "interes": _m(intereses.get(u.id, 0)), "multas": _m(multas.get(u.id, 0))}
                    for u in unidades if u.id in cargos],
-        "intereses_total": _m(sum((Decimal(str(intereses.get(u.id, 0))) for u in unidades if u.id in cargos), Decimal(0)))}}
+        "intereses_total": _m(sum((Decimal(str(intereses.get(u.id, 0))) for u in unidades if u.id in cargos), Decimal(0))),
+        "multas_total": _m(sum((Decimal(str(multas.get(u.id, 0))) for u in unidades if u.id in cargos), Decimal(0)))}}
 
 
 def _comparacion(session, tenant_id, liquidacion, total, por_rubro):
@@ -337,7 +360,7 @@ def _m(value) -> str:
 
 
 def _saldos(session, tenant_id, *where_cargo, **kw):
-    cargado = dict(session.execute(select(ComunidadCargo.unidad_id, func.coalesce(func.sum(ComunidadCargo.importe + ComunidadCargo.interes), 0))
+    cargado = dict(session.execute(select(ComunidadCargo.unidad_id, func.coalesce(func.sum(ComunidadCargo.importe + ComunidadCargo.interes + ComunidadCargo.multas), 0))
         .where(ComunidadCargo.tenant_id == tenant_id, *where_cargo).group_by(ComunidadCargo.unidad_id)).all())
     pagado = dict(session.execute(select(ComunidadPago.unidad_id, func.coalesce(func.sum(ComunidadPago.importe), 0))
         .where(ComunidadPago.tenant_id == tenant_id, ComunidadPago.estado == "registrado", *kw.get("where_pago", ()))
@@ -352,7 +375,7 @@ def cuenta_corriente(session, tenant_id: int, comunidad_id: int) -> dict:
     cargado, pagado = _saldos(session, tenant_id, ComunidadCargo.comunidad_id == comunidad_id,
                               where_pago=(ComunidadPago.comunidad_id == comunidad_id,))
     hoy = date.today()
-    vencido = dict(session.execute(select(ComunidadCargo.unidad_id, func.coalesce(func.sum(ComunidadCargo.importe + ComunidadCargo.interes), 0))
+    vencido = dict(session.execute(select(ComunidadCargo.unidad_id, func.coalesce(func.sum(ComunidadCargo.importe + ComunidadCargo.interes + ComunidadCargo.multas), 0))
         .join(ComunidadLiquidacion, ComunidadLiquidacion.id == ComunidadCargo.liquidacion_id)
         .where(ComunidadCargo.tenant_id == tenant_id, ComunidadCargo.comunidad_id == comunidad_id,
                ComunidadLiquidacion.vencimiento.isnot(None), ComunidadLiquidacion.vencimiento < hoy)
@@ -402,7 +425,12 @@ def expensa_de_unidad(session, tenant_id: int, comunidad_id: int, liquidacion_id
     cargado, pagado = _saldos(session, tenant_id, ComunidadCargo.unidad_id == unidad.id,
                               where_pago=(ComunidadPago.unidad_id == unidad.id,))
     saldo = Decimal(str(cargado.get(unidad.id, 0))) - Decimal(str(pagado.get(unidad.id, 0)))
-    este = Decimal(cargo.importe) + Decimal(cargo.interes or 0)
+    este = Decimal(cargo.importe) + Decimal(cargo.interes or 0) + Decimal(cargo.multas or 0)
+    from models_comunidades import ComunidadSancion
+    multas = [{"fecha": row.fecha.isoformat(), "motivo": row.motivo, "importe": _m(row.importe)}
+              for row in session.scalars(select(ComunidadSancion).where(ComunidadSancion.tenant_id == tenant_id,
+                  ComunidadSancion.liquidacion_id == liquidacion.id, ComunidadSancion.unidad_id == unidad.id)
+                  .order_by(ComunidadSancion.fecha, ComunidadSancion.id)).all()]
     titular = session.scalar(select(ComunidadPersona.nombre).where(ComunidadPersona.tenant_id == tenant_id,
         ComunidadPersona.unidad_id == unidad.id, ComunidadPersona.estado == "activa",
         ComunidadPersona.rol == "propietario").order_by(ComunidadPersona.id).limit(1))
@@ -416,5 +444,6 @@ def expensa_de_unidad(session, tenant_id: int, comunidad_id: int, liquidacion_id
         "gastos": [{**g, "rubro_texto": NOMBRES.get(g["rubro"], g["rubro"]).capitalize()} for g in detalle["gastos"]],
         "por_rubro": detalle["por_rubro"], "comparacion": detalle["comparacion"],
         "expensa_del_mes": _m(cargo.importe), "interes": _m(cargo.interes or 0),
+        "multas": _m(cargo.multas or 0), "multas_detalle": multas,
         # What was owed or in favour before this period: today's balance without this period's charge.
         "saldo_anterior": _m(saldo - este), "total_a_pagar": _m(max(Decimal(0), saldo)), "saldo": _m(saldo)}}

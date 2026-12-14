@@ -81,3 +81,27 @@ def test_sanctions_council_link_and_receipt_links(panel):
     assert panel.client.get(f"/api/v1/comunidades/{torre}/transparencia" + q, headers=panel.auth).get_json()["enlace_consejo_activo"] is True
     assert panel.client.post(f"/api/v1/comunidades/{torre}/consejo/enlace/revocar" + q, headers=panel.auth).status_code == 201
     assert panel.client.get(f"/api/v1/comunidades/consejo/{token}").status_code == 404
+
+
+def test_a_fine_is_charged_once_with_the_next_statement(panel):
+    first = TenantProfile.query.order_by(TenantProfile.id).first().id
+    torre = service.crear_comunidad(db.session, first, {"nombre": "Torre Multa"}).id
+    service.cargar_unidades(db.session, first, torre, [{"codigo": "U1", "coeficiente": "60"}, {"codigo": "U2", "coeficiente": "40"}])
+    multa = transparencia.registrar_sancion(db.session, first, torre, {"unidad": "U2", "tipo": "multa", "motivo": "Ruidos", "importe": "5000"})["sancion"]
+    nov = expensas.abrir_liquidacion(db.session, first, torre, {"periodo": "2026-11", "vencimiento": "2026-12-10"})["liquidacion"]["id"]
+    expensas.agregar_gasto(db.session, first, torre, nov, {"concepto": "Limpieza", "rubro": "limpieza", "importe": "1000"})
+    borrador = expensas.ver_liquidacion(db.session, first, torre, nov)["liquidacion"]
+    assert {c["unidad"]: c["multas"] for c in borrador["cargos"]} == {"U1": "0.00", "U2": "5000.00"}
+    expensas.emitir(db.session, first, torre, nov)
+    filas = {f["unidad"]: f for f in expensas.cuenta_corriente(db.session, first, torre)["unidades"]}
+    assert (filas["U1"]["saldo"], filas["U2"]["saldo"]) == ("600.00", "5400.00")
+    u2 = next(u for u in service.detalle(db.session, first, torre)["unidades"] if u["codigo"] == "U2")["id"]
+    hoja = expensas.expensa_de_unidad(db.session, first, torre, nov, u2)["expensa"]
+    assert (hoja["multas"], hoja["multas_detalle"][0]["motivo"], hoja["total_a_pagar"]) == ("5000.00", "Ruidos", "5400.00")
+    with pytest.raises(service.ComunidadError, match="sancion_ya_liquidada"):
+        transparencia.anular_sancion(db.session, first, torre, multa["id"])
+    assert transparencia.sanciones(db.session, first, torre)[0]["liquidada"] is True
+
+    dic = expensas.abrir_liquidacion(db.session, first, torre, {"periodo": "2026-12", "vencimiento": "2027-01-10"})["liquidacion"]["id"]
+    expensas.agregar_gasto(db.session, first, torre, dic, {"concepto": "Limpieza", "rubro": "limpieza", "importe": "1000"})
+    assert all(c["multas"] == "0.00" for c in expensas.emitir(db.session, first, torre, dic)["liquidacion"]["cargos"])
