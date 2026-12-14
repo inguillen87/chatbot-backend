@@ -3241,8 +3241,8 @@ def demo_session_v2():
         inferred_sector = sector_for_rubro(sector) or sector_for_rubro(rubro)
         sector = inferred_sector or sector
 
-    if sector not in {"gobierno", "empresas", "educacion"}:
-        return _error_response("sector debe ser 'gobierno', 'empresas' o 'educacion'", 400, "validation_error", "send_valid_sector")
+    if sector not in set(demo_pillar_keys()):
+        return _error_response("sector debe ser 'gobierno', 'empresas', 'educacion' o 'comunidades'", 400, "validation_error", "send_valid_sector")
 
     requested_rubro_sector = sector_for_rubro(requested_rubro)
     if (
