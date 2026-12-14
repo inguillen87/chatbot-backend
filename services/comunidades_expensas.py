@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 
 from models_comunidades import (ComunidadCargo, ComunidadGasto, ComunidadLiquidacion, ComunidadPago,
                                 ComunidadPersona, ComunidadUnidad)
-from services.comunidades import ComunidadError, _comunidad, _text
+from services.comunidades import ComunidadError, _comunidad, _text, hoy_local
 
 RUBROS = ("sueldos_y_cargas", "servicios", "mantenimiento", "limpieza", "seguros", "administracion",
           "ascensores", "seguridad", "fondo_de_reserva", "otros")
@@ -184,7 +184,7 @@ def intereses_por_mora(session, tenant_id: int, comunidad_id: int, tasa, *, hoy:
     """
     if tasa is None or Decimal(str(tasa)) <= 0:
         return {}
-    hoy = hoy or date.today()
+    hoy = hoy or hoy_local()
     principal = dict(session.execute(select(ComunidadCargo.unidad_id, func.coalesce(func.sum(ComunidadCargo.importe + ComunidadCargo.multas), 0))
         .join(ComunidadLiquidacion, ComunidadLiquidacion.id == ComunidadCargo.liquidacion_id)
         .where(ComunidadCargo.tenant_id == tenant_id, ComunidadCargo.comunidad_id == comunidad_id,
@@ -325,8 +325,8 @@ def registrar_pago(session, tenant_id: int, comunidad_id: int, data: dict, *, au
         func.lower(ComunidadUnidad.codigo) == " ".join(codigo.split()).lower())) if isinstance(codigo, str) and codigo.strip() else None
     if unidad is None:
         raise ComunidadError("pago_unidad_desconocida")
-    fecha = _fecha(data.get("fecha"), "pago_campo_invalido") or date.today()
-    if medio not in MEDIOS or fecha > date.today() or fecha.year < 2000:
+    fecha = _fecha(data.get("fecha"), "pago_campo_invalido") or hoy_local()
+    if medio not in MEDIOS or fecha > hoy_local() or fecha.year < 2000:
         raise ComunidadError("pago_campo_invalido")
     try:
         referencia = _text(data.get("referencia") or None, 80)
@@ -374,7 +374,7 @@ def cuenta_corriente(session, tenant_id: int, comunidad_id: int) -> dict:
     unidades = _unidades(session, tenant_id, comunidad_id)
     cargado, pagado = _saldos(session, tenant_id, ComunidadCargo.comunidad_id == comunidad_id,
                               where_pago=(ComunidadPago.comunidad_id == comunidad_id,))
-    hoy = date.today()
+    hoy = hoy_local()
     vencido = dict(session.execute(select(ComunidadCargo.unidad_id, func.coalesce(func.sum(ComunidadCargo.importe + ComunidadCargo.interes + ComunidadCargo.multas), 0))
         .join(ComunidadLiquidacion, ComunidadLiquidacion.id == ComunidadCargo.liquidacion_id)
         .where(ComunidadCargo.tenant_id == tenant_id, ComunidadCargo.comunidad_id == comunidad_id,
@@ -455,7 +455,7 @@ def recordatorios(session, tenant_id: int, comunidad_id: int, *, hoy: date | Non
     Phone numbers come from the unit's active people (owner first) so the administrator can
     send the reminder from WhatsApp; nothing is sent from here.
     """
-    hoy = hoy or date.today()
+    hoy = hoy or hoy_local()
     comunidad = _comunidad(session, tenant_id, comunidad_id)
     cuenta = cuenta_corriente(session, tenant_id, comunidad_id)
     ultimo = session.scalar(select(ComunidadLiquidacion).where(ComunidadLiquidacion.tenant_id == tenant_id,

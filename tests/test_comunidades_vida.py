@@ -208,3 +208,17 @@ def test_a_neighbour_lets_a_visitor_in_from_the_chat_and_the_entrance_sees_it(pa
     simulated = say("visita_hoy", {"paso": "visita_fecha", "nombre": "Ana"}, simular=True)
     assert "Simulación" in simulated["mensajes"][0]["texto"]
     assert len(vida.visitas(db.session, first, torre, fecha=HOY)) == 0
+
+
+def test_today_is_argentina_today_not_the_server_clock(monkeypatch):
+    from datetime import datetime as real_datetime, timezone as tz
+    import services.comunidades as base
+
+    class Late(real_datetime):
+        @classmethod
+        def now(cls, zone=None):
+            # 13 December at 22:30 in Buenos Aires is already the 14th in UTC.
+            return real_datetime(2026, 12, 14, 1, 30, tzinfo=tz.utc).astimezone(zone) if zone else real_datetime(2026, 12, 14, 1, 30)
+
+    monkeypatch.setattr(base, "datetime", Late)
+    assert base.hoy_local() == date(2026, 12, 13)
