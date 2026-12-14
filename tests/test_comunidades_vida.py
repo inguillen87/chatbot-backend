@@ -125,7 +125,7 @@ def test_the_neighbour_conversation_books_votes_claims_and_hands_over(panel):
     picked = chat.responder_por_telefono(db.session, first, "5491155550101", ask["mensajes"][0]["botones"][1]["id"], ask["estado"], hoy=HOY)
     assert picked["estado"]["unidad"] == f"{torre}-{ids['U2']}" and picked["estado"]["paso"] == "voto"
     unknown = chat.responder_por_telefono(db.session, first, "5491100000000", "hola")
-    assert unknown["derivar"] is True and "no está asociado" in unknown["mensajes"][0]["texto"]
+    assert unknown["derivar"] is False and "no está asociado" in unknown["mensajes"][0]["texto"]
     assert chat.responder_por_telefono(db.session, second, "5491155550103", "hola")["derivar"] is True
 
     # A photo starts a claim; the topic comes from the neighbour's own words; a full sentence is not asked twice.

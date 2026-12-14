@@ -68,19 +68,19 @@ PLANTILLAS: list[dict] = [
 ]
 
 FLOWS: dict[str, dict] = {
-    "com_flow_reclamo": {"titulo": "Reclamo con fotos", "boton": "Hacer un reclamo", "flow": {
+    "com_flow_reclamo": {"titulo": "Reclamo", "boton": "Hacer un reclamo", "flow": {
         "version": FLOW_JSON_VERSION,
         "screens": [{
             "id": "RECLAMO", "title": "Nuevo reclamo", "terminal": True,
             "data": {"temas": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"}}},
-                               "__example__": [{"id": "agua", "title": "Agua y pérdidas"}, {"id": "luz", "title": "Luz y electricidad"}]}},
+                               "__example__": [{"id": "agua", "title": "Agua y pérdidas"}, {"id": "electricidad", "title": "Luz y electricidad"}]}},
             "layout": {"type": "SingleColumnLayout", "children": [{"type": "Form", "name": "reclamo", "children": [
                 {"type": "Dropdown", "name": "tema", "label": "¿Sobre qué es?", "required": True, "data-source": "${data.temas}"},
-                {"type": "TextArea", "name": "detalle", "label": "Contanos qué pasa y dónde", "required": True, "max-length": 600},
-                {"type": "PhotoPicker", "name": "fotos", "label": "Fotos (opcional)", "description": "Hasta 3 fotos del problema",
-                 "photo-source": "camera_gallery", "min-uploaded-photos": 0, "max-uploaded-photos": 3, "max-file-size-kb": 10240},
-                {"type": "Footer", "label": "Enviar reclamo", "on-click-action": {"name": "complete", "payload": {
-                    "accion": "reclamo", "tema": "${form.tema}", "detalle": "${form.detalle}", "fotos": "${form.fotos}"}}}]}]}}]}},
+                {"type": "RadioButtonsGroup", "name": "urgencia", "label": "¿Es urgente?", "required": True, "data-source": [
+                    {"id": "normal", "title": "Puede esperar"}, {"id": "urgente", "title": "Sí, es urgente"}]},
+                {"type": "TextBody", "text": "Al enviar, te pido en el chat que cuentes qué pasa y dónde. Ahí podés mandar fotos."},
+                {"type": "Footer", "label": "Seguir", "on-click-action": {"name": "complete", "payload": {
+                    "accion": "reclamo", "tema": "${form.tema}", "urgencia": "${form.urgencia}"}}}]}]}}]}},
     "com_flow_reserva": {"titulo": "Reservar un espacio", "boton": "Reservar", "flow": {
         "version": FLOW_JSON_VERSION,
         "screens": [{
@@ -101,24 +101,23 @@ FLOWS: dict[str, dict] = {
             "id": "VISITA", "title": "Autorizar visita", "terminal": True,
             "data": {"hoy": {"type": "string", "__example__": "2026-12-14"}, "hasta": {"type": "string", "__example__": "2027-01-13"}},
             "layout": {"type": "SingleColumnLayout", "children": [{"type": "Form", "name": "visita", "children": [
-                {"type": "TextInput", "name": "nombre", "label": "Nombre de quien viene", "required": True, "input-type": "text"},
-                {"type": "DatePicker", "name": "fecha", "label": "Día", "required": True, "min-date": "${data.hoy}", "max-date": "${data.hasta}"},
-                {"type": "TextInput", "name": "nota", "label": "Nota para la entrada (opcional)", "required": False, "input-type": "text",
-                 "helper-text": "Por ejemplo: trae un flete"},
-                {"type": "Footer", "label": "Autorizar", "on-click-action": {"name": "complete", "payload": {
-                    "accion": "visita", "nombre": "${form.nombre}", "fecha": "${form.fecha}", "nota": "${form.nota}"}}}]}]}}]}},
-    "com_flow_alta_vecino": {"titulo": "Alta de vecino", "boton": "Completar mis datos", "flow": {
+                {"type": "DatePicker", "name": "fecha", "label": "¿Qué día viene?", "required": True, "min-date": "${data.hoy}", "max-date": "${data.hasta}"},
+                {"type": "TextBody", "text": "Al enviar, te pregunto en el chat el nombre de quien viene y lo anoto en la lista de la entrada."},
+                {"type": "Footer", "label": "Seguir", "on-click-action": {"name": "complete", "payload": {
+                    "accion": "visita", "fecha": "${form.fecha}"}}}]}]}}]}},
+    "com_flow_alta_vecino": {"titulo": "Alta de vecino", "boton": "Sumarme", "flow": {
         "version": FLOW_JSON_VERSION,
         "screens": [{
-            "id": "ALTA", "title": "Tus datos", "terminal": True,
+            "id": "ALTA", "title": "Sumate", "terminal": True,
+            "data": {"unidades": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"}}},
+                                  "__example__": [{"id": "u1", "title": "1º A"}, {"id": "u2", "title": "1º B"}]}},
             "layout": {"type": "SingleColumnLayout", "children": [{"type": "Form", "name": "alta", "children": [
-                {"type": "TextInput", "name": "nombre", "label": "Nombre y apellido", "required": True, "input-type": "text"},
-                {"type": "TextInput", "name": "unidad", "label": "Unidad (por ejemplo 3º B)", "required": True, "input-type": "text"},
+                {"type": "Dropdown", "name": "unidad", "label": "Tu unidad", "required": True, "data-source": "${data.unidades}"},
                 {"type": "RadioButtonsGroup", "name": "rol", "label": "Sos", "required": True, "data-source": [
                     {"id": "propietario", "title": "Propietario/a"}, {"id": "inquilino", "title": "Inquilino/a"}]},
-                {"type": "OptIn", "name": "acepta", "label": "Acepto que la administración use este número para avisarme de mi unidad.", "required": True},
-                {"type": "Footer", "label": "Enviar", "on-click-action": {"name": "complete", "payload": {
-                    "accion": "alta", "nombre": "${form.nombre}", "unidad": "${form.unidad}", "rol": "${form.rol}"}}}]}]}}]}},
+                {"type": "TextBody", "text": "Al enviar, aceptás que la administración use este número para avisarte de tu unidad. Después te pido tu nombre en el chat."},
+                {"type": "Footer", "label": "Acepto y sigo", "on-click-action": {"name": "complete", "payload": {
+                    "accion": "alta", "unidad": "${form.unidad}", "rol": "${form.rol}"}}}]}]}}]}},
 }
 
 _NOMBRE = re.compile(r"^[a-z0-9_]{1,512}$")
@@ -239,6 +238,12 @@ def datos_iniciales_flow(session, tenant_id: int, comunidad_id: int, nombre: str
     if nombre == "com_flow_reserva":
         return {"espacios": [{"id": str(e["id"]), "title": e["nombre"][:30]} for e in vida.espacios(session, tenant_id, comunidad_id)][:20],
                 "hoy": hoy.isoformat(), "hasta": (hoy + timedelta(days=vida.MAX_ANTICIPACION)).isoformat()}
+    if nombre == "com_flow_alta_vecino":
+        from sqlalchemy import select
+        from models_comunidades import ComunidadUnidad
+        filas = session.scalars(select(ComunidadUnidad).where(ComunidadUnidad.tenant_id == tenant_id,
+            ComunidadUnidad.comunidad_id == comunidad_id).order_by(ComunidadUnidad.codigo)).all()
+        return {"unidades": [{"id": f"u{u.id}", "title": u.codigo[:30]} for u in filas][:200]}
     if nombre == "com_flow_visita":
         return {"hoy": hoy.isoformat(), "hasta": (hoy + timedelta(days=vida.MAX_VISITA_DIAS)).isoformat()}
     return {}

@@ -157,6 +157,28 @@ def baja_persona(current_user, comunidad_id, persona_id, actor_principal=None):
     return _run(lambda: service.dar_de_baja_persona(db.session, tenant_id, comunidad_id, persona_id), commit=True)
 
 
+@comunidades_bp.get("/altas")
+@token_requerido
+def altas_pendientes(current_user, actor_principal=None):
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    from services import comunidades_altas as altas
+    return _run(lambda: {"pedidos": altas.pendientes(db.session, tenant_id)})
+
+
+@comunidades_bp.post("/<int:comunidad_id>/altas/<int:persona_id>/<accion>")
+@token_requerido
+def resolver_alta(current_user, comunidad_id, persona_id, accion, actor_principal=None):
+    tenant_id, denied = _context(current_user, actor_principal, write=True)
+    if denied:
+        return denied
+    if accion not in ("aprobar", "rechazar"):
+        return _error("accion_invalida", 404)
+    from services import comunidades_altas as altas
+    return _run(lambda: altas.resolver(db.session, tenant_id, comunidad_id, persona_id, accion == "aprobar"), commit=True)
+
+
 @comunidades_bp.get("/tablero")
 @token_requerido
 def tablero(current_user, actor_principal=None):
