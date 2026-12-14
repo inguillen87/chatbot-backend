@@ -166,6 +166,37 @@ _PILLARS: list[dict[str, Any]] = [
             {"slug": "medico_general", "label": "Clínica o consultorio", "tipo_chat": "pyme", "vertical": "pyme", "subvertical": "salud"},
             {"slug": "seguros", "label": "Seguros", "tipo_chat": "pyme", "vertical": "pyme", "subvertical": "servicios"},
             {"slug": "logistica", "label": "Logística", "tipo_chat": "pyme", "vertical": "pyme", "subvertical": "operaciones"},
+            {"slug": "almacen", "label": "Almacén y mercado", "tipo_chat": "pyme", "vertical": "pyme", "subvertical": "alimentos"},
+            {"slug": "farmacia", "label": "Farmacia", "tipo_chat": "pyme", "vertical": "pyme", "subvertical": "salud"},
+            {"slug": "gastronomia", "label": "Gastronomía", "tipo_chat": "pyme", "vertical": "pyme", "subvertical": "alimentos"},
+            {"slug": "energia", "label": "Energía e industria", "tipo_chat": "pyme", "vertical": "pyme", "subvertical": "industria"},
+            {"slug": "fintech", "label": "Fintech y banca", "tipo_chat": "pyme", "vertical": "pyme", "subvertical": "servicios"},
+        ],
+    },
+    {
+        "key": "comunidades",
+        "label": "Consorcios",
+        "description": "Consorcios, barrios cerrados y clubes: expensas, reclamos, reservas y votaciones.",
+        "default_rubro": "consorcios",
+        "default_tipo_chat": "pyme",
+        "vertical": "comunidades",
+        "hero_prompt": "Probá lo que vive un vecino cuando le escribe a su administración.",
+        "categories": [
+            {
+                "slug": "consorcios",
+                "label": "Consorcios y edificios",
+                "description": "El vecino consulta su expensa, reclama con foto, reserva el SUM y vota, sin decir quién es.",
+                "tipo_chat": "pyme",
+                "vertical": "comunidades",
+                "subvertical": "consorcio",
+                "sample_prompts": [
+                    "¿Cuánto debo de expensas?",
+                    "Hay una pérdida de agua en el palier, te mando foto.",
+                    "Quiero reservar la parrilla el sábado.",
+                ],
+            },
+            {"slug": "barrios_cerrados", "label": "Barrios cerrados y countries", "tipo_chat": "pyme", "vertical": "comunidades", "subvertical": "barrio_cerrado"},
+            {"slug": "clubes", "label": "Clubes y asociaciones", "tipo_chat": "pyme", "vertical": "comunidades", "subvertical": "club"},
         ],
     },
 ]
@@ -211,6 +242,14 @@ _SECTOR_ALIASES = {
     "comercios": "empresas",
     "negocio": "empresas",
     "soluciones_para_empresas": "empresas",
+    "comunidades": "comunidades",
+    "comunidad": "comunidades",
+    "consorcio": "comunidades",
+    "consorcios": "comunidades",
+    "edificios": "comunidades",
+    "barrios_cerrados": "comunidades",
+    "countries": "comunidades",
+    "soluciones_para_comunidades": "comunidades",
 }
 
 

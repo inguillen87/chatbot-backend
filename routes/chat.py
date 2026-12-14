@@ -1093,6 +1093,8 @@ def _first_education_tenant_for_chat_demo() -> Optional[TenantProfile]:
 
 def _demo_sector_from_values(*values: object, tipo_chat: str | None = None) -> str:
     haystack = " ".join(fold_text(value) for value in values if value is not None)
+    if any(token in haystack for token in ("comunidades", "consorcio", "barrios_cerrados", "clubes")):
+        return "comunidades"
     if any(token in haystack for token in ("educacion", "education", "colegio", "colegios", "escuela", "instituto", "jardin")):
         return "educacion"
     if any(token in haystack for token in ("gobierno", "gobiernos", "municipio", "municipal", "tramite", "reclamo")):
@@ -1382,6 +1384,73 @@ def _persist_demo_pyme_order(
         return None
 
 
+def _demo_comunidades_response(
+    *,
+    tenant: Optional[TenantProfile],
+    entrada: str,
+    contexto_chat: dict,
+    attachment_info: Optional[dict],
+    request_id: str,
+    chat_session_id: Optional[str],
+) -> Optional[dict]:
+    """Answer the public neighbour demo with the real community engine, in simulation.
+
+    Nothing is written: balances, notices, spaces and votes are read from the invented
+    demonstration building, and claims, bookings and votes are only simulated.
+    """
+    from models_comunidades import Comunidad, ComunidadUnidad
+    from services.comunidades_conversacion import responder as responder_comunidad
+
+    tenant_id = getattr(tenant, "id", None)
+    if not tenant_id:
+        return None
+    comunidad = (
+        Comunidad.query.filter_by(tenant_id=tenant_id).order_by(Comunidad.id.asc()).first()
+    )
+    if comunidad is None:
+        return None
+    unidades = (
+        ComunidadUnidad.query.filter_by(tenant_id=tenant_id, comunidad_id=comunidad.id)
+        .order_by(ComunidadUnidad.id.asc())
+        .all()
+    )
+    if not unidades:
+        return None
+    unidad = unidades[min(4, len(unidades) - 1)]
+    estado = contexto_chat.get("comunidades_demo_estado") if isinstance(contexto_chat, dict) else None
+    entrada = "" if str(entrada or "").strip() in {"__INIT__", "menu", "menu_principal", "main_menu"} else str(entrada or "")
+    foto = "foto-demo" if attachment_info else None
+    resultado = responder_comunidad(
+        db.session, tenant_id, comunidad.id, unidad.id, entrada, estado, simular=True, foto=foto,
+    )
+    if isinstance(contexto_chat, dict):
+        contexto_chat["comunidades_demo_estado"] = resultado.get("estado") or {}
+    mensajes = resultado.get("mensajes") or []
+    texto = "\n\n".join(str(m.get("texto") or "").strip() for m in mensajes if m.get("texto")).strip()
+    botones_raw = next((m.get("botones") for m in reversed(mensajes) if m.get("botones")), []) or []
+    botones = [_demo_button(str(b.get("titulo") or ""), str(b.get("id") or "")) for b in botones_raw if b.get("id")]
+    payload = {
+        "contract_version": "demo.widget_runtime.v1",
+        "ok": True,
+        "success": True,
+        "request_id": request_id,
+        "message_body": texto or "¿Qué necesitás?",
+        "message_type": "interactive_buttons" if botones else "text",
+        "botones": botones,
+        "options_list": botones,
+        "fuente": "comunidades_widget_demo",
+        "data": {
+            "sector": "comunidades",
+            "tenant_slug": getattr(tenant, "slug", None),
+            "chat_id": chat_session_id,
+            "derivar": bool(resultado.get("derivar")),
+        },
+        "skip_audio_generation": True,
+    }
+    normalize_response_payload(payload)
+    return payload
+
+
 def _demo_widget_runtime_response(
     *,
     sector: str,
@@ -1478,6 +1547,16 @@ def _demo_widget_runtime_response(
         }
         normalize_response_payload(payload)
         return payload
+
+    if sector == "comunidades":
+        return _demo_comunidades_response(
+            tenant=tenant,
+            entrada=raw_action or question_text,
+            contexto_chat=contexto_chat,
+            attachment_info=attachment_info,
+            request_id=request_id,
+            chat_session_id=chat_session_id,
+        )
 
     if sector == "educacion":
         intent = education_intent_from_action(action_id, tenant)
@@ -1654,16 +1733,19 @@ def _demo_widget_runtime_response(
         return None
 
     if sector == "empresas":
+        # The chosen category leads: its own greeting and its own actions first.
+        rubro_buttons = _normalized_demo_action_buttons(rubro_context, {"quick_actions": buttons}, sector=sector)[:6]
         if is_menu_request:
+            welcome = str(rubro_context.get("welcome") or "").strip()
             payload = {
                 "contract_version": "demo.widget_runtime.v1",
                 "ok": True,
                 "success": True,
                 "request_id": request_id,
-                "message_body": "Estás en la demo comercial. Elegí qué querés probar.",
+                "message_body": welcome or "Estás en la demo comercial. Elegí qué querés probar.",
                 "message_type": "interactive_buttons",
-                "botones": buttons[:6],
-                "options_list": buttons[:6],
+                "botones": rubro_buttons,
+                "options_list": rubro_buttons,
                 "fuente": "business_widget_menu",
                 "data": {
                     "sector": "empresas",

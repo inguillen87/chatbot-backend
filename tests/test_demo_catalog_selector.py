@@ -72,7 +72,7 @@ class DemoCatalogSelectorTest(unittest.TestCase):
         self.assertEqual(payload.get("contract_version"), "demo.catalog.v2")
         self.assertNotIn("response_profile", payload)
         self.assertEqual(payload.get("request_id"), "catalog-full-contract")
-        self.assertEqual(len(payload.get("rubros") or []), 18)
+        self.assertEqual(len(payload.get("rubros") or []), 23)
 
         first_rubro = (payload.get("rubros") or [])[0]
         for field in (
@@ -109,7 +109,7 @@ class DemoCatalogSelectorTest(unittest.TestCase):
         self.assertTrue(payload.get("resources"))
 
         rubros = payload.get("rubros") or []
-        self.assertEqual(len(rubros), 18)
+        self.assertEqual(len(rubros), 23)
         category_labels = {
             category.get("slug"): category.get("label")
             for pillar in payload.get("pillars") or []

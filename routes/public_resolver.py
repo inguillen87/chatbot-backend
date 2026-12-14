@@ -514,7 +514,7 @@ def _widget_ui_hints(*, mode: str = "tenant") -> dict:
         "contract_version": "widget.ui_hints.v1",
         "mode": mode,
         "density": "compact",
-        "max_visible_quick_replies": 3,
+        "max_visible_quick_replies": 4,
         "collapse_extra_quick_replies": True,
         "composer": {
             "single_row_actions": True,
