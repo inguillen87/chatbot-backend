@@ -81,7 +81,10 @@ def execute_comunidades_meta_turn(turn, sink, *, kind: str, incoming: dict, voic
     data = deepcopy(original) if isinstance(original, dict) else {}
     estado = data.get(CONTEXT_KEY) if isinstance(data.get(CONTEXT_KEY), dict) else {}
     telefono = str(unit.contact_identity or "")
-    if flow is not None:
+    if flow is not None and flow.get("accion") == "alta":
+        from services.comunidades_altas import desde_flow
+        resultado = desde_flow(db.session, tenant.id, telefono, flow)
+    elif flow is not None:
         unidades = [p for p in personas_por_telefono(db.session, tenant.id, telefono) if p["unidad_id"] is not None]
         if len({(p["comunidad_id"], p["unidad_id"]) for p in unidades}) == 1:
             resultado = responder_flow(db.session, tenant.id, unidades[0]["comunidad_id"], unidades[0]["unidad_id"], flow)

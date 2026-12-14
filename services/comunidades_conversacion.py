@@ -108,12 +108,12 @@ def responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entrad
             return fin([_msg("Contame un poco más, en una frase: ¿qué pasa y dónde?")], {**estado, "paso": "reclamo_texto"})
         numero = "simulado"
         from services.comunidades_operacion import clasificar
-        tema = clasificar(entrada)
+        tema = estado.get("tema") or clasificar(entrada)
         if not simular:
             from services.comunidades_operacion import registrar_reclamo as real
             unidad = datos()["unidad"]
             hecho = (registrar_reclamo or real)(session, tenant_id, comunidad_id, {
-                "asunto": entrada[:200], "descripcion": entrada, "unidad": unidad, "origen": "canal",
+                "asunto": (("URGENTE: " if estado.get("urgente") else "") + entrada)[:200], "descripcion": entrada, "unidad": unidad, "origen": "canal",
                 **({"foto": foto} if foto else {}),
                 **({"persona_id": persona_id} if type(persona_id) is int else {})})
             numero = str(hecho["reclamo"]["nro_ticket"])[:8]
@@ -167,6 +167,11 @@ def responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entrad
         nombre = " ".join(entrada.split())[:120]
         if len(nombre) < 2:
             return fin([_msg("¿Cómo se llama quien viene?")], estado)
+        if estado.get("fecha"):
+            dia = date.fromisoformat(estado["fecha"])
+            return responder(session, tenant_id, comunidad_id, unidad_id, f"{dia.day}/{dia.month}",
+                             {"paso": "visita_fecha", "nombre": nombre}, persona_id=persona_id,
+                             simular=simular, hoy=hoy, registrar_reclamo=registrar_reclamo, nombre=nombre)
         return fin([_msg(f"¿Para qué día autorizo a {nombre}?", (("visita_hoy", "Hoy"), ("visita_manana", "Mañana")))],
                    {"paso": "visita_fecha", "nombre": nombre})
     if paso == "visita_fecha" and (intencion is None or entrada in ("visita_hoy", "visita_manana")):
@@ -303,8 +308,10 @@ def responder_por_telefono(session, tenant_id: int, telefono: str, entrada, esta
     quien = [item for item in personas_por_telefono(session, tenant_id, telefono) if item["unidad_id"] is not None]
     unidades = {(item["comunidad_id"], item["unidad_id"]): item for item in quien}
     if not unidades:
-        return {"mensajes": [_msg("Este número todavía no está asociado a ninguna unidad. Ya le avisé a la administración "
-                                  "para que te sumen; no hace falta que hagas nada más.")], "estado": {}, "derivar": True}
+        # Unknown number: sign-up in the same chat, left pending for the administration to approve.
+        from services.comunidades_altas import conversar
+        return conversar(session, tenant_id, telefono, entrada if isinstance(entrada, str) else "", estado,
+                         simular=bool(kw.get("simular")))
     estado = dict(estado) if isinstance(estado, dict) else {}
     entrada = entrada if isinstance(entrada, str) else ""
     elegido = estado.get("unidad")
@@ -383,6 +390,12 @@ def responder_flow(session, tenant_id: int, comunidad_id: int, unidad_id: int, d
         if accion == "visita":
             nombre = " ".join(str(datos.get("nombre") or "").split())[:120]
             dia = date.fromisoformat(str(datos.get("fecha")))
+            if not nombre:
+                # Flows on the channel carry options only: the name comes next, in the chat.
+                if dia < hoy or dia > hoy + timedelta(days=vida.MAX_VISITA_DIAS):
+                    return fin("Esa fecha no se puede. Elegí un día dentro del próximo mes.")
+                return {"mensajes": [_msg(f"¿Cómo se llama quien viene el {dia.day} de {MESES[dia.month - 1]}?")],
+                        "estado": {"paso": "visita_nombre", "fecha": dia.isoformat()}, "derivar": False}
             if not simular:
                 vida.autorizar_visita(session, tenant_id, comunidad_id, {"unidad_id": unidad_id, "nombre": nombre, "fecha": dia.isoformat(),
                                       **({"nota": str(datos["nota"])[:200]} if datos.get("nota") else {})}, origen="canal", hoy=hoy)
@@ -395,6 +408,14 @@ def responder_flow(session, tenant_id: int, comunidad_id: int, unidad_id: int, d
             return fin(f"Reserva confirmada para el {dia.day} de {MESES[dia.month - 1]}. ✅{nota}")
         if accion == "reclamo":
             detalle = " ".join(str(datos.get("detalle") or "").split())
+            if not detalle:
+                from services.comunidades_whatsapp_catalogo import TEMAS_RECLAMO
+                tema = dict(TEMAS_RECLAMO).get(str(datos.get("tema") or ""))
+                urgente = datos.get("urgencia") == "urgente"
+                return {"mensajes": [_msg(("Entendido, es urgente. " if urgente else "") +
+                                          "Contame en una frase qué pasa y dónde. Si tenés una foto, mandala también.")],
+                        "estado": {"paso": "reclamo_texto", **({"tema": tema} if tema else {}), **({"urgente": True} if urgente else {})},
+                        "derivar": False}
             if len(detalle) < 5:
                 return fin("Faltó contar qué pasa. Escribilo en una frase y lo registro.")
             fotos = datos.get("fotos") if isinstance(datos.get("fotos"), list) else []
