@@ -27,6 +27,8 @@ class Comunidad(db.Model):
     zona_horaria = db.Column(db.String(64), nullable=False, default="America/Argentina/Buenos_Aires")
     # Monthly rate (percent) charged on overdue principal when a new period is issued; NULL = no interest.
     interes_mensual = db.Column(db.Numeric(6, 3), nullable=True)
+    # What neighbours ask the chat for: how to pay (alias, CBU, holder, bank) and useful phones.
+    datos = db.Column(db.JSON, nullable=True)
     estado = db.Column(db.String(20), nullable=False, default="activa")
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
     updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now)
@@ -340,9 +342,27 @@ class ComunidadFactura(db.Model):
                       Index("ix_com_facturas_tenant_comunidad", "tenant_id", "comunidad_id"))
 
 
+class ComunidadEncomienda(db.Model):
+    """A parcel the entrance received for a unit, until someone picks it up."""
+    __tablename__ = "com_encomiendas"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    unidad_id = db.Column(db.Integer, db.ForeignKey("com_unidades.id"), nullable=False)
+    descripcion = db.Column(db.String(200), nullable=False)
+    estado = db.Column(db.String(20), nullable=False, default="en_porteria")
+    recibida_en = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+    retirada_en = db.Column(db.DateTime(timezone=True), nullable=True)
+    retirada_por = db.Column(db.String(20), nullable=True)
+
+    __table_args__ = (Index("ix_com_encomiendas_tenant_comunidad_estado", "tenant_id", "comunidad_id", "estado"),)
+
+
 TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__table__,
           ComunidadReclamo.__table__, ComunidadAviso.__table__, ComunidadLiquidacion.__table__,
           ComunidadGasto.__table__, ComunidadCargo.__table__, ComunidadPago.__table__,
           ComunidadEspacio.__table__, ComunidadReserva.__table__, ComunidadVotacion.__table__, ComunidadVoto.__table__,
           ComunidadSancion.__table__, ComunidadEnlaceConsejo.__table__, ComunidadVisita.__table__,
-          ComunidadProveedor.__table__, ComunidadFactura.__table__)
+          ComunidadProveedor.__table__, ComunidadFactura.__table__,
+          ComunidadEncomienda.__table__)

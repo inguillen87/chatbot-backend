@@ -519,6 +519,8 @@ def _demo_rubro_context(*, sector: str, rubro: str, tenant: TenantProfile) -> di
         ("vecino_reservar", "Reservar un espacio", "SUM, parrilla o cochera de cortesía."),
         ("vecino_votar", "Votar", "La votación abierta del consorcio."),
         ("vecino_visita", "Autorizar una visita", "Queda en la lista de la entrada al instante."),
+        ("vecino_como_pagar", "Cómo pagar", "Alias y CBU del consorcio, y el comprobante por acá."),
+        ("vecino_paquetes", "Paquetes en la entrada", "Te avisa cuando llega algo y marcás que lo retiraste."),
         ("vecino_avisos", "Avisos", "Lo que publicó la administración."),
         ("vecino_persona", "Hablar con alguien", "Pasás con la administración."),
     )

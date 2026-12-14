@@ -128,14 +128,16 @@ def ubicar_reclamo_por_telefono(session, tenant_id: int, ticket_id: int, telefon
     return True
 
 
-def reclamos(session, tenant_id: int, comunidad_id: int, *, limite: int = 100) -> list[dict]:
+def reclamos(session, tenant_id: int, comunidad_id: int, *, limite: int = 100, unidad_id=None) -> list[dict]:
     _comunidad(session, tenant_id, comunidad_id)
-    rows = session.execute(select(MunicipioTicket, ComunidadUnidad.codigo)
+    query = (select(MunicipioTicket, ComunidadUnidad.codigo)
         .join(ComunidadReclamo, ComunidadReclamo.ticket_id == MunicipioTicket.id)
         .outerjoin(ComunidadUnidad, ComunidadUnidad.id == ComunidadReclamo.unidad_id)
         .where(ComunidadReclamo.tenant_id == tenant_id, ComunidadReclamo.comunidad_id == comunidad_id,
-               MunicipioTicket.tenant_id == tenant_id)
-        .order_by(MunicipioTicket.id.desc()).limit(max(1, min(int(limite), 200)))).all()
+               MunicipioTicket.tenant_id == tenant_id))
+    if unidad_id is not None:
+        query = query.where(ComunidadReclamo.unidad_id == unidad_id)
+    rows = session.execute(query.order_by(MunicipioTicket.id.desc()).limit(max(1, min(int(limite), 200)))).all()
     return [_reclamo(ticket, codigo) for ticket, codigo in rows]
 
 

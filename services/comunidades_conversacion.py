@@ -16,7 +16,9 @@ from services.comunidades import ComunidadError, hoy_local
 from services.comunidades_vecino import MESES, vista
 
 MENU = (("vecino_saldo", "Mis expensas"), ("vecino_reclamo", "Hacer un reclamo"), ("vecino_mas", "Más opciones"))
-MAS = (("vecino_reservar", "Reservar un espacio"), ("vecino_votar", "Votaciones"), ("vecino_persona", "Hablar con alguien"))
+MAS = (("vecino_reservar", "Reservar un espacio"), ("vecino_votar", "Votaciones"), ("vecino_visita", "Autorizar una visita"),
+       ("vecino_paquetes", "Paquetes en la entrada"), ("vecino_estado_reclamo", "Mis reclamos"), ("vecino_como_pagar", "Cómo pagar"),
+       ("vecino_avisos", "Avisos"), ("vecino_telefonos", "Teléfonos útiles"), ("vecino_persona", "Hablar con alguien"))
 _FECHA = re.compile(r"^\s*(\d{1,2})[/\-.](\d{1,2})(?:[/\-.](\d{2,4}))?\s*$")
 NOTA = "\n\n(Simulación: no se registró nada.)"
 
@@ -35,6 +37,11 @@ def _intencion(entrada: str) -> str | None:
         return entrada
     texto = _plano(entrada)
     for palabras, intencion in ((("persona", "humano", "administrador", "alguien", "operador"), "vecino_persona"),
+                                (("como pago", "como pagar", "donde pago", "alias", "cbu", "transferi", "medios de pago"), "vecino_como_pagar"),
+                                (("ya pague", "ya lo pague", "comprobante"), "vecino_ya_pague"),
+                                (("mi reclamo", "mis reclamos", "estado del reclamo", "como va el reclamo", "numero de reclamo"), "vecino_estado_reclamo"),
+                                (("paquete", "encomienda", "llego algo", "correo"), "vecino_paquetes"),
+                                (("telefono", "emergencia", "de guardia", "numero del", "numero de la"), "vecino_telefonos"),
                                 (("visita", "viene ", "vienen ", "invitad", "dejar pasar", "dejen pasar", "autoriz"), "vecino_visita"),
                                 (("reclamo", "problema", "perdida", "roto", "rota", "romp", "gote", "inund", "no funciona", "no anda",
                                   "no cierra", "no prende", "sin luz", "sin agua", "queja"), "vecino_reclamo"),
@@ -84,6 +91,12 @@ def responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entrad
     # A flow in progress takes the next message, unless the neighbour clearly asks for something else.
     intencion = _intencion(entrada)
     foto = foto if isinstance(foto, str) and 1 <= len(foto) <= 255 else estado.get("foto")
+    if paso == "comprobante" and intencion in (None, "vecino_ya_pague"):
+        if not foto and len(entrada) < 5:
+            return fin([_msg("Mandame una foto del comprobante, o escribí el monto y la fecha del pago.")], {"paso": "comprobante"})
+        # A person in the administration imputes it: the chat never marks a payment by itself.
+        return fin([_msg("Listo, la administración ya tiene tu comprobante. Cuando lo imputen vas a ver el saldo al día." + nota, MENU)],
+                   derivar=not simular)
     if foto and paso is None and len(entrada) < 5:
         # A photo on its own is almost always a problem being reported: keep it and ask for one sentence.
         return fin([_msg("Recibí la foto. Contame en una frase qué pasa y dónde, y lo registro.")],
@@ -180,6 +193,62 @@ def responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entrad
                 return fin([_msg("No pude registrar la visita. Te paso con la administración.")], derivar=True)
         cuando = "hoy" if dia == hoy else "mañana" if dia == hoy + timedelta(days=1) else f"el {dia.day} de {MESES[dia.month - 1]}"
         return fin([_msg(f"Listo: {estado.get('nombre')} puede entrar {cuando}. Ya figura en la lista de la entrada. ✅{nota}", MENU)])
+    if intencion == "vecino_ya_pague":
+        return fin([_msg("¡Gracias! Mandame una foto del comprobante y se lo paso a la administración para que lo impute.")],
+                   {"paso": "comprobante"})
+    if intencion == "vecino_como_pagar":
+        from services.comunidades_porteria import datos as datos_comunidad, texto_como_pagar
+        texto = texto_como_pagar(datos_comunidad(session, tenant_id, comunidad_id)["pago"])
+        if texto is None:
+            return fin([_msg("La administración todavía no cargó los datos de pago. Te paso con alguien para que te los den.")], derivar=True)
+        return fin([_msg(texto, (("vecino_ya_pague", "Ya pagué"), ("vecino_saldo", "Mis expensas")))])
+    if intencion == "vecino_telefonos":
+        from services.comunidades import _comunidad
+        from services.comunidades_porteria import datos as datos_comunidad
+        telefonos = datos_comunidad(session, tenant_id, comunidad_id)["telefonos"]
+        lineas = [f"• {t['nombre']}: {t['telefono']}" for t in telefonos]
+        if _comunidad(session, tenant_id, comunidad_id).pais == "AR":
+            lineas += ["• Emergencias: 911", "• Bomberos: 100", "• Emergencias médicas: 107"]
+        return fin([_msg("Teléfonos útiles:\n" + "\n".join(lineas), MENU)])
+    if intencion == "vecino_estado_reclamo":
+        from services.comunidades_operacion import reclamos as reclamos_unidad
+        propios = reclamos_unidad(session, tenant_id, comunidad_id, limite=3, unidad_id=unidad_id)
+        if not propios:
+            return fin([_msg("No tenés reclamos registrados. ¿Querés hacer uno?", (("vecino_reclamo", "Hacer un reclamo"),))])
+        lineas = [f"• {r['nro_ticket'] or r['ticket_id']} «{r['asunto']}»: {str(r['estado'] or '').replace('_', ' ')}" for r in propios]
+        return fin([_msg("Tus últimos reclamos:\n" + "\n".join(lineas), MENU)])
+    if intencion == "vecino_reclamo_ok":
+        return fin([_msg("¡Qué bueno! Gracias por avisar. 🙌", MENU)])
+    if intencion == "vecino_reclamo_sigue":
+        return fin([_msg("Uh, perdón. Contame qué sigue pasando y lo registro de nuevo con prioridad.")], {"paso": "reclamo_texto"})
+    if intencion in ("vecino_asamblea_voy", "vecino_asamblea_no"):
+        texto = "Anotado, ¡gracias! Te esperamos." if intencion == "vecino_asamblea_voy" \
+            else "Gracias por avisar. Si se vota algo, vas a poder votar desde acá."
+        return fin([_msg(texto + nota, MENU)])
+    if intencion == "vecino_cancelar_reserva" or (paso == "cancelar_reserva" and entrada.startswith("cancelar_")):
+        if entrada.startswith("cancelar_") and entrada[9:].isdigit():
+            if not simular:
+                try:
+                    vida.cancelar_reserva(session, tenant_id, comunidad_id, int(entrada[9:]), unidad_id=unidad_id)
+                except ComunidadError:
+                    return fin([_msg("No encontré esa reserva.", MENU)])
+            return fin([_msg("Listo, cancelé la reserva." + nota, MENU)])
+        proximas = vida.reservas(session, tenant_id, comunidad_id, desde=hoy, unidad_id=unidad_id)[:3]
+        if not proximas:
+            return fin([_msg("No tenés reservas próximas.", MENU)])
+        return fin([_msg("¿Cuál querés cancelar?", [(f"cancelar_{r['id']}", etiquetas([f"{r['espacio']} {r['fecha'][8:10]}/{r['fecha'][5:7]}"])[0])
+                                                   for r in proximas])], {"paso": "cancelar_reserva"})
+    if intencion in ("vecino_paquetes", "vecino_paquete_retirado"):
+        from services.comunidades_porteria import entregar, pendientes
+        paquetes = pendientes(session, tenant_id, comunidad_id, unidad_id=unidad_id)
+        if not paquetes:
+            return fin([_msg("No hay paquetes esperándote en la entrada.", MENU)])
+        if intencion == "vecino_paquete_retirado":
+            if not simular:
+                entregar(session, tenant_id, comunidad_id, paquetes[0]["id"], por="vecino", unidad_id=unidad_id)
+            return fin([_msg(f"Anotado: retiraste «{paquetes[0]['descripcion']}».{nota}", MENU)])
+        lineas = [f"• {p['descripcion']}" for p in paquetes]
+        return fin([_msg("Tenés en la entrada:\n" + "\n".join(lineas), (("vecino_paquete_retirado", "Ya lo retiré"),))])
     if intencion == "vecino_visita":
         return fin([_msg("¿Cómo se llama quien viene? Lo anoto en la lista de la entrada.")], {"paso": "visita_nombre"})
     if intencion == "vecino_persona":
@@ -267,6 +336,11 @@ def a_whatsapp(mensaje: dict) -> dict:
     botones = mensaje.get("botones") or []
     if not botones:
         return {"type": "text", "text": {"body": mensaje["texto"][:4096], "preview_url": False}}
+    if len(botones) > 3:
+        # More than three choices: a WhatsApp list (up to ten rows) instead of cutting options.
+        return {"type": "interactive", "interactive": {"type": "list", "body": {"text": mensaje["texto"][:1024]},
+                "action": {"button": "Ver opciones", "sections": [{"title": "Opciones", "rows": [
+                    {"id": b["id"][:200], "title": b["titulo"][:24]} for b in botones[:10]]}]}}}
     return {"type": "interactive", "interactive": {"type": "button", "body": {"text": mensaje["texto"][:1024]},
             "action": {"buttons": [{"type": "reply", "reply": {"id": b["id"][:256], "title": b["titulo"][:20]}}
                                    for b in botones[:3]]}}}
@@ -277,6 +351,13 @@ def de_whatsapp(message: dict) -> dict:
     tipo = message.get("type") if isinstance(message, dict) else None
     if tipo == "text":
         return {"entrada": str((message.get("text") or {}).get("body") or ""), "foto": None}
+    if tipo == "interactive" and (message.get("interactive") or {}).get("type") == "nfm_reply":
+        import json
+        try:
+            datos = json.loads(((message.get("interactive") or {}).get("nfm_reply") or {}).get("response_json") or "{}")
+        except ValueError:
+            datos = {}
+        return {"entrada": "", "foto": None, "flow": datos if isinstance(datos, dict) else {}}
     if tipo == "interactive":
         reply = (message.get("interactive") or {}).get("button_reply") or (message.get("interactive") or {}).get("list_reply") or {}
         return {"entrada": str(reply.get("id") or ""), "foto": None}
@@ -289,3 +370,37 @@ def de_whatsapp(message: dict) -> dict:
     if tipo == "audio":
         return {"entrada": "", "foto": None, "audio": str((message.get("audio") or {}).get("id") or "")}
     return {"entrada": "", "foto": None}
+
+
+def responder_flow(session, tenant_id: int, comunidad_id: int, unidad_id: int, datos: dict, *, simular=False,
+                   hoy: date | None = None, registrar_reclamo=None) -> dict:
+    """A completed WhatsApp Flow (reclamo, reserva, visita) turned into the same result the chat would give."""
+    hoy = hoy or hoy_local()
+    nota = NOTA if simular else ""
+    fin = lambda texto, derivar=False: {"mensajes": [_msg(texto, MENU)], "estado": {}, "derivar": derivar}
+    accion = str((datos or {}).get("accion") or "")
+    try:
+        if accion == "visita":
+            nombre = " ".join(str(datos.get("nombre") or "").split())[:120]
+            dia = date.fromisoformat(str(datos.get("fecha")))
+            if not simular:
+                vida.autorizar_visita(session, tenant_id, comunidad_id, {"unidad_id": unidad_id, "nombre": nombre, "fecha": dia.isoformat(),
+                                      **({"nota": str(datos["nota"])[:200]} if datos.get("nota") else {})}, origen="canal", hoy=hoy)
+            return fin(f"Listo: {nombre} puede entrar el {dia.day} de {MESES[dia.month - 1]}. Ya figura en la lista de la entrada. ✅{nota}")
+        if accion == "reserva":
+            dia = date.fromisoformat(str(datos.get("fecha")))
+            if not simular:
+                vida.reservar(session, tenant_id, comunidad_id, {"espacio_id": int(datos.get("espacio")), "unidad_id": unidad_id,
+                              "fecha": dia.isoformat(), "turno": str(datos.get("turno"))}, origen="canal")
+            return fin(f"Reserva confirmada para el {dia.day} de {MESES[dia.month - 1]}. ✅{nota}")
+        if accion == "reclamo":
+            detalle = " ".join(str(datos.get("detalle") or "").split())
+            if len(detalle) < 5:
+                return fin("Faltó contar qué pasa. Escribilo en una frase y lo registro.")
+            fotos = datos.get("fotos") if isinstance(datos.get("fotos"), list) else []
+            return responder(session, tenant_id, comunidad_id, unidad_id, detalle, {"paso": "reclamo_texto", "confirmado": True},
+                             simular=simular, hoy=hoy, registrar_reclamo=registrar_reclamo,
+                             foto="whatsapp-flow-foto" if fotos else None)
+    except (ComunidadError, ValueError, TypeError):
+        return fin("No pude completar eso. Te paso con la administración.", derivar=True)
+    return fin("No reconocí ese formulario. ¿Qué necesitás?")

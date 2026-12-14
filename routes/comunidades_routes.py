@@ -371,6 +371,57 @@ def cerrar_votacion(current_user, comunidad_id, votacion_id, actor_principal=Non
     return _vida(current_user, actor_principal, lambda t: vida.cerrar_votacion(db.session, t, comunidad_id, votacion_id))
 
 
+@comunidades_bp.get("/whatsapp/catalogo")
+@token_requerido
+def catalogo_whatsapp(current_user, actor_principal=None):
+    from services.comunidades_whatsapp_catalogo import catalogo
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    return jsonify({"ok": True, **catalogo()})
+
+
+@comunidades_bp.get("/<int:comunidad_id>/datos")
+@token_requerido
+def ver_datos_comunidad(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_porteria as porteria
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    return _run(lambda: {"datos": porteria.datos(db.session, tenant_id, comunidad_id)})
+
+
+@comunidades_bp.post("/<int:comunidad_id>/datos")
+@token_requerido
+def guardar_datos_comunidad(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_porteria as porteria
+    return _vida(current_user, actor_principal, lambda t: {"datos": porteria.guardar_datos(db.session, t, comunidad_id, _body())})
+
+
+@comunidades_bp.get("/<int:comunidad_id>/encomiendas")
+@token_requerido
+def ver_encomiendas(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_porteria as porteria
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    return _run(lambda: {"encomiendas": porteria.pendientes(db.session, tenant_id, comunidad_id)})
+
+
+@comunidades_bp.post("/<int:comunidad_id>/encomiendas")
+@token_requerido
+def recibir_encomienda(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_porteria as porteria
+    return _vida(current_user, actor_principal, lambda t: porteria.recibir(db.session, t, comunidad_id, _body()))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/encomiendas/<int:encomienda_id>/entregar")
+@token_requerido
+def entregar_encomienda(current_user, comunidad_id, encomienda_id, actor_principal=None):
+    from services import comunidades_porteria as porteria
+    return _vida(current_user, actor_principal, lambda t: porteria.entregar(db.session, t, comunidad_id, encomienda_id))
+
+
 @comunidades_bp.get("/proveedores")
 @token_requerido
 def ver_proveedores(current_user, actor_principal=None):
