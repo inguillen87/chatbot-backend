@@ -496,6 +496,6 @@ def recordatorios(session, tenant_id: int, comunidad_id: int, *, hoy: date | Non
         filas.append({"unidad_id": fila["unidad_id"], "unidad": fila["unidad"], "titular": contacto.get("nombre"),
                       "telefono": contacto.get("telefono"), "saldo": fila["saldo"], "vencido": fila["vencido"],
                       "estado": "vencido" if vencido > 0 else "por_vencer", "mensaje": texto})
-    filas.sort(key=lambda f: (f["estado"] != "vencido", -Decimal(f["saldo"])))
+    filas.sort(key=lambda f: (f["estado"] != "vencido", -Decimal(f["vencido"]), -Decimal(f["saldo"])))
     return {"recordatorios": filas, "vencimiento": vence.isoformat() if vence else None,
             "sin_telefono": sum(1 for f in filas if not f["telefono"])}

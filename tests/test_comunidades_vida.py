@@ -161,3 +161,50 @@ def test_the_neighbour_conversation_books_votes_claims_and_hands_over(panel):
     assert MunicipioTicket.query.filter_by(tenant_id=first).count() == before + 2
     seen = panel.client.get(f"/api/v1/comunidades/{torre}/vida" + q, headers=panel.auth).get_json()
     assert seen["espacios"][0]["nombre"] == "Parrilla" and seen["votaciones"][0]["pregunta"] == "¿Cambiamos el portero?"
+
+
+def test_a_vote_with_quorum_and_two_thirds_has_a_printable_record(panel):
+    first, second, torre, ids = _torre()
+    for bad in ({"pregunta": "x", "quorum_pct": "0"}, {"pregunta": "x", "quorum_pct": "101"}, {"pregunta": "x", "mayoria": "unanime"},
+                {"pregunta": "x", "quorum_pct": True}):
+        with pytest.raises(service.ComunidadError, match="votacion_campo_invalido"):
+            vida.abrir_votacion(db.session, first, torre, bad)
+    vote = vida.abrir_votacion(db.session, first, torre, {"pregunta": "¿Cambiamos el portón?", "quorum_pct": "60", "mayoria": "dos_tercios"})["votacion"]
+    assert (vote["quorum_pct"], vote["quorum_alcanzado"], vote["mayoria"]) == ("60.00", False, "dos_tercios")
+    after_u1 = vida.votar(db.session, first, torre, vote["id"], {"unidad": "U1", "opcion": 0})["votacion"]
+    assert (after_u1["quorum_alcanzado"], after_u1["ganadora"], after_u1["resultado_valido"]) == (False, "A favor", False)
+    after_u3 = vida.votar(db.session, first, torre, vote["id"], {"unidad": "U3", "opcion": 1})["votacion"]
+    assert after_u3["quorum_alcanzado"] is True and after_u3["ganadora"] == "A favor" and after_u3["resultado_valido"] is True
+    after_u2 = vida.votar(db.session, first, torre, vote["id"], {"unidad": "U2", "opcion": 1})["votacion"]
+    # 50 % in favour of 100 % that took part is short of two thirds: no option wins.
+    assert (after_u2["ganadora"], after_u2["resultado_valido"]) == (None, False)
+    vida.cerrar_votacion(db.session, first, torre, vote["id"])
+    record = vida.acta(db.session, first, torre, vote["id"])["acta"]
+    assert record["comunidad"] == "Torre Vida" and record["cerrada_en"]
+    assert [(v["unidad"], v["opcion"]) for v in record["votos"]] == [("U1", "A favor"), ("U2", "En contra"), ("U3", "En contra")]
+    with pytest.raises(service.ComunidadError):
+        vida.acta(db.session, second, torre, vote["id"])
+
+
+def test_a_neighbour_lets_a_visitor_in_from_the_chat_and_the_entrance_sees_it(panel):
+    first, second, torre, ids = _torre()
+    say = lambda text, estado=None, simular=False: chat.responder(db.session, first, torre, ids["U1"], text, estado, hoy=HOY, simular=simular)
+    first_step = say("Mañana viene mi primo a dejar unas cajas")
+    assert "Cómo se llama" in first_step["mensajes"][0]["texto"]
+    second_step = say("Tomás Demo", first_step["estado"])
+    assert [b["id"] for b in second_step["mensajes"][0]["botones"]] == ["visita_hoy", "visita_manana"]
+    done = say("visita_manana", second_step["estado"])
+    assert "Tomás Demo puede entrar mañana" in done["mensajes"][0]["texto"]
+    db.session.commit()
+    lista = vida.visitas(db.session, first, torre, fecha=date(2026, 12, 14))
+    assert [(v["unidad"], v["nombre"], v["estado"], v["origen"]) for v in lista] == [("U1", "Tomás Demo", "autorizada", "canal")]
+    assert vida.marcar_ingreso(db.session, first, torre, lista[0]["id"])["visita"]["estado"] == "ingreso"
+    with pytest.raises(service.ComunidadError, match="visita_ya_cerrada"):
+        vida.cancelar_visita(db.session, first, torre, lista[0]["id"])
+    with pytest.raises(service.ComunidadError, match="visita_fecha_invalida"):
+        vida.autorizar_visita(db.session, first, torre, {"unidad": "U2", "nombre": "X Y", "fecha": "2026-12-01"}, hoy=HOY)
+    with pytest.raises(service.ComunidadError):
+        vida.visitas(db.session, second, torre)
+    simulated = say("visita_hoy", {"paso": "visita_fecha", "nombre": "Ana"}, simular=True)
+    assert "Simulación" in simulated["mensajes"][0]["texto"]
+    assert len(vida.visitas(db.session, first, torre, fecha=HOY)) == 0

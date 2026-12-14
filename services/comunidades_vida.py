@@ -113,9 +113,26 @@ def _reserva(row, espacio, codigo) -> dict:
             "fecha": row.fecha.isoformat(), "turno": row.turno, "turno_texto": TURNOS[row.turno], "estado": row.estado}
 
 
+MAYORIAS = {"simple": "Mayoría simple", "dos_tercios": "Dos tercios de quienes votaron"}
+
+
 def abrir_votacion(session, tenant_id: int, comunidad_id: int, data: dict) -> dict:
     comunidad = _comunidad(session, tenant_id, comunidad_id)
-    if not isinstance(data, dict) or set(data) - {"pregunta", "opciones"}:
+    if not isinstance(data, dict) or set(data) - {"pregunta", "opciones", "quorum_pct", "mayoria"}:
+        raise ComunidadError("votacion_campo_invalido")
+    quorum = data.get("quorum_pct")
+    if quorum in (None, ""):
+        quorum = None
+    else:
+        try:
+            quorum = Decimal(str(quorum).replace(",", ".").strip())
+        except Exception:
+            raise ComunidadError("votacion_campo_invalido") from None
+        if isinstance(data.get("quorum_pct"), bool) or not quorum.is_finite() or not 0 < quorum <= 100:
+            raise ComunidadError("votacion_campo_invalido")
+        quorum = quorum.quantize(Decimal("0.01"))
+    mayoria = data.get("mayoria") or "simple"
+    if mayoria not in MAYORIAS:
         raise ComunidadError("votacion_campo_invalido")
     opciones = data.get("opciones", ["A favor", "En contra", "Me abstengo"])
     try:
@@ -128,7 +145,8 @@ def abrir_votacion(session, tenant_id: int, comunidad_id: int, data: dict) -> di
         raise ComunidadError("votacion_campo_invalido") from None
     if len({item.lower() for item in opciones}) != len(opciones):
         raise ComunidadError("votacion_campo_invalido")
-    row = ComunidadVotacion(tenant_id=tenant_id, comunidad_id=comunidad.id, pregunta=pregunta, opciones=opciones)
+    row = ComunidadVotacion(tenant_id=tenant_id, comunidad_id=comunidad.id, pregunta=pregunta, opciones=opciones,
+                            quorum_pct=quorum, mayoria=mayoria)
     session.add(row)
     session.flush()
     return {"votacion": _resultado(session, tenant_id, row)}
@@ -189,10 +207,115 @@ def _resultado(session, tenant_id, votacion) -> dict:
                                                                            ComunidadUnidad.comunidad_id == votacion.comunidad_id)) or 0
     votaron = sum(cantidad for cantidad, _ in por_opcion.values())
     peso_total = sum((peso for _, peso in por_opcion.values()), Decimal(0))
+    quorum = None if votacion.quorum_pct is None else Decimal(str(votacion.quorum_pct))
+    quorum_alcanzado = quorum is None or peso_total >= quorum
+    mayoria = votacion.mayoria or "simple"
+    ganadora, aprobada = None, None
+    if por_opcion and peso_total > 0:
+        ordenadas = sorted(por_opcion.items(), key=lambda item: -item[1][1])
+        primera = ordenadas[0]
+        empate = len(ordenadas) > 1 and ordenadas[1][1][1] == primera[1][1]
+        necesaria = peso_total * 2 / 3 if mayoria == "dos_tercios" else Decimal(0)
+        if not empate and primera[1][1] >= necesaria:
+            ganadora = votacion.opciones[primera[0]] if 0 <= primera[0] < len(votacion.opciones) else None
+        aprobada = bool(ganadora) and quorum_alcanzado
     return {"id": votacion.id, "pregunta": votacion.pregunta, "estado": votacion.estado,
+            "quorum_pct": None if quorum is None else str(quorum), "quorum_alcanzado": quorum_alcanzado,
+            "mayoria": mayoria, "mayoria_texto": MAYORIAS.get(mayoria, mayoria),
+            "ganadora": ganadora, "resultado_valido": aprobada,
             "opciones": [{"indice": i, "texto": texto, "unidades": por_opcion.get(i, (0, 0))[0],
                           "coeficiente": str(Decimal(por_opcion.get(i, (0, Decimal(0)))[1]).quantize(Decimal("0.01")))}
                          for i, texto in enumerate(votacion.opciones)],
             "unidades_que_votaron": votaron, "unidades_total": int(unidades),
             # Share of the building that took part, by coefficient: what a quorum is measured against.
             "participacion_pct": str(peso_total.quantize(Decimal("0.01")))}
+
+
+def acta(session, tenant_id: int, comunidad_id: int, votacion_id: int) -> dict:
+    """The record of a vote, ready to print and sign: question, rules, result and each unit's vote."""
+    from models import TenantProfile
+    from models_comunidades import ComunidadVoto
+    comunidad = _comunidad(session, tenant_id, comunidad_id)
+    votacion = _votacion(session, tenant_id, comunidad_id, votacion_id)
+    votos = session.execute(select(ComunidadVoto, ComunidadUnidad.codigo)
+        .join(ComunidadUnidad, ComunidadUnidad.id == ComunidadVoto.unidad_id)
+        .where(ComunidadVoto.votacion_id == votacion.id, ComunidadVoto.tenant_id == tenant_id)
+        .order_by(ComunidadUnidad.codigo)).all()
+    tenant = session.get(TenantProfile, tenant_id)
+    return {"acta": {
+        "administracion": getattr(tenant, "nombre", None), "comunidad": comunidad.nombre,
+        "direccion": ", ".join(part for part in (comunidad.direccion, comunidad.localidad) if part) or None,
+        "abierta_en": votacion.created_at.isoformat() if votacion.created_at else None,
+        "cerrada_en": votacion.cerrada_en.isoformat() if votacion.cerrada_en else None,
+        **_resultado(session, tenant_id, votacion),
+        "votos": [{"unidad": codigo, "opcion": votacion.opciones[voto.opcion] if 0 <= voto.opcion < len(votacion.opciones) else None,
+                   "coeficiente": str(Decimal(voto.coeficiente or 0).quantize(Decimal("0.01"))),
+                   "canal": "Chat" if voto.origen == "canal" else "Panel"} for voto, codigo in votos]}}
+
+
+MAX_VISITA_DIAS = 30
+ESTADOS_VISITA = {"autorizada": "Autorizada", "ingreso": "Ingresó", "cancelada": "Cancelada"}
+
+
+def autorizar_visita(session, tenant_id: int, comunidad_id: int, data: dict, *, origen="panel", hoy: date | None = None) -> dict:
+    """A unit lets someone in on a given day. The entrance sees it in the day's list."""
+    from models_comunidades import ComunidadVisita
+    hoy = hoy or date.today()
+    if not isinstance(data, dict) or set(data) - {"unidad", "unidad_id", "nombre", "fecha", "nota"}:
+        raise ComunidadError("visita_campo_invalido")
+    try:
+        nombre = _text(data.get("nombre"), 120, required=True)
+        nota = _text(data.get("nota"), 200) if data.get("nota") not in (None, "") else None
+        fecha = date.fromisoformat(str(data.get("fecha") or hoy.isoformat()))
+    except (ComunidadError, ValueError):
+        raise ComunidadError("visita_campo_invalido") from None
+    if fecha < hoy or fecha > hoy + timedelta(days=MAX_VISITA_DIAS):
+        raise ComunidadError("visita_fecha_invalida")
+    unidad = _unidad(session, tenant_id, comunidad_id, unidad_id=data.get("unidad_id"), codigo=data.get("unidad"))
+    row = ComunidadVisita(tenant_id=tenant_id, comunidad_id=comunidad_id, unidad_id=unidad.id, nombre=nombre,
+                          fecha=fecha, nota=nota, origen="canal" if origen == "canal" else "panel")
+    session.add(row)
+    session.flush()
+    return {"visita": _visita(row, unidad.codigo)}
+
+
+def visitas(session, tenant_id: int, comunidad_id: int, *, fecha: date | None = None) -> list[dict]:
+    from models_comunidades import ComunidadVisita
+    _comunidad(session, tenant_id, comunidad_id)
+    fecha = fecha or date.today()
+    rows = session.execute(select(ComunidadVisita, ComunidadUnidad.codigo)
+        .join(ComunidadUnidad, ComunidadUnidad.id == ComunidadVisita.unidad_id)
+        .where(ComunidadVisita.tenant_id == tenant_id, ComunidadVisita.comunidad_id == comunidad_id,
+               ComunidadVisita.fecha == fecha)
+        .order_by(ComunidadVisita.estado != "autorizada", ComunidadUnidad.codigo, ComunidadVisita.id)).all()
+    return [_visita(row, codigo) for row, codigo in rows]
+
+
+def _cambiar_visita(session, tenant_id, comunidad_id, visita_id, estado):
+    from models_comunidades import ComunidadVisita
+    row = session.scalar(select(ComunidadVisita).where(ComunidadVisita.id == visita_id,
+        ComunidadVisita.tenant_id == tenant_id, ComunidadVisita.comunidad_id == comunidad_id).with_for_update())
+    if row is None:
+        raise ComunidadError("visita_no_encontrada", 404)
+    if row.estado != "autorizada":
+        raise ComunidadError("visita_ya_cerrada", 409)
+    row.estado = estado
+    if estado == "ingreso":
+        row.ingreso_en = datetime.now(timezone.utc)
+    session.flush()
+    codigo = session.scalar(select(ComunidadUnidad.codigo).where(ComunidadUnidad.id == row.unidad_id))
+    return {"visita": _visita(row, codigo)}
+
+
+def marcar_ingreso(session, tenant_id: int, comunidad_id: int, visita_id: int) -> dict:
+    return _cambiar_visita(session, tenant_id, comunidad_id, visita_id, "ingreso")
+
+
+def cancelar_visita(session, tenant_id: int, comunidad_id: int, visita_id: int) -> dict:
+    return _cambiar_visita(session, tenant_id, comunidad_id, visita_id, "cancelada")
+
+
+def _visita(row, codigo) -> dict:
+    return {"id": row.id, "unidad": codigo, "nombre": row.nombre, "fecha": row.fecha.isoformat(), "nota": row.nota,
+            "estado": row.estado, "estado_texto": ESTADOS_VISITA.get(row.estado, row.estado),
+            "origen": row.origen, "ingreso_en": row.ingreso_en.isoformat() if row.ingreso_en else None}

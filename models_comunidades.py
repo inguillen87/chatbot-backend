@@ -223,6 +223,10 @@ class ComunidadVotacion(db.Model):
     pregunta = db.Column(db.String(300), nullable=False)
     opciones = db.Column(db.JSON, nullable=False)
     estado = db.Column(db.String(20), nullable=False, default="abierta")
+    # Share of the building (by coefficient) that must take part for the result to count, and the
+    # majority the winning option needs: "simple" (most weight) or "dos_tercios" of who took part.
+    quorum_pct = db.Column(db.Numeric(5, 2), nullable=True)
+    mayoria = db.Column(db.String(20), nullable=True)
     cerrada_en = db.Column(db.DateTime(timezone=True), nullable=True)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
 
@@ -274,8 +278,27 @@ class ComunidadEnlaceConsejo(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
 
 
+class ComunidadVisita(db.Model):
+    """Someone a unit lets in: the list the entrance checks, and when they actually came in."""
+    __tablename__ = "com_visitas"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    unidad_id = db.Column(db.Integer, db.ForeignKey("com_unidades.id"), nullable=False)
+    nombre = db.Column(db.String(120), nullable=False)
+    fecha = db.Column(db.Date, nullable=False)
+    nota = db.Column(db.String(200), nullable=True)
+    estado = db.Column(db.String(20), nullable=False, default="autorizada")
+    origen = db.Column(db.String(20), nullable=False, default="panel")
+    ingreso_en = db.Column(db.DateTime(timezone=True), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    __table_args__ = (Index("ix_com_visitas_tenant_comunidad_fecha", "tenant_id", "comunidad_id", "fecha"),)
+
+
 TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__table__,
           ComunidadReclamo.__table__, ComunidadAviso.__table__, ComunidadLiquidacion.__table__,
           ComunidadGasto.__table__, ComunidadCargo.__table__, ComunidadPago.__table__,
           ComunidadEspacio.__table__, ComunidadReserva.__table__, ComunidadVotacion.__table__, ComunidadVoto.__table__,
-          ComunidadSancion.__table__, ComunidadEnlaceConsejo.__table__)
+          ComunidadSancion.__table__, ComunidadEnlaceConsejo.__table__, ComunidadVisita.__table__)

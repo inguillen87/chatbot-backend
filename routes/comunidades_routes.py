@@ -371,6 +371,52 @@ def cerrar_votacion(current_user, comunidad_id, votacion_id, actor_principal=Non
     return _vida(current_user, actor_principal, lambda t: vida.cerrar_votacion(db.session, t, comunidad_id, votacion_id))
 
 
+@comunidades_bp.get("/<int:comunidad_id>/visitas")
+@token_requerido
+def ver_visitas(current_user, comunidad_id, actor_principal=None):
+    from datetime import date as _date
+    from services import comunidades_vida as vida
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    try:
+        fecha = _date.fromisoformat(request.args["fecha"]) if request.args.get("fecha") else None
+    except ValueError:
+        return _error("visita_fecha_invalida", 400)
+    return _run(lambda: {"visitas": vida.visitas(db.session, tenant_id, comunidad_id, fecha=fecha)})
+
+
+@comunidades_bp.post("/<int:comunidad_id>/visitas")
+@token_requerido
+def autorizar_visita(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_vida as vida
+    return _vida(current_user, actor_principal, lambda t: vida.autorizar_visita(db.session, t, comunidad_id, _body()))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/visitas/<int:visita_id>/ingreso")
+@token_requerido
+def marcar_ingreso_visita(current_user, comunidad_id, visita_id, actor_principal=None):
+    from services import comunidades_vida as vida
+    return _vida(current_user, actor_principal, lambda t: vida.marcar_ingreso(db.session, t, comunidad_id, visita_id))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/visitas/<int:visita_id>/cancelar")
+@token_requerido
+def cancelar_visita(current_user, comunidad_id, visita_id, actor_principal=None):
+    from services import comunidades_vida as vida
+    return _vida(current_user, actor_principal, lambda t: vida.cancelar_visita(db.session, t, comunidad_id, visita_id))
+
+
+@comunidades_bp.get("/<int:comunidad_id>/votaciones/<int:votacion_id>/acta")
+@token_requerido
+def acta_votacion(current_user, comunidad_id, votacion_id, actor_principal=None):
+    from services import comunidades_vida as vida
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    return _run(lambda: vida.acta(db.session, tenant_id, comunidad_id, votacion_id))
+
+
 @comunidades_bp.post("/<int:comunidad_id>/unidades/<int:unidad_id>/conversacion")
 @token_requerido
 def simular_conversacion(current_user, comunidad_id, unidad_id, actor_principal=None):
