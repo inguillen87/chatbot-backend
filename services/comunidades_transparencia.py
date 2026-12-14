@@ -49,6 +49,9 @@ def anular_sancion(session, tenant_id: int, comunidad_id: int, sancion_id: int) 
         ComunidadSancion.tenant_id == tenant_id, ComunidadSancion.comunidad_id == comunidad_id))
     if row is None:
         raise ComunidadError("sancion_no_encontrada", 404)
+    if row.liquidacion_id is not None:
+        # Issued statements never change: a billed fine is reversed with a credit, not erased.
+        raise ComunidadError("sancion_ya_liquidada", 409)
     row.estado = "anulada"
     session.flush()
     return {"sancion": _sancion(row, None)}
@@ -64,7 +67,8 @@ def sanciones(session, tenant_id: int, comunidad_id: int) -> list[dict]:
 
 def _sancion(row, codigo) -> dict:
     return {"id": row.id, "unidad": codigo, "tipo": row.tipo, "motivo": row.motivo, "fecha": row.fecha.isoformat(),
-            "importe": None if row.importe is None else str(Decimal(row.importe).quantize(Decimal("0.01"))), "estado": row.estado}
+            "importe": None if row.importe is None else str(Decimal(row.importe).quantize(Decimal("0.01"))), "estado": row.estado,
+            "liquidada": row.liquidacion_id is not None}
 
 
 def _hash(token: str) -> str:
