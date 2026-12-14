@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from models_comunidades import (ComunidadEspacio, ComunidadReserva, ComunidadUnidad, ComunidadVotacion,
                                 ComunidadVoto)
-from services.comunidades import ComunidadError, _comunidad, _text
+from services.comunidades import ComunidadError, _comunidad, _text, hoy_local
 
 TURNOS = {"manana": "Mañana", "tarde": "Tarde", "noche": "Noche"}
 MAX_ANTICIPACION = 90
@@ -56,7 +56,7 @@ def espacios(session, tenant_id: int, comunidad_id: int) -> list[dict]:
 def reservar(session, tenant_id: int, comunidad_id: int, data: dict, *, origen="panel", hoy: date | None = None) -> dict:
     """Book one slot. Two requests for the same slot: the first one gets it, the other is told it is taken."""
     _comunidad(session, tenant_id, comunidad_id)
-    hoy = hoy or date.today()
+    hoy = hoy or hoy_local()
     if not isinstance(data, dict) or set(data) - {"espacio_id", "unidad", "unidad_id", "fecha", "turno"}:
         raise ComunidadError("reserva_campo_invalido")
     espacio = session.scalar(select(ComunidadEspacio).where(ComunidadEspacio.id == data.get("espacio_id"),
@@ -101,7 +101,7 @@ def reservas(session, tenant_id: int, comunidad_id: int, *, desde: date | None =
         .join(ComunidadEspacio, ComunidadEspacio.id == ComunidadReserva.espacio_id)
         .join(ComunidadUnidad, ComunidadUnidad.id == ComunidadReserva.unidad_id)
         .where(ComunidadReserva.tenant_id == tenant_id, ComunidadReserva.comunidad_id == comunidad_id,
-               ComunidadReserva.estado == "confirmada", ComunidadReserva.fecha >= (desde or date.today())))
+               ComunidadReserva.estado == "confirmada", ComunidadReserva.fecha >= (desde or hoy_local())))
     if unidad_id is not None:
         query = query.where(ComunidadReserva.unidad_id == unidad_id)
     return [_reserva(r, espacio, codigo) for r, espacio, codigo in
@@ -260,7 +260,7 @@ ESTADOS_VISITA = {"autorizada": "Autorizada", "ingreso": "Ingresó", "cancelada"
 def autorizar_visita(session, tenant_id: int, comunidad_id: int, data: dict, *, origen="panel", hoy: date | None = None) -> dict:
     """A unit lets someone in on a given day. The entrance sees it in the day's list."""
     from models_comunidades import ComunidadVisita
-    hoy = hoy or date.today()
+    hoy = hoy or hoy_local()
     if not isinstance(data, dict) or set(data) - {"unidad", "unidad_id", "nombre", "fecha", "nota"}:
         raise ComunidadError("visita_campo_invalido")
     try:
@@ -282,7 +282,7 @@ def autorizar_visita(session, tenant_id: int, comunidad_id: int, data: dict, *, 
 def visitas(session, tenant_id: int, comunidad_id: int, *, fecha: date | None = None) -> list[dict]:
     from models_comunidades import ComunidadVisita
     _comunidad(session, tenant_id, comunidad_id)
-    fecha = fecha or date.today()
+    fecha = fecha or hoy_local()
     rows = session.execute(select(ComunidadVisita, ComunidadUnidad.codigo)
         .join(ComunidadUnidad, ComunidadUnidad.id == ComunidadVisita.unidad_id)
         .where(ComunidadVisita.tenant_id == tenant_id, ComunidadVisita.comunidad_id == comunidad_id,

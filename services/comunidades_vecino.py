@@ -14,7 +14,7 @@ from sqlalchemy import func, select
 from models import MunicipioTicket
 from models_comunidades import (Comunidad, ComunidadAviso, ComunidadCargo, ComunidadGasto, ComunidadLiquidacion, ComunidadPago,
                                 ComunidadReclamo, ComunidadUnidad)
-from services.comunidades import ComunidadError
+from services.comunidades import ComunidadError, hoy_local
 from services.comunidades_expensas import _comparacion, _m
 from services.comunidades_operacion import CERRADOS
 
@@ -47,7 +47,7 @@ def _fecha(value: date) -> str:
 
 def vista(session, tenant_id: int, comunidad_id: int, unidad_id: int, *, hoy: date | None = None) -> dict:
     """Everything one unit is told, as the messages it would receive."""
-    hoy = hoy or date.today()
+    hoy = hoy or hoy_local()
     fila = session.execute(select(ComunidadUnidad, Comunidad).join(Comunidad, Comunidad.id == ComunidadUnidad.comunidad_id)
         .where(ComunidadUnidad.id == unidad_id, ComunidadUnidad.tenant_id == tenant_id,
                ComunidadUnidad.comunidad_id == comunidad_id, Comunidad.tenant_id == tenant_id)).first()

@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from models import MunicipioTicket
 from models_comunidades import (Comunidad, ComunidadAviso, ComunidadEnlaceConsejo, ComunidadLiquidacion,
                                 ComunidadReclamo, ComunidadSancion, ComunidadUnidad)
-from services.comunidades import ComunidadError, _comunidad, _text
+from services.comunidades import ComunidadError, _comunidad, _text, hoy_local
 from services.comunidades_expensas import cuenta_corriente, importe as _importe, ver_liquidacion
 from services.comunidades_operacion import CERRADOS
 from services.comunidades_vida import _unidad, votaciones
@@ -30,10 +30,10 @@ def registrar_sancion(session, tenant_id: int, comunidad_id: int, data: dict, *,
     tipo = data.get("tipo", "apercibimiento")
     try:
         motivo = _text(data.get("motivo"), 300, required=True)
-        fecha = date.fromisoformat(data["fecha"]) if data.get("fecha") else date.today()
+        fecha = date.fromisoformat(data["fecha"]) if data.get("fecha") else hoy_local()
     except (ComunidadError, ValueError, TypeError):
         raise ComunidadError("sancion_campo_invalido") from None
-    if tipo not in TIPOS or fecha > date.today() or (tipo == "apercibimiento" and data.get("importe") not in (None, "")):
+    if tipo not in TIPOS or fecha > hoy_local() or (tipo == "apercibimiento" and data.get("importe") not in (None, "")):
         raise ComunidadError("sancion_campo_invalido")
     monto = _importe(data.get("importe"), code="sancion_campo_invalido") if tipo == "multa" else None
     unidad = _unidad(session, tenant_id, comunidad_id, codigo=data.get("unidad"))

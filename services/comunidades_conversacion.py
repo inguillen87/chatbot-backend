@@ -12,7 +12,7 @@ import unicodedata
 from datetime import date, timedelta
 
 from services import comunidades_vida as vida
-from services.comunidades import ComunidadError
+from services.comunidades import ComunidadError, hoy_local
 from services.comunidades_vecino import MESES, vista
 
 MENU = (("vecino_saldo", "Mis expensas"), ("vecino_reclamo", "Hacer un reclamo"), ("vecino_mas", "Más opciones"))
@@ -74,7 +74,7 @@ def etiquetas(nombres, limite=20) -> list[str]:
 def responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entrada, estado=None, *,
               persona_id=None, simular=False, hoy: date | None = None, registrar_reclamo=None,
               foto=None, nombre=None) -> dict:
-    hoy = hoy or date.today()
+    hoy = hoy or hoy_local()
     estado = dict(estado) if isinstance(estado, dict) else {}
     entrada = entrada.strip()[:1000] if isinstance(entrada, str) else ""
     paso, nota = estado.get("paso"), (NOTA if simular else "")

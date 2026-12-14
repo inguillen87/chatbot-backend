@@ -4,6 +4,8 @@ Every read and write is scoped by ``tenant_id``. Money is not handled here.
 """
 from __future__ import annotations
 
+from datetime import date, datetime
+
 import re
 from decimal import Decimal, InvalidOperation
 
@@ -33,6 +35,16 @@ class ComunidadError(Exception):
 def schema_status(bind) -> dict:
     present = set(inspect(bind).get_table_names())
     return {table.name: table.name in present for table in TABLES}
+
+
+def hoy_local() -> date:
+    """Today where the communities are, not on the server's clock (UTC is already tomorrow at 21:00)."""
+    from zoneinfo import ZoneInfo
+    from flask import current_app, has_app_context
+    zona = "America/Argentina/Buenos_Aires"
+    if has_app_context():
+        zona = str(current_app.config.get("COMUNIDADES_TIMEZONE") or zona)
+    return datetime.now(ZoneInfo(zona)).date()
 
 
 def ensure_schema(bind) -> list[str]:
