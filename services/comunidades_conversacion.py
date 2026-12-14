@@ -103,8 +103,10 @@ def responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entrad
                 **({"foto": foto} if foto else {}),
                 **({"persona_id": persona_id} if type(persona_id) is int else {})})
             numero = str(hecho["reclamo"]["nro_ticket"])[:8]
+        seguimiento = ("En la cuenta real te llega acá mismo un número de seguimiento." if simular
+                       else f"Tu número de seguimiento es {numero}.")
         return fin([_msg(f"Listo, quedó registrado{' con tu foto' if foto else ''} en «{tema}». "
-                         f"Tu número de seguimiento es {numero}. La administración ya lo tiene y te aviso por acá "
+                         f"{seguimiento} La administración ya lo tiene y te aviso por acá "
                          f"cuando haya novedades.{nota}", MENU)])
     if paso == "reserva_espacio" and entrada.startswith("espacio_"):
         return fin([_msg("¿Para qué día? Escribilo así: 24/12")], {"paso": "reserva_fecha", "espacio_id": int(entrada[8:])})

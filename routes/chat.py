@@ -1416,7 +1416,18 @@ def _demo_comunidades_response(
     )
     if not unidades:
         return None
+    # Show the most telling case: a unit that owes, so the balance answer has an amount and a due date.
     unidad = unidades[min(4, len(unidades) - 1)]
+    try:
+        from decimal import Decimal
+        from services.comunidades_expensas import cuenta_corriente
+
+        filas = cuenta_corriente(db.session, tenant_id, comunidad.id).get("unidades") or []
+        deudora = max(filas, key=lambda f: Decimal(str(f.get("saldo") or 0)), default=None)
+        if deudora and Decimal(str(deudora.get("saldo") or 0)) > 0:
+            unidad = next((u for u in unidades if u.id == deudora["unidad_id"]), unidad)
+    except Exception:
+        db.session.rollback()
     estado = contexto_chat.get("comunidades_demo_estado") if isinstance(contexto_chat, dict) else None
     inicio = {"__INIT__", "initial_greeting", "menu", "menu_principal", "main_menu", "start", "inicio"}
     entrada = "" if str(entrada or "").strip() in inicio else str(entrada or "")
