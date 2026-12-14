@@ -297,8 +297,52 @@ class ComunidadVisita(db.Model):
     __table_args__ = (Index("ix_com_visitas_tenant_comunidad_fecha", "tenant_id", "comunidad_id", "fecha"),)
 
 
+class ComunidadProveedor(db.Model):
+    """A supplier of the administration, shared by all its communities. The CUIT identifies it."""
+    __tablename__ = "com_proveedores"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    nombre = db.Column(db.String(200), nullable=False)
+    cuit = db.Column(db.String(11), nullable=True)
+    rubro = db.Column(db.String(40), nullable=True)
+    telefono = db.Column(db.String(40), nullable=True)
+    email = db.Column(db.String(200), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    __table_args__ = (UniqueConstraint("tenant_id", "cuit", name="uq_com_proveedor_tenant_cuit"),
+                      Index("ix_com_proveedores_tenant", "tenant_id"))
+
+
+class ComunidadFactura(db.Model):
+    """A supplier's invoice for one community: loaded, approved, then charged to a period as an expense."""
+    __tablename__ = "com_facturas"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    proveedor_id = db.Column(db.Integer, db.ForeignKey("com_proveedores.id"), nullable=False)
+    numero = db.Column(db.String(40), nullable=False)
+    fecha = db.Column(db.Date, nullable=False)
+    vencimiento = db.Column(db.Date, nullable=True)
+    concepto = db.Column(db.String(200), nullable=False)
+    rubro = db.Column(db.String(40), nullable=False, default="otros")
+    importe = db.Column(db.Numeric(14, 2), nullable=False)
+    comprobante_url = db.Column(db.String(500), nullable=True)
+    estado = db.Column(db.String(20), nullable=False, default="pendiente")
+    motivo = db.Column(db.String(300), nullable=True)
+    revisada_por = db.Column(db.Integer, nullable=True)
+    revisada_en = db.Column(db.DateTime(timezone=True), nullable=True)
+    gasto_id = db.Column(db.Integer, db.ForeignKey("com_gastos.id"), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    __table_args__ = (UniqueConstraint("tenant_id", "proveedor_id", "numero", name="uq_com_factura_proveedor_numero"),
+                      Index("ix_com_facturas_tenant_comunidad", "tenant_id", "comunidad_id"))
+
+
 TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__table__,
           ComunidadReclamo.__table__, ComunidadAviso.__table__, ComunidadLiquidacion.__table__,
           ComunidadGasto.__table__, ComunidadCargo.__table__, ComunidadPago.__table__,
           ComunidadEspacio.__table__, ComunidadReserva.__table__, ComunidadVotacion.__table__, ComunidadVoto.__table__,
-          ComunidadSancion.__table__, ComunidadEnlaceConsejo.__table__, ComunidadVisita.__table__)
+          ComunidadSancion.__table__, ComunidadEnlaceConsejo.__table__, ComunidadVisita.__table__,
+          ComunidadProveedor.__table__, ComunidadFactura.__table__)

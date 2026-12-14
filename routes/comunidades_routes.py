@@ -371,6 +371,82 @@ def cerrar_votacion(current_user, comunidad_id, votacion_id, actor_principal=Non
     return _vida(current_user, actor_principal, lambda t: vida.cerrar_votacion(db.session, t, comunidad_id, votacion_id))
 
 
+@comunidades_bp.get("/proveedores")
+@token_requerido
+def ver_proveedores(current_user, actor_principal=None):
+    from services import comunidades_proveedores as prov
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    return _run(lambda: {"proveedores": prov.proveedores(db.session, tenant_id)})
+
+
+@comunidades_bp.post("/proveedores")
+@token_requerido
+def guardar_proveedor(current_user, actor_principal=None):
+    from services import comunidades_proveedores as prov
+    return _vida(current_user, actor_principal, lambda t: prov.guardar_proveedor(db.session, t, _body()))
+
+
+@comunidades_bp.get("/<int:comunidad_id>/facturas")
+@token_requerido
+def ver_facturas(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_proveedores as prov
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    return _run(lambda: prov.facturas(db.session, tenant_id, comunidad_id))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/facturas")
+@token_requerido
+def cargar_factura(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_proveedores as prov
+    return _dinero(current_user, actor_principal, "comunidad_factura_cargada",
+                   lambda tenant_id, actor: prov.cargar_factura(db.session, tenant_id, comunidad_id, _body()))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/facturas/<int:factura_id>/<any(aprobar, rechazar):decision>")
+@token_requerido
+def revisar_factura(current_user, comunidad_id, factura_id, decision, actor_principal=None):
+    from services import comunidades_proveedores as prov
+    datos = request.get_json(silent=True)
+    motivo = datos.get("motivo") if isinstance(datos, dict) else None
+    return _dinero(current_user, actor_principal, f"comunidad_factura_{decision}",
+                   lambda tenant_id, actor: prov.revisar(db.session, tenant_id, comunidad_id, factura_id, decision,
+                                                         autor_id=actor, motivo=motivo))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/facturas/<int:factura_id>/imputar")
+@token_requerido
+def imputar_factura(current_user, comunidad_id, factura_id, actor_principal=None):
+    from services import comunidades_proveedores as prov
+    datos = request.get_json(silent=True)
+    liquidacion_id = datos.get("liquidacion_id") if isinstance(datos, dict) else None
+    if type(liquidacion_id) is not int:
+        return _error("factura_campo_invalido", 400)
+    return _dinero(current_user, actor_principal, "comunidad_factura_imputada",
+                   lambda tenant_id, actor: prov.imputar(db.session, tenant_id, comunidad_id, factura_id, liquidacion_id))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/facturas/leer")
+@token_requerido
+def leer_factura(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_proveedores as prov
+    tenant_id, denied = _context(current_user, actor_principal, write=True)
+    if denied:
+        return denied
+    archivo = request.files.get("archivo")
+    if archivo is None:
+        return _error("factura_archivo_invalido", 400)
+    contenido = archivo.read(8 * 1024 * 1024 + 1)
+    def work():
+        from services.comunidades import _comunidad
+        _comunidad(db.session, tenant_id, comunidad_id)
+        return prov.leer_factura(contenido)
+    return _run(work)
+
+
 @comunidades_bp.get("/<int:comunidad_id>/visitas")
 @token_requerido
 def ver_visitas(current_user, comunidad_id, actor_principal=None):
