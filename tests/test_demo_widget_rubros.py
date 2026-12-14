@@ -83,3 +83,13 @@ def test_the_widget_opens_the_neighbour_demo_session(http):
     items = farmacia.get_json()["workspace"]["default_menu"]["items"]
     assert items[0]["id"] == "enviar_receta"
     assert len(items) <= 6
+
+
+def test_public_demos_prefer_named_demos_over_test_sandboxes():
+    from types import SimpleNamespace
+    from services.demo_pillar_catalog import demo_tenant_preference
+
+    tenants = [SimpleNamespace(id=1, slug="colegio-sandbox-qa", nombre="Colegio Sandbox QA"),
+               SimpleNamespace(id=2, slug="colegio-san-martin", nombre="Colegio San Martín"),
+               SimpleNamespace(id=3, slug="instituto-demo", nombre="Instituto Demo")]
+    assert [t.id for t in sorted(tenants, key=demo_tenant_preference)] == [3, 2, 1]

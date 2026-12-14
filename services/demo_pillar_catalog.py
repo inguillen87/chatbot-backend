@@ -258,6 +258,18 @@ def normalize_demo_sector(value: object) -> str:
     return _SECTOR_ALIASES.get(text, text)
 
 
+def demo_tenant_preference(tenant: Any) -> tuple[int, int]:
+    """Order candidate organizations for a public demo: named demos first, test sandboxes last."""
+    text = f"{getattr(tenant, 'slug', '') or ''} {getattr(tenant, 'nombre', '') or ''}".lower()
+    if any(word in text for word in ("sandbox", " qa", "-qa", "test", "prueba")):
+        rank = 2
+    elif "demo" in text:
+        rank = 0
+    else:
+        rank = 1
+    return rank, int(getattr(tenant, "id", 0) or 0)
+
+
 def demo_pillars() -> list[dict[str, Any]]:
     return deepcopy(_PILLARS)
 

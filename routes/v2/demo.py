@@ -1409,11 +1409,11 @@ def _first_payload_tenant_slug(data: dict[str, Any], *keys: str) -> str:
 
 
 def _first_education_tenant_for_demo() -> TenantProfile | None:
+    from services.demo_pillar_catalog import demo_tenant_preference
+
     candidates = TenantProfile.query.filter_by(is_active=True).order_by(TenantProfile.id.asc()).all()
-    for tenant in candidates:
-        if is_education_tenant(tenant):
-            return tenant
-    return None
+    schools = sorted((tenant for tenant in candidates if is_education_tenant(tenant)), key=demo_tenant_preference)
+    return schools[0] if schools else None
 
 
 def _active_education_tenant_for_demo_slug(tenant_slug: str) -> TenantProfile | None:
