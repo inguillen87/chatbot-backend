@@ -225,3 +225,22 @@ def test_interest_for_late_payment_is_on_principal_only_and_the_statement_adds_u
     url = f"/api/v1/comunidades/{torre}/expensas/liquidaciones/{lid}/unidades/{ids['U2']}"
     assert panel.client.get(url).status_code in (401, 403)
     assert panel.client.get(url + q, headers=panel.auth).get_json()["expensa"]["interes"] == "7.00"
+
+
+def test_reminders_list_who_owes_with_a_ready_message(http):
+    from models import TenantProfile, db
+    from services import comunidades as service
+    from services import comunidades_expensas as expensas
+    service.ensure_schema(db.engine)
+    first = TenantProfile.query.order_by(TenantProfile.id).first().id
+    torre = service.crear_comunidad(db.session, first, {"nombre": "Torre Aviso"}).id
+    service.cargar_unidades(db.session, first, torre, [{"codigo": "1A", "coeficiente": "50"}, {"codigo": "1B", "coeficiente": "50"}])
+    service.cargar_personas(db.session, first, torre, [{"nombre": "Lía Demo", "unidad": "1A", "telefono": "5491155550111"}])
+    lid = expensas.abrir_liquidacion(db.session, first, torre, {"periodo": "2026-11", "vencimiento": "2026-12-10"})["liquidacion"]["id"]
+    expensas.agregar_gasto(db.session, first, torre, lid, {"concepto": "Limpieza", "rubro": "limpieza", "importe": "1000"})
+    expensas.emitir(db.session, first, torre, lid)
+    expensas.registrar_pago(db.session, first, torre, {"unidad": "1B", "importe": "500"})
+    out = expensas.recordatorios(db.session, first, torre)
+    assert [(r["unidad"], r["estado"]) for r in out["recordatorios"]] == [("1A", "vencido")]
+    aviso = out["recordatorios"][0]
+    assert aviso["telefono"] == "5491155550111" and "Hola Lía" in aviso["mensaje"] and "$ 500,00 vencidos" in aviso["mensaje"]
