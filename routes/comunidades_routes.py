@@ -262,6 +262,17 @@ def tablero(current_user, actor_principal=None):
                          "organizacion": _organizacion(tenant_id)})
 
 
+@comunidades_bp.get("/tablero/analitica")
+@token_requerido
+def tablero_analitica(current_user, actor_principal=None):
+    """Collection over time, debt by age, late payment per community, top debtors and what is waiting."""
+    from services.comunidades_analitica import analitica
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    return _run(lambda: analitica(db.session, tenant_id, getattr(g, "comunidades_permitidas", None)))
+
+
 def _tablero_permitido(tablero: dict, tenant_id: int) -> dict:
     """An employee's dashboard counts only their communities (totals recomputed, nothing else leaks)."""
     if getattr(g, "comunidades_permitidas", None) is None:
