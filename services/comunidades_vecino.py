@@ -37,6 +37,8 @@ def dinero(value, moneda: str) -> str:
 
 
 def periodo_texto(periodo: str) -> str:
+    if periodo == "0000-00":
+        return "saldo de inicio"
     year, month = periodo.split("-")
     return f"{MESES[int(month) - 1]} de {year}"
 
@@ -63,10 +65,15 @@ def vista(session, tenant_id: int, comunidad_id: int, unidad_id: int, *, hoy: da
     saldo = cargado - pagado
     ultima = session.execute(select(ComunidadLiquidacion, ComunidadCargo.importe + ComunidadCargo.interes + ComunidadCargo.multas)
         .join(ComunidadCargo, ComunidadCargo.liquidacion_id == ComunidadLiquidacion.id)
-        .where(ComunidadCargo.unidad_id == unidad.id, ComunidadCargo.tenant_id == tenant_id)
+        .where(ComunidadCargo.unidad_id == unidad.id, ComunidadCargo.tenant_id == tenant_id,
+               ComunidadLiquidacion.periodo != "0000-00")
         .order_by(ComunidadLiquidacion.periodo.desc()).limit(1)).first()
 
-    if ultima is None:
+    if ultima is None and saldo > 0:
+        # Only the balance carried over from before the system.
+        cuenta = (f"{comunidad.nombre}, unidad {unidad.codigo}: tenés {dinero(saldo, moneda)} para pagar."
+                  "\nEs deuda de períodos anteriores.")
+    elif ultima is None and saldo == 0:
         cuenta = f"{comunidad.nombre}, unidad {unidad.codigo}: todavía no hay expensas emitidas."
     elif saldo <= 0:
         cuenta = (f"{comunidad.nombre}, unidad {unidad.codigo}: estás al día. ✅"

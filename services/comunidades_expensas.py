@@ -24,6 +24,8 @@ RUBROS = ("sueldos_y_cargas", "servicios", "mantenimiento", "limpieza", "seguros
 TIPOS_GASTO = ("ordinario", "extraordinario")
 MEDIOS = ("transferencia", "efectivo", "debito", "tarjeta", "cheque", "otro")
 _PERIODO = re.compile(r"^(20\d{2})-(0[1-9]|1[0-2])$")
+# Balances carried over from before the system: an issued, immutable pseudo-period that sorts first.
+APERTURA = "0000-00"
 CENT, CIEN, MAXIMO = Decimal("0.01"), Decimal("100"), Decimal("999999999999.99")
 
 
@@ -290,7 +292,8 @@ def _comparacion(session, tenant_id, liquidacion, total, por_rubro):
     """This period against the last issued one before it: the answer to «why am I paying more?»."""
     anterior = session.scalar(select(ComunidadLiquidacion).where(ComunidadLiquidacion.tenant_id == tenant_id,
         ComunidadLiquidacion.comunidad_id == liquidacion.comunidad_id, ComunidadLiquidacion.estado == "emitida",
-        ComunidadLiquidacion.periodo < liquidacion.periodo).order_by(ComunidadLiquidacion.periodo.desc()).limit(1))
+        ComunidadLiquidacion.periodo < liquidacion.periodo, ComunidadLiquidacion.periodo != APERTURA)
+        .order_by(ComunidadLiquidacion.periodo.desc()).limit(1))
     if anterior is None or not Decimal(anterior.total or 0):
         return None
     antes = {rubro: Decimal(str(valor)) for rubro, valor in session.execute(select(ComunidadGasto.rubro,
@@ -313,7 +316,8 @@ def _cabecera(row) -> dict:
 def liquidaciones(session, tenant_id: int, comunidad_id: int) -> list[dict]:
     _comunidad(session, tenant_id, comunidad_id)
     rows = session.scalars(select(ComunidadLiquidacion).where(ComunidadLiquidacion.tenant_id == tenant_id,
-        ComunidadLiquidacion.comunidad_id == comunidad_id).order_by(ComunidadLiquidacion.periodo.desc()).limit(36))
+        ComunidadLiquidacion.comunidad_id == comunidad_id, ComunidadLiquidacion.periodo != APERTURA)
+        .order_by(ComunidadLiquidacion.periodo.desc()).limit(36))
     return [_cabecera(row) for row in rows]
 
 
@@ -461,7 +465,8 @@ def recordatorios(session, tenant_id: int, comunidad_id: int, *, hoy: date | Non
     comunidad = _comunidad(session, tenant_id, comunidad_id)
     cuenta = cuenta_corriente(session, tenant_id, comunidad_id)
     ultimo = session.scalar(select(ComunidadLiquidacion).where(ComunidadLiquidacion.tenant_id == tenant_id,
-        ComunidadLiquidacion.comunidad_id == comunidad_id, ComunidadLiquidacion.estado == "emitida")
+        ComunidadLiquidacion.comunidad_id == comunidad_id, ComunidadLiquidacion.estado == "emitida",
+        ComunidadLiquidacion.periodo != APERTURA)
         .order_by(ComunidadLiquidacion.periodo.desc()).limit(1))
     contactos: dict = {}
     for unidad_id, nombre, telefono, rol in session.execute(select(ComunidadPersona.unidad_id, ComunidadPersona.nombre,

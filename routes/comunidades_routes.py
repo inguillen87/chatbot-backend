@@ -317,6 +317,24 @@ def registrar_pago(current_user, comunidad_id, actor_principal=None):
                    expensas.registrar_pago(db.session, tenant_id, comunidad_id, _body(), autor_id=actor))
 
 
+@comunidades_bp.get("/<int:comunidad_id>/expensas/apertura")
+@token_requerido
+def ver_apertura(current_user, comunidad_id, actor_principal=None):
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    from services import comunidades_apertura as apertura
+    return _run(lambda: apertura.ver(db.session, tenant_id, comunidad_id))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/expensas/apertura")
+@token_requerido
+def cargar_apertura(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_apertura as apertura
+    return _dinero(current_user, actor_principal, "comunidad_saldos_iniciales",
+                   lambda tenant_id, actor: apertura.cargar(db.session, tenant_id, comunidad_id, _body(), autor_id=actor))
+
+
 @comunidades_bp.get("/<int:comunidad_id>/expensas/pagos/<int:pago_id>/recibo")
 @token_requerido
 def recibo_pago(current_user, comunidad_id, pago_id, actor_principal=None):
