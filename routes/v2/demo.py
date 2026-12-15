@@ -529,9 +529,24 @@ def _demo_rubro_context(*, sector: str, rubro: str, tenant: TenantProfile) -> di
         "barrios_cerrados": {"display_name": "Barrio cerrado", "description": "Expensas, reclamos, reservas y votaciones del barrio."},
         "clubes": {"display_name": "Club", "description": "Cuotas, reclamos, reservas de instalaciones y votaciones."},
     }
+    # Each kind of community, in its own words and with its own spaces.
+    propias = {
+        "barrios_cerrados": {"vecino_reservar": ("Reservar un espacio", "Quincho, cancha de tenis o SUM."),
+                             "vecino_votar": ("Votar", "La votación abierta del barrio."),
+                             "vecino_como_pagar": ("Cómo pagar", "Alias y CBU del barrio, y el comprobante por acá.")},
+        "clubes": {"vecino_saldo": ("Mi cuota", "Cuánto debo y hasta cuándo, sin decir quién soy."),
+                   "vecino_reservar": ("Reservar una cancha", "Cancha, quincho o pileta."),
+                   "vecino_votar": ("Votar", "La votación abierta del club."),
+                   "vecino_como_pagar": ("Cómo pagar la cuota", "Alias y CBU del club, y el comprobante por acá."),
+                   "vecino_visita": ("Autorizar un invitado", "Queda en la lista de la entrada al instante.")},
+    }
     if sector == "comunidades":
         base.update(comunidad_profiles.get(slug) or comunidad_profiles["consorcios"])
-        base["quick_actions"] = vecino_acciones
+        cambios = propias.get(slug, {})
+        base["quick_actions"] = [
+            {**accion, **({"label": cambios[accion.get("id")][0], "description": cambios[accion.get("id")][1]}
+                          if accion.get("id") in cambios else {})}
+            for accion in vecino_acciones]
         base["label"] = base.get("display_name") or base["label"]
         return base
 
