@@ -78,7 +78,21 @@ def etiquetas(nombres, limite=20) -> list[str]:
     return cortas
 
 
-def responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entrada, estado=None, *,
+def responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entrada, estado=None, **kw) -> dict:
+    """The neighbour's conversation, in the words of this kind of community (building, gated community, club)."""
+    resultado = _responder(session, tenant_id, comunidad_id, unidad_id, entrada, estado, **kw)
+    from models_comunidades import Comunidad, ComunidadUnidad
+    comunidad = session.get(Comunidad, comunidad_id)
+    tipo = getattr(comunidad, "tipo", None)
+    if tipo and tipo != "consorcio":
+        from services.comunidades_vocabulario import adaptar_mensajes
+        unidad = session.get(ComunidadUnidad, unidad_id)
+        resultado = {**resultado, "mensajes": adaptar_mensajes(resultado.get("mensajes"), tipo,
+                     proteger=(getattr(comunidad, "nombre", None), getattr(unidad, "codigo", None)))}
+    return resultado
+
+
+def _responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entrada, estado=None, *,
               persona_id=None, simular=False, hoy: date | None = None, registrar_reclamo=None,
               foto=None, nombre=None) -> dict:
     hoy = hoy or hoy_local()
@@ -341,15 +355,20 @@ def responder_por_telefono(session, tenant_id: int, telefono: str, entrada, esta
     paso = {key: value for key, value in estado.items() if key not in ("unidad", "pendiente")}
     nombre = quien[0]["nombre"].split(" ")[0]
     intencion = _intencion(entrada.strip())
+    from models_comunidades import Comunidad
+    tipo = getattr(session.get(Comunidad, claves[0][0]), "tipo", None)
+    from services.comunidades_vocabulario import adaptar_mensajes
+    propio = lambda mensajes: adaptar_mensajes(mensajes, tipo, proteger=tuple(unidades[k]["unidad"] for k in claves)
+                                               + tuple(unidades[k]["comunidad"] for k in claves))
     if clave is None and not paso and intencion in ("vecino_reservar", "vecino_votar"):
         titulos = etiquetas([unidades[key]["unidad"] for key in claves[:3]])
-        return {"mensajes": [_msg("¿Para cuál de tus unidades?", [(f"unidad_{c}-{u}", t) for (c, u), t in zip(claves[:3], titulos)])],
+        return {"mensajes": propio([_msg("¿Para cuál de tus unidades?", [(f"unidad_{c}-{u}", t) for (c, u), t in zip(claves[:3], titulos)])]),
                 "estado": {"pendiente": intencion}, "derivar": False}
     if clave is None and not paso and not foto and intencion in (None, "vecino_saldo"):
         # Several units, a general question: every balance in one answer, no questions back.
         lineas = [responder(session, tenant_id, c, u, "vecino_saldo", **kw)["mensajes"][0]["texto"] for c, u in claves[:5]]
         cabeza = f"Hola, {nombre}. " if intencion is None else ""
-        return {"mensajes": [_msg(cabeza + "Así están tus unidades:\n\n" + "\n\n".join(lineas), MENU)], "estado": {}, "derivar": False}
+        return {"mensajes": propio([_msg(cabeza + "Así están tus unidades:\n\n" + "\n\n".join(lineas), MENU)]), "estado": {}, "derivar": False}
     clave = clave or claves[0]
     out = responder(session, tenant_id, clave[0], clave[1], entrada, paso, persona_id=unidades[clave]["persona_id"],
                     foto=foto, nombre=nombre, **kw)

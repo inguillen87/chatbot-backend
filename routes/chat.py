@@ -1406,9 +1406,17 @@ def _demo_comunidades_response(
     tenant_id = getattr(tenant, "id", None)
     if not tenant_id:
         return None
+    # The rubro chosen in the widget (gated community, club) picks a community of that kind when the
+    # demo organization has one; otherwise the building answers.
+    pista = json.dumps([contexto_chat.get(k) for k in ("rubro_context", "demo_metadata", "rubro", "demo_rubro")],
+                       default=str, ensure_ascii=False).lower()
+    tipo = ("barrio_cerrado" if ("barrios_cerrados" in pista or "barrio_cerrado" in pista)
+            else "club" if ('"clubes"' in pista or "subvertical\": \"club" in pista or "clubes" in pista) else None)
     comunidad = (
-        Comunidad.query.filter_by(tenant_id=tenant_id).order_by(Comunidad.id.asc()).first()
-    )
+        Comunidad.query.filter_by(tenant_id=tenant_id, tipo=tipo, estado="activa").order_by(Comunidad.id.asc()).first()
+        if tipo else None
+    ) or Comunidad.query.filter_by(tenant_id=tenant_id, tipo="consorcio").order_by(Comunidad.id.asc()).first() \
+      or Comunidad.query.filter_by(tenant_id=tenant_id).order_by(Comunidad.id.asc()).first()
     if comunidad is None:
         return None
     unidades = (
