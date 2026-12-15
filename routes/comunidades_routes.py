@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, current_app, g, jsonify, request
 from sqlalchemy.exc import OperationalError, ProgrammingError
 
 from models import TenantProfile, db
@@ -16,8 +16,8 @@ from utils.roles import (
 )
 
 comunidades_bp = Blueprint("comunidades", __name__, url_prefix="/api/v1/comunidades")
-_WRITERS = {ROLE_TENANT_ADMIN, ROLE_SUPERADMIN}
-_READERS = _WRITERS | {ROLE_EMPLEADO}
+_WRITERS = {ROLE_TENANT_ADMIN, ROLE_SUPERADMIN, ROLE_EMPLEADO}  # employees: only where granted (see _context)
+_READERS = _WRITERS
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
 
 
@@ -45,7 +45,29 @@ def _context(current_user, actor_principal, *, write):
             tenant = None
     if tenant is None or getattr(tenant, "is_active", True) is False:
         return None, _error("comunidades_organizacion_requerida", 403)
+    g.comunidades_permitidas = None  # None = all of the organization's communities
+    if role == ROLE_EMPLEADO:
+        # Employees work only on the communities granted to them, and change things only where
+        # the grant says «operar». Organization-wide changes stay with the administration.
+        from services.comunidades_equipo import accesos_de
+        try:
+            accesos = accesos_de(db.session, int(tenant.id), int(actor.id))
+        except Exception:
+            db.session.rollback()
+            accesos = {}
+        g.comunidades_permitidas = set(accesos)
+        comunidad_id = (request.view_args or {}).get("comunidad_id")
+        if comunidad_id is None:
+            if write:
+                return None, _error("comunidades_permiso_requerido", 403)
+        elif comunidad_id not in accesos or (write and accesos[comunidad_id] != "operar"):
+            return None, _error("comunidades_permiso_requerido", 403)
     return int(tenant.id), None
+
+
+def _permitida(comunidad_id) -> bool:
+    permitidas = getattr(g, "comunidades_permitidas", None)
+    return permitidas is None or comunidad_id in permitidas
 
 
 def _run(work, *, commit=False):
@@ -86,7 +108,7 @@ def listar(current_user, actor_principal=None):
     tenant_id, denied = _context(current_user, actor_principal, write=False)
     if denied:
         return denied
-    return _run(lambda: {"comunidades": service.resumen(db.session, tenant_id),
+    return _run(lambda: {"comunidades": [c for c in service.resumen(db.session, tenant_id) if _permitida(c["id"])],
                          "organizacion": _organizacion(tenant_id)})
 
 
@@ -181,6 +203,33 @@ def copiar_comunidades(current_user, actor_principal=None):
     return _run(trabajo, commit=True)
 
 
+def _solo_administracion(current_user, actor_principal):
+    actor = actor_principal or current_user
+    if canonical_role(getattr(actor, "rol", None)) not in (ROLE_TENANT_ADMIN, ROLE_SUPERADMIN):
+        return None, _error("comunidades_permiso_requerido", 403)
+    return _context(current_user, actor_principal, write=True)
+
+
+@comunidades_bp.get("/equipo")
+@token_requerido
+def ver_equipo(current_user, actor_principal=None):
+    tenant_id, denied = _solo_administracion(current_user, actor_principal)
+    if denied:
+        return denied
+    from services import comunidades_equipo as equipo
+    return _run(lambda: equipo.equipo(db.session, tenant_id))
+
+
+@comunidades_bp.post("/equipo/<int:user_id>/accesos")
+@token_requerido
+def asignar_accesos(current_user, user_id, actor_principal=None):
+    tenant_id, denied = _solo_administracion(current_user, actor_principal)
+    if denied:
+        return denied
+    from services import comunidades_equipo as equipo
+    return _run(lambda: equipo.asignar(db.session, tenant_id, user_id, _body().get("accesos")), commit=True)
+
+
 @comunidades_bp.get("/altas")
 @token_requerido
 def altas_pendientes(current_user, actor_principal=None):
@@ -188,7 +237,7 @@ def altas_pendientes(current_user, actor_principal=None):
     if denied:
         return denied
     from services import comunidades_altas as altas
-    return _run(lambda: {"pedidos": altas.pendientes(db.session, tenant_id)})
+    return _run(lambda: {"pedidos": [p for p in altas.pendientes(db.session, tenant_id) if _permitida(p["comunidad_id"])]})
 
 
 @comunidades_bp.post("/<int:comunidad_id>/altas/<int:persona_id>/<accion>")
@@ -209,7 +258,27 @@ def tablero(current_user, actor_principal=None):
     tenant_id, denied = _context(current_user, actor_principal, write=False)
     if denied:
         return denied
-    return _run(lambda: {"tablero": operacion.tablero(db.session, tenant_id), "organizacion": _organizacion(tenant_id)})
+    return _run(lambda: {"tablero": _tablero_permitido(operacion.tablero(db.session, tenant_id), tenant_id),
+                         "organizacion": _organizacion(tenant_id)})
+
+
+def _tablero_permitido(tablero: dict, tenant_id: int) -> dict:
+    """An employee's dashboard counts only their communities (totals recomputed, nothing else leaks)."""
+    if getattr(g, "comunidades_permitidas", None) is None:
+        return tablero
+    comunidades = [c for c in tablero.get("comunidades", []) if _permitida(c["id"])]
+    nombres = {c["nombre"] for c in comunidades}
+    from decimal import Decimal
+    saldos: dict[str, Decimal] = {}
+    for c in comunidades:
+        saldos[c["moneda"]] = saldos.get(c["moneda"], Decimal(0)) + Decimal(c["saldo_a_cobrar"])
+    return {**tablero, "comunidades": comunidades,
+            "pendientes": [p for p in tablero.get("pendientes", []) if _permitida(p["comunidad_id"])],
+            "reclamos_recientes": [r for r in tablero.get("reclamos_recientes", []) if r.get("comunidad") in nombres],
+            "saldos_a_cobrar": [{"moneda": m, "importe": str(v.quantize(Decimal("0.01")))} for m, v in sorted(saldos.items())],
+            "totales": {**tablero.get("totales", {}), "comunidades": len(comunidades),
+                        **{k: sum(int(c.get(k, 0) or 0) for c in comunidades)
+                           for k in ("unidades", "personas", "reclamos_abiertos", "reclamos_total", "avisos_vigentes")}}}
 
 
 @comunidades_bp.get("/<int:comunidad_id>/reclamos")

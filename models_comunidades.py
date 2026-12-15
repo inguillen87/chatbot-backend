@@ -374,10 +374,25 @@ class ComunidadAvisoLectura(db.Model):
                       Index("ix_com_aviso_lecturas_tenant_aviso", "tenant_id", "aviso_id"))
 
 
+class ComunidadAcceso(db.Model):
+    """Which communities an employee of the administration may see or operate. Admins see all."""
+    __tablename__ = "com_accesos"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    nivel = db.Column(db.String(10), nullable=False, default="ver")
+    creado_en = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    __table_args__ = (UniqueConstraint("user_id", "comunidad_id", name="uq_com_accesos_user_comunidad"),
+                      Index("ix_com_accesos_tenant_user", "tenant_id", "user_id"))
+
+
 TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__table__,
           ComunidadReclamo.__table__, ComunidadAviso.__table__, ComunidadLiquidacion.__table__,
           ComunidadGasto.__table__, ComunidadCargo.__table__, ComunidadPago.__table__,
           ComunidadEspacio.__table__, ComunidadReserva.__table__, ComunidadVotacion.__table__, ComunidadVoto.__table__,
           ComunidadSancion.__table__, ComunidadEnlaceConsejo.__table__, ComunidadVisita.__table__,
           ComunidadProveedor.__table__, ComunidadFactura.__table__,
-          ComunidadEncomienda.__table__, ComunidadAvisoLectura.__table__)
+          ComunidadEncomienda.__table__, ComunidadAvisoLectura.__table__, ComunidadAcceso.__table__)
