@@ -56,7 +56,9 @@ def test_how_to_pay_phones_and_parcels(panel):
     assert "Encargado: 11 5555-0000" in chat.responder(db.session, first, torre, ids["U1"], "teléfono de emergencia", hoy=HOY)["mensajes"][0]["texto"]
     comprobante = chat.responder(db.session, first, torre, ids["U1"], "vecino_ya_pague", hoy=HOY)
     listo = chat.responder(db.session, first, torre, ids["U1"], "", comprobante["estado"], hoy=HOY, foto="whatsapp-media:9")
-    assert "ya tiene tu comprobante" in listo["mensajes"][0]["texto"] and listo["derivar"] is True
+    assert "ya tiene tu comprobante (número" in listo["mensajes"][0]["texto"] and listo["derivar"] is False
+    from models import MunicipioTicket
+    assert MunicipioTicket.query.filter_by(tenant_id=first, asunto="Comprobante de pago para imputar").one().foto_url_directa == "whatsapp-media:9"
 
     paquete = porteria.recibir(db.session, first, torre, {"unidad": "U1", "descripcion": "Caja de Mercado Libre"})["encomienda"]
     assert "Caja de Mercado Libre" in chat.responder(db.session, first, torre, ids["U1"], "¿me llegó algún paquete?", hoy=HOY)["mensajes"][0]["texto"]
