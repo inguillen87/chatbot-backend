@@ -65,6 +65,14 @@ PLANTILLAS: list[dict] = [
     {"nombre": "com_sancion_notificada", "titulo": "Sanción notificada", "momento": "Al registrar una multa o apercibimiento",
      "cuerpo": "La administración de {{1}} registró un {{2}} para la unidad {{3}}: {{4}}.",
      "ejemplo": ["Edificio Mirador", "apercibimiento", "3º B", "ruidos molestos después de las 23"], "botones": [("vecino_persona", "Hablar con alguien")]},
+    {"nombre": "com_cuentas_del_mes", "titulo": "Cuentas claras del mes", "momento": "Al emitir el período, con el enlace de Cuentas claras",
+     "cuerpo": "Ya están las cuentas de {{1}} de {{2}}: el total de gastos fue {{3}}. Podés ver cada gasto con su factura y su "
+               "comprobante en {{4}} . Cualquier duda, respondé este mensaje.",
+     "ejemplo": ["diciembre", "Edificio Mirador", "$ 3.705.000,00", "https://www.chatboc.ar/cuentas/ejemplo"],
+     "botones": [("vecino_detalle", "Ver los gastos"), ("vecino_saldo", "Mis expensas")]},
+    {"nombre": "com_comprobante_recibido", "titulo": "Comprobante de pago recibido", "momento": "Cuando un vecino manda el comprobante de un pago",
+     "cuerpo": "Recibimos tu comprobante para la unidad {{1}} de {{2}}. La administración lo imputa en las próximas horas y te avisamos por acá.",
+     "ejemplo": ["3º B", "Edificio Mirador"], "botones": [("vecino_saldo", "Ver mi cuenta")]},
 ]
 
 FLOWS: dict[str, dict] = {
