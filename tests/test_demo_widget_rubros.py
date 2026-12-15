@@ -108,3 +108,14 @@ def test_the_club_rubro_answers_from_a_club_with_club_words(http):
     edificio = _demo_comunidades_response(tenant=tenant, entrada="initial_greeting", contexto_chat={},
                                           attachment_info=None, request_id="t", chat_session_id="s")
     assert "Edificio Demo" in edificio["message_body"]
+
+
+def test_club_and_gated_community_quick_actions_speak_their_words():
+    from types import SimpleNamespace
+    from routes.v2.demo import _demo_rubro_context
+    tenant = SimpleNamespace(id=1, slug="administracion-aurora-demo", nombre="Demo", tipo="municipio", vertical="comunidades")
+    club = _demo_rubro_context(sector="comunidades", rubro="clubes", tenant=tenant)
+    etiquetas = [a["label"] for a in club["quick_actions"]]
+    assert etiquetas[0] == "Mi cuota" and "Reservar una cancha" in etiquetas and "Mis expensas" not in etiquetas
+    barrio = _demo_rubro_context(sector="comunidades", rubro="barrios_cerrados", tenant=tenant)
+    assert "Quincho" in next(a["description"] for a in barrio["quick_actions"] if a["id"] == "vecino_reservar")
