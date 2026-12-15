@@ -63,8 +63,10 @@ def test_sanctions_council_link_and_receipt_links(panel):
             transparencia.vista_consejo(db.session, dead)
     vista = transparencia.vista_consejo(db.session, token)["consejo"]
     assert vista["comunidad"] == "Torre Clara" and vista["cobranza"]["cobranza_pct"] == "60.0" and vista["cobranza"]["a_cobrar"] == "400.00"
-    assert vista["mes"]["gastos"] == [{"concepto": "Seguro", "rubro": "seguros", "proveedor": None, "comprobante": "FC-A-1",
-                                       "comprobante_url": "https://docs.example.test/factura-1.pdf", "importe": "1000.00"}]
+    assert [{k: v for k, v in g.items() if k != "id"} for g in vista["mes"]["gastos"]] == [{"concepto": "Seguro", "rubro": "seguros",
+        "proveedor": None, "comprobante": "FC-A-1", "comprobante_url": "https://docs.example.test/factura-1.pdf", "importe": "1000.00",
+        "con_comprobante": True}]
+    assert vista["cuentas_token"]
     assert vista["reclamos"]["abiertos_total"] == 1 and vista["reclamos"]["abiertos"][0]["asunto"] == "Portón roto"
     assert vista["avisos"][0]["titulo"] == "Asamblea" and vista["historial"] == [{"periodo": "2026-11", "total": "1000.00"}]
     # Nobody is exposed: no names, phones, emails, unit codes with debt, or sanctions.
