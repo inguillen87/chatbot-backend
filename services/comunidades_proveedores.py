@@ -178,9 +178,12 @@ def imputar(session, tenant_id: int, comunidad_id: int, factura_id: int, liquida
     detalle = agregar_gasto(session, tenant_id, comunidad_id, liquidacion_id, {
         "concepto": row.concepto, "rubro": row.rubro, "proveedor": proveedor.nombre if proveedor else None,
         "comprobante": f"Factura {row.numero}"[:80], "importe": str(row.importe),
-        **({"comprobante_url": row.comprobante_url} if row.comprobante_url else {})})
+        **({"comprobante_url": row.comprobante_url} if str(row.comprobante_url or "").startswith("https://") else {})})
     gasto_id = session.scalar(select(ComunidadGasto.id).where(ComunidadGasto.liquidacion_id == liquidacion_id,
         ComunidadGasto.tenant_id == tenant_id).order_by(ComunidadGasto.id.desc()).limit(1))
+    if str(row.comprobante_url or "").startswith("r2-private://"):
+        # The invoice's own stored copy travels with it; it never goes through the link check above.
+        session.get(ComunidadGasto, gasto_id).comprobante_url = row.comprobante_url
     row.estado, row.gasto_id = "imputada", gasto_id
     session.flush()
     return {"factura": _factura(row, proveedor), **detalle}

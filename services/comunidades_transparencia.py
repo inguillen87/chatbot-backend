@@ -120,7 +120,11 @@ def vista_consejo(session, token) -> dict:
     if emitidas:
         detalle = ver_liquidacion(session, tenant_id, comunidad_id, emitidas[0].id)["liquidacion"]
         mes = {key: detalle[key] for key in ("periodo", "total", "vencimiento", "por_rubro", "comparacion")}
-        mes["gastos"] = [{key: g[key] for key in ("concepto", "rubro", "proveedor", "comprobante", "comprobante_url", "importe")}
+        from services.comunidades_cuentas import disponible
+        mes["gastos"] = [{**{key: g[key] for key in ("id", "concepto", "rubro", "proveedor", "comprobante", "importe")},
+                          # A private receipt is only ever opened through the short-lived link of «Cuentas claras».
+                          "comprobante_url": g["comprobante_url"] if str(g["comprobante_url"] or "").startswith("https://") else None,
+                          "con_comprobante": disponible(g["comprobante_url"])}
                          for g in detalle["gastos"]]
     tickets = session.execute(select(MunicipioTicket.asunto, MunicipioTicket.categoria, MunicipioTicket.estado, MunicipioTicket.fecha)
         .join(ComunidadReclamo, ComunidadReclamo.ticket_id == MunicipioTicket.id)
@@ -137,8 +141,13 @@ def vista_consejo(session, token) -> dict:
     avisos = session.scalars(select(ComunidadAviso).where(ComunidadAviso.tenant_id == tenant_id,
         ComunidadAviso.comunidad_id == comunidad_id, ComunidadAviso.estado == "publicado")
         .order_by(ComunidadAviso.publicado_en.desc()).limit(5)).all()
+    try:
+        from services.comunidades_cuentas import token as cuentas_token
+        cuentas = cuentas_token(tenant_id, comunidad_id)
+    except Exception:
+        cuentas = None
     return {"consejo": {
-        "comunidad": comunidad.nombre, "moneda": comunidad.moneda,
+        "comunidad": comunidad.nombre, "moneda": comunidad.moneda, "cuentas_token": cuentas,
         "cobranza": {key: cuenta[key] for key in ("emitido", "cobrado", "a_cobrar", "vencido", "cobranza_pct", "unidades_con_deuda_vencida")},
         "mes": mes, "historial": [{"periodo": l.periodo, "total": str(Decimal(l.total or 0).quantize(Decimal("0.01")))} for l in reversed(emitidas)],
         "reclamos": {"abiertos": abiertos[:20], "abiertos_total": len(abiertos), "resueltos": len(tickets) - len(abiertos)},

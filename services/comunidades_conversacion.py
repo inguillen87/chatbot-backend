@@ -318,7 +318,9 @@ def _responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entra
     por_tipo = {m["tipo"]: m for m in mensajes}
     if intencion == "vecino_detalle":
         detalle = por_tipo.get("expensa_explicada")
-        return fin([_msg(detalle["texto"] if detalle else "Todavía no hay expensas emitidas para tu unidad.", MENU)])
+        if not detalle:
+            return fin([_msg("Todavía no hay expensas emitidas para tu unidad.", MENU)])
+        return fin([_msg(detalle["texto"] + _cada_gasto(session, tenant_id, comunidad_id), MENU)])
     if intencion == "vecino_avisos":
         avisos = [m for m in mensajes if m["tipo"] == "aviso"]
         if avisos and not simular:
@@ -331,6 +333,25 @@ def _responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entra
     saludo = f"Hola{', ' + nombre if nombre else ''}. Soy el asistente de {datos()['comunidad']}. " if not entrada or _plano(entrada) in ("hola", "buenas", "buen dia", "menu") \
         else "No llegué a entenderte, pero te puedo ayudar con esto. "
     return fin([_msg(saludo + "¿Qué necesitás?", MENU)])
+
+
+def _cada_gasto(session, tenant_id: int, comunidad_id: int) -> str:
+    """The biggest expenses of the last issued month, and the link to see every one with its receipt."""
+    try:
+        from services import comunidades_cuentas as cuentas
+        from services.comunidades_vecino import dinero
+        url = cuentas.enlace(tenant_id, comunidad_id)
+        mes = cuentas.vista(session, url.rsplit("/", 1)[1])["cuentas"]
+    except Exception:
+        return ""
+    if not mes["mes"]:
+        return ""
+    lineas = ["", "", "Los gastos más grandes:"]
+    for g in mes["mes"]["gastos"][:4]:
+        quien = f" ({g['proveedor']})" if g["proveedor"] else ""
+        lineas.append(f"• {g['concepto']}{quien}: {dinero(g['importe'], mes['moneda'])}" + (" 📎" if g["con_comprobante"] else ""))
+    lineas.append(f"\nCada gasto con su comprobante: {url}")
+    return "\n".join(lineas)
 
 
 def responder_por_telefono(session, tenant_id: int, telefono: str, entrada, estado=None, *, foto=None, **kw) -> dict:

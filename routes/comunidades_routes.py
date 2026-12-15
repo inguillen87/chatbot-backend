@@ -809,3 +809,73 @@ def vista_consejo(token):
     response.headers["X-Robots-Tag"] = "noindex, nofollow"
     response.headers["Referrer-Policy"] = "no-referrer"
     return response, status
+
+
+def _archivo_subido():
+    archivo = request.files.get("archivo")
+    if archivo is None:
+        raise service.ComunidadError("comprobante_archivo_invalido")
+    return archivo.read(8 * 1024 * 1024 + 1)
+
+
+@comunidades_bp.post("/<int:comunidad_id>/gastos/<int:gasto_id>/comprobante")
+@token_requerido
+def adjuntar_comprobante_gasto(current_user, comunidad_id, gasto_id, actor_principal=None):
+    from services import comunidades_cuentas as cuentas
+    return _vida(current_user, actor_principal,
+                 lambda t: cuentas.adjuntar_a_gasto(db.session, t, comunidad_id, gasto_id, _archivo_subido()))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/facturas/<int:factura_id>/comprobante")
+@token_requerido
+def adjuntar_comprobante_factura(current_user, comunidad_id, factura_id, actor_principal=None):
+    from services import comunidades_cuentas as cuentas
+    return _vida(current_user, actor_principal,
+                 lambda t: cuentas.adjuntar_a_factura(db.session, t, comunidad_id, factura_id, _archivo_subido()))
+
+
+@comunidades_bp.get("/<int:comunidad_id>/gastos/<int:gasto_id>/comprobante")
+@token_requerido
+def ver_comprobante_gasto(current_user, comunidad_id, gasto_id, actor_principal=None):
+    from services import comunidades_cuentas as cuentas
+    return _vida(current_user, actor_principal, write=False, commit=False,
+                 work=lambda t: cuentas.comprobante_panel(db.session, t, comunidad_id, gasto_id=gasto_id))
+
+
+@comunidades_bp.get("/<int:comunidad_id>/facturas/<int:factura_id>/comprobante")
+@token_requerido
+def ver_comprobante_factura(current_user, comunidad_id, factura_id, actor_principal=None):
+    from services import comunidades_cuentas as cuentas
+    return _vida(current_user, actor_principal, write=False, commit=False,
+                 work=lambda t: cuentas.comprobante_panel(db.session, t, comunidad_id, factura_id=factura_id))
+
+
+@comunidades_bp.get("/<int:comunidad_id>/cuentas/enlace")
+@token_requerido
+def enlace_cuentas(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_cuentas as cuentas
+    def work(t):
+        service._comunidad(db.session, t, comunidad_id)
+        return {"url": cuentas.enlace(t, comunidad_id)}
+    return _vida(current_user, actor_principal, work, write=False, commit=False)
+
+
+def _publica(response, status):
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Robots-Tag"] = "noindex, nofollow"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response, status
+
+
+@comunidades_bp.get("/cuentas/<token>")
+def vista_cuentas(token):
+    """Public, read-only: every expense of the issued months, with its receipt. No personal data."""
+    from services import comunidades_cuentas as cuentas
+    periodo = request.args.get("periodo")
+    return _publica(*_run(lambda: cuentas.vista(db.session, token, periodo if isinstance(periodo, str) else None)))
+
+
+@comunidades_bp.get("/cuentas/<token>/gastos/<int:gasto_id>/comprobante")
+def comprobante_cuentas(token, gasto_id):
+    from services import comunidades_cuentas as cuentas
+    return _publica(*_run(lambda: cuentas.ver_comprobante(db.session, token, gasto_id)))
