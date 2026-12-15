@@ -39,6 +39,11 @@ def adaptar_texto(texto: str, tipo: str | None, *, proteger: tuple[str, ...] = (
     for patron, reemplazo in reglas:
         texto = patron.sub(reemplazo, texto)
     for marca, valor in guardados.items():
+        # «lote Lote 10» → «Lote 10»: the code already says what it is.
+        palabra = valor.split(" ", 1)[0].casefold()
+        texto = re.sub(r"\b([A-Za-zÁÉÍÓÚáéíóú]+) " + re.escape(marca),
+                       lambda m: marca if m.group(1).casefold() == palabra else m.group(0), texto)
+    for marca, valor in guardados.items():
         texto = texto.replace(marca, valor)
     return texto
 

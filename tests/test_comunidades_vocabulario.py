@@ -15,6 +15,8 @@ def test_phrases_follow_the_community_type():
         "Edificio Unidad Norte, lote 3: estás al día. El barrio gastó $ 10 en expensas."
     assert voc.adaptar_texto(texto, "club", proteger=("Edificio Unidad Norte",)) == \
         "Edificio Unidad Norte, socio 3: estás al día. El club gastó $ 10 en cuotas."
+    assert voc.adaptar_texto("Barrio X, unidad Lote 10: al día.", "barrio_cerrado", proteger=("Barrio X", "Lote 10")) == \
+        "Barrio X, Lote 10: al día."
     once = voc.adaptar_texto(texto, "club")
     assert voc.adaptar_texto(once, "club") == once  # applying twice changes nothing
     botones = voc.adaptar_mensajes([{"texto": "x", "botones": [{"id": "vecino_saldo", "titulo": "Mis expensas"}]}], "club")
