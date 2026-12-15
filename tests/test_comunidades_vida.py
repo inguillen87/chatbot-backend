@@ -93,10 +93,10 @@ def test_the_neighbour_conversation_books_votes_claims_and_hands_over(panel):
     assert "un poco más" in say("no", step["estado"])["mensajes"][0]["texto"]
     done = say("El portón del garage no cierra", step["estado"])
     assert "número de seguimiento" in done["mensajes"][0]["texto"] and done["estado"] == {}
-    ticket = MunicipioTicket.query.filter_by(tenant_id=first).one()
+    ticket = MunicipioTicket.query.filter_by(tenant_id=first).filter(MunicipioTicket.categoria != "Administración").one()
     assert ticket.asunto == "El portón del garage no cierra" and ticket.datos_extra["unidad"] == "U3"
     dry = say("El ascensor hace ruido", {"paso": "reclamo_texto"}, simular=True)
-    assert "Simulación" in dry["mensajes"][0]["texto"] and MunicipioTicket.query.filter_by(tenant_id=first).count() == 1
+    assert "Simulación" in dry["mensajes"][0]["texto"] and MunicipioTicket.query.filter_by(tenant_id=first).count() == 2  # the claim and the consultation
 
     step = say("quiero reservar la parrilla")
     assert step["mensajes"][0]["botones"] == [{"id": f"espacio_{sum_id}", "titulo": "Parrilla"}]

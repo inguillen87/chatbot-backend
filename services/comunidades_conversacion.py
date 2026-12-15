@@ -88,6 +88,16 @@ def responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entrad
     fin = lambda mensajes, nuevo=None, derivar=False: {"mensajes": mensajes, "estado": nuevo or {}, "derivar": derivar}
     datos = lambda: vista(session, tenant_id, comunidad_id, unidad_id, hoy=hoy)
 
+    def a_la_administracion(asunto: str, texto: str, foto_ticket=None):
+        """Leaves it in the organization's inbox (category Administración); the team answers from the ticket."""
+        if simular:
+            return None
+        from services.comunidades_operacion import registrar_reclamo as real
+        return (registrar_reclamo or real)(session, tenant_id, comunidad_id, {
+            "asunto": asunto, "descripcion": texto, "categoria": "Administración", "unidad": datos()["unidad"],
+            "origen": "canal", **({"foto": foto_ticket} if foto_ticket else {}),
+            **({"persona_id": persona_id} if type(persona_id) is int else {})})["reclamo"]
+
     # A flow in progress takes the next message, unless the neighbour clearly asks for something else.
     intencion = _intencion(entrada)
     foto = foto if isinstance(foto, str) and 1 <= len(foto) <= 255 else estado.get("foto")
@@ -95,8 +105,9 @@ def responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entrad
         if not foto and len(entrada) < 5:
             return fin([_msg("Mandame una foto del comprobante, o escribí el monto y la fecha del pago.")], {"paso": "comprobante"})
         # A person in the administration imputes it: the chat never marks a payment by itself.
-        return fin([_msg("Listo, la administración ya tiene tu comprobante. Cuando lo imputen vas a ver el saldo al día." + nota, MENU)],
-                   derivar=not simular)
+        hecho = a_la_administracion("Comprobante de pago para imputar", entrada if len(entrada) >= 5 else "Comprobante enviado por WhatsApp.", foto)
+        numero = f" (número {str(hecho['nro_ticket'])[:8]})" if hecho else ""
+        return fin([_msg(f"Listo, la administración ya tiene tu comprobante{numero}. Cuando lo imputen vas a ver el saldo al día." + nota, MENU)])
     if foto and paso is None and len(entrada) < 5:
         # A photo on its own is almost always a problem being reported: keep it and ask for one sentence.
         return fin([_msg("Recibí la foto. Contame en una frase qué pasa y dónde, y lo registro.")],
@@ -257,7 +268,14 @@ def responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entrad
     if intencion == "vecino_visita":
         return fin([_msg("¿Cómo se llama quien viene? Lo anoto en la lista de la entrada.")], {"paso": "visita_nombre"})
     if intencion == "vecino_persona":
-        return fin([_msg("Te paso con una persona de la administración. Mientras tanto el asistente no va a responder.")], derivar=True)
+        if simular:
+            return fin([_msg("Te paso con una persona de la administración. En la cuenta real, lo que escribas acá le llega "
+                             "al equipo y te responden por este mismo chat." + nota, MENU)])
+        pedido = entrada if len(entrada) >= 12 and not entrada.startswith("vecino_") else "Pidió hablar con una persona desde WhatsApp."
+        hecho = a_la_administracion("Quiere hablar con la administración", pedido)
+        return fin([_msg(f"Listo, le avisé a la administración (consulta {str(hecho['nro_ticket'])[:8]}). Escribí acá lo que "
+                         "necesitás: una persona te responde por este mismo chat. Para volver al asistente, escribí «menú».")],
+                   {"derivado": hecho["ticket_id"], "nro": str(hecho["nro_ticket"])[:8]}, derivar=True)
     if intencion == "vecino_reclamo":
         if len(entrada) >= 25 and not entrada.startswith("vecino_"):
             # The neighbour already said what is wrong: do not make them repeat it.

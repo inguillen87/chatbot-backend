@@ -81,6 +81,15 @@ def execute_comunidades_meta_turn(turn, sink, *, kind: str, incoming: dict, voic
     data = deepcopy(original) if isinstance(original, dict) else {}
     estado = data.get(CONTEXT_KEY) if isinstance(data.get(CONTEXT_KEY), dict) else {}
     telefono = str(unit.contact_identity or "")
+    derivado = estado.get("derivado")
+    if type(derivado) is int and flow is None:
+        resultado = _con_la_administracion(tenant.id, derivado, estado, entrada, kind)
+        if resultado is not None:
+            _guardar(turn, data, resultado)
+            for contenido in contenidos(resultado.get("mensajes") or []):
+                sink._extend((contenido,))
+            return
+        estado = {key: value for key, value in estado.items() if key not in ("derivado", "nro", "avisado")}
     if flow is not None and flow.get("accion") == "alta":
         from services.comunidades_altas import desde_flow
         resultado = desde_flow(db.session, tenant.id, telefono, flow)
@@ -92,12 +101,7 @@ def execute_comunidades_meta_turn(turn, sink, *, kind: str, incoming: dict, voic
             resultado = {"mensajes": [_msg("Para eso escribime qué necesitás y te pregunto la unidad.")], "estado": {}, "derivar": False}
     else:
         resultado = responder_por_telefono(db.session, tenant.id, telefono, entrada, estado)
-    data[CONTEXT_KEY] = resultado.get("estado") or {}
-    if resultado.get("derivar"):
-        # A person of the administration takes over; the panel's live chat shows the conversation.
-        data[CONTEXT_KEY]["derivado"] = True
-    turn.session_context.context_data = data
-    flag_modified(turn.session_context, "context_data")
+    _guardar(turn, data, resultado)
     from services.meta_whatsapp_outbox import _reply_messages
     destino = telefono[1:] if telefono.startswith("+") else telefono
     for contenido in contenidos(resultado.get("mensajes") or []):
@@ -106,3 +110,40 @@ def execute_comunidades_meta_turn(turn, sink, *, kind: str, incoming: dict, voic
             sink._extend((contenido,))
         except Exception:
             sink.emit_text(contenido.body[:4096])
+
+
+VOLVER = ("menu", "menú", "volver", "asistente", "salir", "inicio")
+_CERRADO = {"resuelto", "cerrado", "closed", "resolved", "completado", "finalizado", "cancelado", "archivado", "rechazado"}
+
+
+def _guardar(turn, data: dict, resultado: dict) -> None:
+    data[CONTEXT_KEY] = resultado.get("estado") or {}
+    turn.session_context.context_data = data
+    flag_modified(turn.session_context, "context_data")
+
+
+def _con_la_administracion(tenant_id: int, ticket_id: int, estado: dict, entrada: str, kind: str):
+    """While a person of the administration has the conversation, what the neighbour writes is added to that
+    consultation and the assistant stays quiet. «menú» or a closed consultation gives the chat back.
+    None means: back to the assistant for this message."""
+    from datetime import datetime, timezone
+    from models import MunicipioTicket, TicketComentario
+    from services.comunidades_conversacion import MENU, _msg
+    if " ".join(str(entrada or "").casefold().split()) in VOLVER:
+        return {"mensajes": [_msg("Volví 👋 ¿Qué necesitás?", MENU)], "estado": {}}
+    if str(entrada or "").startswith("vecino_"):
+        return None  # a menu button: the neighbour went back to the assistant
+    ticket = db.session.get(MunicipioTicket, ticket_id)
+    if ticket is None or ticket.tenant_id != tenant_id or str(ticket.estado or "").strip().lower() in _CERRADO:
+        return None
+    texto = str(entrada or "").strip() or ("(Audio que no se pudo transcribir)" if kind == "audio" else "")
+    if texto:
+        ahora = datetime.now(timezone.utc)
+        db.session.add(TicketComentario(municipio_ticket_id=ticket.id, comentario=texto[:4000], es_admin=False,
+                                        origen="whatsapp", fecha=ahora))
+        ticket.ultima_actividad = ahora
+    if estado.get("avisado"):
+        return {"mensajes": [], "estado": estado}
+    return {"mensajes": [_msg(f"Recibido ✅ Lo sumé a tu consulta {estado.get('nro') or ''}. Te responden por acá. "
+                              "Para volver al asistente, escribí «menú».".replace("  ", " "))],
+            "estado": {**estado, "avisado": True}}
