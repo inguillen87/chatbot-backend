@@ -199,8 +199,49 @@ def avisos(session, tenant_id: int, comunidad_id: int, *, limite: int = 50) -> l
     _comunidad(session, tenant_id, comunidad_id)
     rows = session.scalars(select(ComunidadAviso).where(ComunidadAviso.tenant_id == tenant_id,
         ComunidadAviso.comunidad_id == comunidad_id, ComunidadAviso.estado == "publicado")
-        .order_by(ComunidadAviso.publicado_en.desc(), ComunidadAviso.id.desc()).limit(max(1, min(int(limite), 100))))
-    return [_aviso(row) for row in rows]
+        .order_by(ComunidadAviso.publicado_en.desc(), ComunidadAviso.id.desc()).limit(max(1, min(int(limite), 100)))).all()
+    from models_comunidades import ComunidadAvisoLectura
+    total = session.scalar(select(func.count(ComunidadUnidad.id)).where(
+        ComunidadUnidad.tenant_id == tenant_id, ComunidadUnidad.comunidad_id == comunidad_id)) or 0
+    leidos = dict(session.execute(select(ComunidadAvisoLectura.aviso_id, func.count(ComunidadAvisoLectura.id))
+        .where(ComunidadAvisoLectura.tenant_id == tenant_id, ComunidadAvisoLectura.aviso_id.in_([r.id for r in rows]))
+        .group_by(ComunidadAvisoLectura.aviso_id)).all()) if rows else {}
+    return [{**_aviso(row), "leido_por": int(leidos.get(row.id, 0)), "unidades": int(total)} for row in rows]
+
+
+def marcar_leidos(session, tenant_id: int, unidad_id: int, aviso_ids, *, canal: str = "chat") -> int:
+    """First read of each notice by this unit; repeated reads change nothing. Returns how many were new."""
+    from models_comunidades import ComunidadAvisoLectura
+    ids = sorted({i for i in aviso_ids or () if type(i) is int})
+    if not ids or type(unidad_id) is not int:
+        return 0
+    validos = set(session.scalars(select(ComunidadAviso.id).join(ComunidadUnidad,
+        ComunidadUnidad.comunidad_id == ComunidadAviso.comunidad_id).where(
+        ComunidadAviso.id.in_(ids), ComunidadAviso.tenant_id == tenant_id, ComunidadUnidad.id == unidad_id,
+        ComunidadUnidad.tenant_id == tenant_id)))
+    ya = set(session.scalars(select(ComunidadAvisoLectura.aviso_id).where(
+        ComunidadAvisoLectura.unidad_id == unidad_id, ComunidadAvisoLectura.aviso_id.in_(validos or {-1}))))
+    nuevos = validos - ya
+    for aviso_id in nuevos:
+        session.add(ComunidadAvisoLectura(tenant_id=tenant_id, aviso_id=aviso_id, unidad_id=unidad_id, canal=canal[:20]))
+    session.flush()
+    return len(nuevos)
+
+
+def lecturas(session, tenant_id: int, comunidad_id: int, aviso_id: int) -> dict:
+    """Who saw a notice and who still has not."""
+    from models_comunidades import ComunidadAvisoLectura
+    aviso = session.scalar(select(ComunidadAviso).where(ComunidadAviso.id == aviso_id,
+        ComunidadAviso.tenant_id == tenant_id, ComunidadAviso.comunidad_id == comunidad_id))
+    if aviso is None:
+        raise ComunidadError("aviso_no_encontrado", 404)
+    leyeron = {uid: cuando for uid, cuando in session.execute(select(ComunidadAvisoLectura.unidad_id, ComunidadAvisoLectura.leido_en)
+        .where(ComunidadAvisoLectura.aviso_id == aviso.id, ComunidadAvisoLectura.tenant_id == tenant_id)).all()}
+    unidades = session.execute(select(ComunidadUnidad.id, ComunidadUnidad.codigo).where(
+        ComunidadUnidad.tenant_id == tenant_id, ComunidadUnidad.comunidad_id == comunidad_id).order_by(ComunidadUnidad.codigo)).all()
+    return {"aviso": _aviso(aviso),
+            "leyeron": [{"unidad": codigo, "leido_en": leyeron[uid].isoformat()} for uid, codigo in unidades if uid in leyeron],
+            "faltan": [codigo for uid, codigo in unidades if uid not in leyeron]}
 
 
 def _aviso(row) -> dict:

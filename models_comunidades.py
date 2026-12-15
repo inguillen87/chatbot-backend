@@ -359,10 +359,25 @@ class ComunidadEncomienda(db.Model):
     __table_args__ = (Index("ix_com_encomiendas_tenant_comunidad_estado", "tenant_id", "comunidad_id", "estado"),)
 
 
+class ComunidadAvisoLectura(db.Model):
+    """The first time a unit saw a notice (in the chat), so the administration knows who is informed."""
+    __tablename__ = "com_aviso_lecturas"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    aviso_id = db.Column(db.Integer, db.ForeignKey("com_avisos.id"), nullable=False)
+    unidad_id = db.Column(db.Integer, db.ForeignKey("com_unidades.id"), nullable=False)
+    canal = db.Column(db.String(20), nullable=False, default="chat")
+    leido_en = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    __table_args__ = (UniqueConstraint("aviso_id", "unidad_id", name="uq_com_aviso_lecturas_aviso_unidad"),
+                      Index("ix_com_aviso_lecturas_tenant_aviso", "tenant_id", "aviso_id"))
+
+
 TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__table__,
           ComunidadReclamo.__table__, ComunidadAviso.__table__, ComunidadLiquidacion.__table__,
           ComunidadGasto.__table__, ComunidadCargo.__table__, ComunidadPago.__table__,
           ComunidadEspacio.__table__, ComunidadReserva.__table__, ComunidadVotacion.__table__, ComunidadVoto.__table__,
           ComunidadSancion.__table__, ComunidadEnlaceConsejo.__table__, ComunidadVisita.__table__,
           ComunidadProveedor.__table__, ComunidadFactura.__table__,
-          ComunidadEncomienda.__table__)
+          ComunidadEncomienda.__table__, ComunidadAvisoLectura.__table__)
