@@ -93,3 +93,18 @@ def test_public_demos_prefer_named_demos_over_test_sandboxes():
                SimpleNamespace(id=2, slug="colegio-san-martin", nombre="Colegio San Martín"),
                SimpleNamespace(id=3, slug="instituto-demo", nombre="Instituto Demo")]
     assert [t.id for t in sorted(tenants, key=demo_tenant_preference)] == [3, 2, 1]
+
+
+def test_the_club_rubro_answers_from_a_club_with_club_words(http):
+    service.ensure_schema(db.engine)
+    tenant = _demo_building()
+    club = service.crear_comunidad(db.session, tenant.id, {"nombre": "Club Demo Ribera", "tipo": "club"}).id
+    service.cargar_unidades(db.session, tenant.id, club, [{"codigo": "1043"}])
+    hola = _demo_comunidades_response(tenant=tenant, entrada="initial_greeting",
+                                      contexto_chat={"rubro_context": {"slug": "clubes", "subvertical": "club"}},
+                                      attachment_info=None, request_id="t", chat_session_id="s")
+    assert "Club Demo Ribera" in hola["message_body"]
+    assert "Mi cuota" in [b.get("label") or b.get("texto") or b.get("title") for b in hola["botones"]]
+    edificio = _demo_comunidades_response(tenant=tenant, entrada="initial_greeting", contexto_chat={},
+                                          attachment_info=None, request_id="t", chat_session_id="s")
+    assert "Edificio Demo" in edificio["message_body"]

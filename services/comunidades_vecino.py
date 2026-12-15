@@ -125,5 +125,8 @@ def vista(session, tenant_id: int, comunidad_id: int, unidad_id: int, *, hoy: da
     if abiertos:
         mensajes.append({"tipo": "reclamos", "botones": [], "texto": "Tus reclamos en curso:\n" + "\n".join(
             f"• {asunto or 'Reclamo'} (seguimiento {str(numero)[:8]})" for asunto, numero in abiertos)})
+    if comunidad.tipo != "consorcio":
+        from services.comunidades_vocabulario import adaptar_mensajes
+        mensajes = adaptar_mensajes(mensajes, comunidad.tipo, proteger=(comunidad.nombre, unidad.codigo))
     return {"unidad": unidad.codigo, "comunidad": comunidad.nombre, "saldo": _m(saldo), "moneda": moneda,
             "mensajes": mensajes}
