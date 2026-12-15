@@ -114,7 +114,7 @@ def vista(session, tenant_id: int, comunidad_id: int, unidad_id: int, *, hoy: da
         ComunidadAviso.comunidad_id == comunidad.id, ComunidadAviso.estado == "publicado")
         .order_by(ComunidadAviso.publicado_en.desc()).limit(2)).all()
     for aviso in avisos:
-        mensajes.append({"tipo": "aviso", "texto": f"📣 {aviso.titulo}\n{aviso.cuerpo}", "botones": []})
+        mensajes.append({"tipo": "aviso", "aviso_id": aviso.id, "texto": f"📣 {aviso.titulo}\n{aviso.cuerpo}", "botones": []})
 
     abiertos = session.execute(select(MunicipioTicket.asunto, MunicipioTicket.nro_ticket)
         .join(ComunidadReclamo, ComunidadReclamo.ticket_id == MunicipioTicket.id)

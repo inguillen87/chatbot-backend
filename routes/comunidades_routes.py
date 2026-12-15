@@ -228,6 +228,15 @@ def crear_aviso(current_user, comunidad_id, actor_principal=None):
                 commit=True)
 
 
+@comunidades_bp.get("/<int:comunidad_id>/avisos/<int:aviso_id>/lecturas")
+@token_requerido
+def lecturas_aviso(current_user, comunidad_id, aviso_id, actor_principal=None):
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    return _run(lambda: operacion.lecturas(db.session, tenant_id, comunidad_id, aviso_id))
+
+
 @comunidades_bp.post("/<int:comunidad_id>/avisos/<int:aviso_id>/archivar")
 @token_requerido
 def archivar_aviso(current_user, comunidad_id, aviso_id, actor_principal=None):

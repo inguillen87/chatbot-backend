@@ -321,6 +321,9 @@ def _responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entra
         return fin([_msg(detalle["texto"] if detalle else "Todavía no hay expensas emitidas para tu unidad.", MENU)])
     if intencion == "vecino_avisos":
         avisos = [m for m in mensajes if m["tipo"] == "aviso"]
+        if avisos and not simular:
+            from services.comunidades_operacion import marcar_leidos
+            marcar_leidos(session, tenant_id, unidad_id, [m.get("aviso_id") for m in avisos])
         return fin([_msg(m["texto"]) for m in avisos] or [_msg("No hay avisos vigentes.", MENU)])
     cuenta = por_tipo["estado_de_cuenta"]
     if intencion == "vecino_saldo":
