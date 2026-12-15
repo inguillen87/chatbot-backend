@@ -113,7 +113,8 @@ def vista_consejo(session, token) -> dict:
     comunidad = session.scalar(select(Comunidad).where(Comunidad.id == comunidad_id, Comunidad.tenant_id == tenant_id))
     cuenta = cuenta_corriente(session, tenant_id, comunidad_id)["totales"]
     emitidas = session.scalars(select(ComunidadLiquidacion).where(ComunidadLiquidacion.tenant_id == tenant_id,
-        ComunidadLiquidacion.comunidad_id == comunidad_id, ComunidadLiquidacion.estado == "emitida")
+        ComunidadLiquidacion.comunidad_id == comunidad_id, ComunidadLiquidacion.estado == "emitida",
+        ComunidadLiquidacion.periodo != "0000-00")
         .order_by(ComunidadLiquidacion.periodo.desc()).limit(6)).all()
     mes = None
     if emitidas:
