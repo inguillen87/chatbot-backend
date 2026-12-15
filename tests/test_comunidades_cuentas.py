@@ -62,6 +62,8 @@ def test_each_expense_with_its_receipt_and_approval(panel):
     cuentas.adjuntar_a_gasto(db.session, first, torre, gid, b"\xff\xd8\xff foto", storage=storage)
     cuentas.adjuntar_a_gasto(db.session, first, torre, gid, PDF, storage=storage)  # a draft can still swap it
     db.session.commit()
+    assert all(g["con_comprobante"] for g in expensas.ver_liquidacion(db.session, first, torre, lid)["liquidacion"]["gastos"])
+    assert prov.facturas(db.session, first, torre)["facturas"][0]["con_comprobante"] is True
     token = cuentas.token(first, torre)
 
     # Nothing is shown before the month is issued.

@@ -128,7 +128,8 @@ def _factura(row, proveedor) -> dict:
             "cuit": proveedor.cuit if proveedor else None, "numero": row.numero, "fecha": row.fecha.isoformat(),
             "vencimiento": row.vencimiento.isoformat() if row.vencimiento else None, "concepto": row.concepto,
             "rubro": row.rubro, "importe": str(Decimal(row.importe).quantize(Decimal("0.01"))),
-            "comprobante_url": row.comprobante_url, "estado": row.estado, "estado_texto": ESTADOS.get(row.estado, row.estado),
+            "comprobante_url": row.comprobante_url,
+            "con_comprobante": str(row.comprobante_url or "").startswith(("https://", "r2-private://")), "estado": row.estado, "estado_texto": ESTADOS.get(row.estado, row.estado),
             "motivo": row.motivo, "gasto_id": row.gasto_id}
 
 
