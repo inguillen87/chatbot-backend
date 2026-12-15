@@ -51,6 +51,8 @@ def _entrada(kind: str, incoming: dict, voice_text):
         return str(incoming.get("text") or ""), None
     if kind == "audio":
         return (voice_text or ""), None
+    if kind == "image":
+        return str(incoming.get("text") or ""), None  # the photo's caption, if any
     if kind == "interactive":
         seleccion = str(incoming.get("selection") or "")
         if seleccion.startswith("flow:"):
@@ -63,7 +65,8 @@ def _entrada(kind: str, incoming: dict, voice_text):
     return "", None
 
 
-def execute_comunidades_meta_turn(turn, sink, *, kind: str, incoming: dict, voice_text=None, voice_problem=None) -> None:
+def execute_comunidades_meta_turn(turn, sink, *, kind: str, incoming: dict, voice_text=None, voice_problem=None,
+                                  photo_ref=None, photo_problem=None) -> None:
     from services.comunidades import personas_por_telefono
     from services.comunidades_conversacion import _msg, responder_flow, responder_por_telefono
 
@@ -76,14 +79,18 @@ def execute_comunidades_meta_turn(turn, sink, *, kind: str, incoming: dict, voic
     if kind == "location":
         sink.emit_text("Recibí la ubicación. Si es por un reclamo, contame en una frase qué pasa.")
         return
+    if kind == "image" and not photo_ref:
+        sink.emit_text("📷 No pude guardar la foto. Probá mandarla de nuevo, o contame por escrito qué pasa.")
+        return
     entrada, flow = _entrada(kind, incoming if isinstance(incoming, dict) else {}, voice_text)
+    foto = photo_ref if kind == "image" else None
     original = turn.session_context.context_data
     data = deepcopy(original) if isinstance(original, dict) else {}
     estado = data.get(CONTEXT_KEY) if isinstance(data.get(CONTEXT_KEY), dict) else {}
     telefono = str(unit.contact_identity or "")
     derivado = estado.get("derivado")
     if type(derivado) is int and flow is None:
-        resultado = _con_la_administracion(tenant.id, derivado, estado, entrada, kind)
+        resultado = _con_la_administracion(tenant.id, derivado, estado, entrada, kind, foto=foto)
         if resultado is not None:
             _guardar(turn, data, resultado)
             for contenido in contenidos(resultado.get("mensajes") or []):
@@ -100,7 +107,7 @@ def execute_comunidades_meta_turn(turn, sink, *, kind: str, incoming: dict, voic
         else:
             resultado = {"mensajes": [_msg("Para eso escribime qué necesitás y te pregunto la unidad.")], "estado": {}, "derivar": False}
     else:
-        resultado = responder_por_telefono(db.session, tenant.id, telefono, entrada, estado)
+        resultado = responder_por_telefono(db.session, tenant.id, telefono, entrada, estado, foto=foto)
     _guardar(turn, data, resultado)
     from services.meta_whatsapp_outbox import _reply_messages
     destino = telefono[1:] if telefono.startswith("+") else telefono
@@ -122,7 +129,7 @@ def _guardar(turn, data: dict, resultado: dict) -> None:
     flag_modified(turn.session_context, "context_data")
 
 
-def _con_la_administracion(tenant_id: int, ticket_id: int, estado: dict, entrada: str, kind: str):
+def _con_la_administracion(tenant_id: int, ticket_id: int, estado: dict, entrada: str, kind: str, *, foto=None):
     """While a person of the administration has the conversation, what the neighbour writes is added to that
     consultation and the assistant stays quiet. «menú» or a closed consultation gives the chat back.
     None means: back to the assistant for this message."""
@@ -136,7 +143,11 @@ def _con_la_administracion(tenant_id: int, ticket_id: int, estado: dict, entrada
     ticket = db.session.get(MunicipioTicket, ticket_id)
     if ticket is None or ticket.tenant_id != tenant_id or str(ticket.estado or "").strip().lower() in _CERRADO:
         return None
-    texto = str(entrada or "").strip() or ("(Audio que no se pudo transcribir)" if kind == "audio" else "")
+    texto = str(entrada or "").strip() or ("(Audio que no se pudo transcribir)" if kind == "audio"
+                                           else "(Foto adjunta)" if foto else "")
+    if foto:
+        from services.comunidades_operacion import adjuntar_foto
+        adjuntar_foto(db.session, ticket.id, foto)
     if texto:
         ahora = datetime.now(timezone.utc)
         db.session.add(TicketComentario(municipio_ticket_id=ticket.id, comentario=texto[:4000], es_admin=False,

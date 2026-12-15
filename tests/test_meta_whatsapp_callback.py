@@ -221,7 +221,7 @@ def test_signed_unaccepted_batch_returns_hold_with_no_partial_writes(http_env, m
     elif case == "mismatched_waba":
         document["entry"][0]["id"] = env.b.waba
     elif case == "unsupported_media":
-        document = _document((env.a, [_message(), _message("image", kind="image")], []))
+        document = _document((env.a, [_message(), _message("video", kind="video")], []))
 
     def fail_commit(_session):
         raise RuntimeError(error_detail)

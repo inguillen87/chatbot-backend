@@ -203,6 +203,11 @@ def _inbound_reference(value, now):
         valid = (isinstance(incoming["media_id"], str)
                  and re.fullmatch(r"[1-9][0-9]{0,39}", incoming["media_id"]) is not None
                  and all(incoming[k] is None for k in ("text", "selection", "location")))
+    elif kind == "image":
+        valid = (isinstance(incoming["media_id"], str)
+                 and re.fullmatch(r"[1-9][0-9]{0,39}", incoming["media_id"]) is not None
+                 and (incoming["text"] is None or (isinstance(incoming["text"], str) and 0 < len(incoming["text"]) <= 1024))
+                 and all(incoming[k] is None for k in ("selection", "location")))
     elif kind == "location":
         point = incoming["location"]
         valid = (isinstance(point, (tuple, list)) and len(point) == 2
