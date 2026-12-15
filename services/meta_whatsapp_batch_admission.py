@@ -46,7 +46,7 @@ from services.whatsapp_inbound_turns import (
 
 CONTRACT = "meta.raw_batch_admission.v1"
 _PHONE = re.compile(r"[1-9][0-9]{7,14}\Z")
-_SUPPORTED = frozenset({"text", "interactive", "location", "audio"})
+_SUPPORTED = frozenset({"text", "interactive", "location", "audio", "image"})
 _PROGRESS = {"accepted": 0, "sent": 1, "delivered": 2, "read": 3}
 _STATE_KEY = "chatboc.meta_raw_batch_admission.rollback_required.v1"
 _HOOK_KEY = "chatboc.meta_raw_batch_admission.guard_installed.v1"
@@ -155,7 +155,7 @@ def _projection(item, binding, now):
             or not cloud._WAMID.fullmatch(item.message_id)
             or not _PHONE.fullmatch(item.contact)
             or type(item.timestamp) is not int or not 0 <= item.timestamp <= now
-            or (item.content_type != "audio" and any(value is not None for value in
+            or (item.content_type not in ("audio", "image") and any(value is not None for value in
                    (item.media_id, item.media_mime_type, item.media_sha256)))):
         raise MetaBatchAdmissionError("meta_batch_message_unsupported")
     incoming = {"text": item.text, "selection": item.selection,
@@ -171,6 +171,12 @@ def _projection(item, binding, now):
         # (and its hash re-checked) when the turn is answered, never stored.
         valid = (isinstance(item.media_id, str) and re.fullmatch(r"[1-9][0-9]{0,39}", item.media_id) is not None
                  and item.text is None and item.selection is None and item.location is None)
+    elif item.content_type == "image":
+        # A photo: Meta's media ID plus the optional caption; the image is fetched
+        # (and its hash re-checked) when the turn is answered.
+        valid = (isinstance(item.media_id, str) and re.fullmatch(r"[1-9][0-9]{0,39}", item.media_id) is not None
+                 and (item.text is None or (isinstance(item.text, str) and 0 < len(item.text) <= 1024))
+                 and item.selection is None and item.location is None)
     else:
         point = item.location
         valid = (isinstance(point, (tuple, list)) and len(point) == 2
@@ -396,7 +402,7 @@ def stage_meta_webhook_batch(session: Session, transaction: SessionTransaction, 
             events = parse_webhook(raw_body=raw_body, signature=signature, app_secret=secret,
                 app_id=app_id, now=now, binding_resolver=binding_resolver,
                 contact_identity_resolver=phone_contact_resolver,
-                allow_sandbox_content=True)
+                allow_sandbox_content=True, allow_images=True)
             if not events:
                 raise MetaBatchAdmissionError("meta_batch_empty")
             open_numbers = {}

@@ -43,3 +43,23 @@ def test_a_payment_receipt_lands_in_the_inbox(panel):
 
     simulado = chat.responder(db.session, first, torre, ids["U3"], "quiero hablar con una persona", {}, simular=True, hoy=HOY)
     assert "En la cuenta real" in simulado["mensajes"][0]["texto"] and simulado["derivar"] is False
+
+
+def test_a_whatsapp_photo_becomes_a_private_attachment_of_the_claim(panel):
+    from models import ArchivoAdjunto
+    first, _, torre, ids = _torre()
+    ref = "r2-private://bucket/private-attachments/" + "a" * 32 + "/tenants/demo/attachments/" + "c" * 32 + ".jpg"
+    paso = chat.responder_por_telefono(db.session, first, LEO, "", foto=ref, hoy=HOY)
+    assert paso["mensajes"][0]["texto"].startswith("Recibí la foto") and paso["estado"]["foto"] == ref
+    hecho = chat.responder_por_telefono(db.session, first, LEO, "Se cayó un pedazo de mampostería en la entrada", paso["estado"], hoy=HOY)
+    assert "con tu foto" in hecho["mensajes"][0]["texto"]
+    ticket = MunicipioTicket.query.filter_by(tenant_id=first).order_by(MunicipioTicket.id.desc()).first()
+    assert ticket.foto_url_directa is None  # never exposed as a public URL
+    adjunto = ArchivoAdjunto.query.filter_by(municipio_ticket_id=ticket.id).one()
+    assert (adjunto.url, adjunto.tipo, adjunto.mime) == (ref, "whatsapp_foto", "image/jpeg")
+
+    pedido = chat.responder_por_telefono(db.session, first, LEO, "quiero hablar con alguien", hoy=HOY)
+    ticket_id = pedido["estado"]["derivado"]
+    canal._con_la_administracion(first, ticket_id, pedido["estado"], "", "image", foto=ref)
+    assert ArchivoAdjunto.query.filter_by(municipio_ticket_id=ticket_id).count() == 1
+    assert TicketComentario.query.filter_by(municipio_ticket_id=ticket_id).order_by(TicketComentario.id.desc()).first().comentario == "(Foto adjunta)"

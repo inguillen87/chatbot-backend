@@ -116,7 +116,8 @@ def responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entrad
         paso, intencion = "reclamo_texto", None
     if paso == "reclamo_texto" and intencion != "vecino_persona":
         if len(entrada) < 5:
-            return fin([_msg("Contame un poco más, en una frase: ¿qué pasa y dónde?")], {**estado, "paso": "reclamo_texto"})
+            return fin([_msg("Contame un poco más, en una frase: ¿qué pasa y dónde?")],
+                       {**estado, "paso": "reclamo_texto", **({"foto": foto} if foto else {})})
         numero = "simulado"
         from services.comunidades_operacion import clasificar
         tema = estado.get("tema") or clasificar(entrada)

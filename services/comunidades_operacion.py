@@ -88,7 +88,8 @@ def registrar_reclamo(session, tenant_id: int, comunidad_id: int, data: dict, *,
         "asunto": asunto, "categoria": categoria, "pregunta": descripcion.strip() or asunto,
         "direccion": ", ".join(part for part in (comunidad.direccion, comunidad.localidad) if part) or None,
         "detalles": lugar, "canal_ingreso": "Panel" if origen == "panel" else "WhatsApp", "estado": "nuevo",
-        "foto_url_directa": foto,
+        # A private photo (from WhatsApp) is attached below and served only through the ticket's ACL.
+        "foto_url_directa": None if es_privada(foto) else foto,
         "nombre_vecino": persona.nombre if persona else None,
         "telefono_vecino": persona.telefono if persona else None,
         "email_vecino": persona.email if persona else None,
@@ -102,11 +103,30 @@ def registrar_reclamo(session, tenant_id: int, comunidad_id: int, data: dict, *,
     ticket = crear_ticket(ticket_data)
     if ticket is None or getattr(ticket, "id", None) is None:
         raise ComunidadError("reclamo_no_creado", 503)
+    if es_privada(foto):
+        adjuntar_foto(session, ticket.id, foto)
     session.add(ComunidadReclamo(tenant_id=tenant_id, ticket_id=ticket.id, comunidad_id=comunidad_pk,
                                  unidad_id=unidad_pk, persona_id=persona_pk, origen=origen))
     session.flush()
     return {"reclamo": {"ticket_id": ticket.id, "nro_ticket": ticket.nro_ticket, "estado": ticket.estado,
                         "categoria": categoria}}
+
+
+def es_privada(foto) -> bool:
+    return isinstance(foto, str) and foto.startswith("r2-private://")
+
+
+def adjuntar_foto(session, ticket_id: int, referencia: str) -> None:
+    """Links a privately stored WhatsApp photo to a ticket, as any other attachment."""
+    from pathlib import PurePosixPath
+    from models import ArchivoAdjunto
+    if not es_privada(referencia) or len(referencia) > 255:
+        raise ComunidadError("reclamo_campo_invalido")
+    nombre = PurePosixPath(referencia).name
+    mime = {".png": "image/png", ".webp": "image/webp"}.get(PurePosixPath(nombre).suffix, "image/jpeg")
+    session.add(ArchivoAdjunto(municipio_ticket_id=ticket_id, filename=nombre[:255], nombre_original="Foto por WhatsApp",
+                               mime=mime, tipo="whatsapp_foto", url=referencia))
+    session.flush()
 
 
 def ubicar_reclamo_por_telefono(session, tenant_id: int, ticket_id: int, telefono) -> bool:

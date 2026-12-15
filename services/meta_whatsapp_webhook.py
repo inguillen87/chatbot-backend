@@ -123,7 +123,8 @@ def parse_webhook(*, raw_body: bytes, signature: str, app_secret: str,
                   app_id: str, now: int, binding_resolver: Callable,
                   contact_resolver: Callable | None = None,
                   contact_identity_resolver: Callable | None = None,
-                  allow_sandbox_content: bool = False) -> tuple[MetaWebhookEvent, ...]:
+                  allow_sandbox_content: bool = False,
+                  allow_images: bool = False) -> tuple[MetaWebhookEvent, ...]:
     """Resolver is trusted server code keyed by (phone ID, app ID, entry WABA ID).
 
     It must use resolve_sender with fresh trusted Meta authority, not caller IDs,
@@ -257,6 +258,21 @@ def parse_webhook(*, raw_body: bytes, signature: str, app_secret: str,
                                 if media_sha256 is not None and (not isinstance(media_sha256, str)
                                         or not re.fullmatch(r"[A-Za-z0-9+/]{43}=|[0-9a-fA-F]{64}", media_sha256)):
                                     raise ValueError
+                            elif allow_images is True and content_type == "image":
+                                image = item["image"]
+                                media_id = meta_id(image["id"])
+                                media_mime_type = image.get("mime_type")
+                                if (not isinstance(media_mime_type, str)
+                                        or media_mime_type.split(";", 1)[0].strip().lower() not in {"image/jpeg", "image/png", "image/webp"}):
+                                    raise ValueError
+                                media_sha256 = image.get("sha256")
+                                if media_sha256 is not None and (not isinstance(media_sha256, str)
+                                        or not re.fullmatch(r"[A-Za-z0-9+/]{43}=|[0-9a-fA-F]{64}", media_sha256)):
+                                    raise ValueError
+                                caption = image.get("caption")
+                                if caption is not None and not isinstance(caption, str):
+                                    raise ValueError
+                                text = " ".join(caption.split())[:1024] if isinstance(caption, str) and caption.strip() else None
                             else:
                                 raise MetaContractError("meta_webhook_message_type_unsupported")
                         else:

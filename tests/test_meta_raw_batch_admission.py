@@ -256,7 +256,7 @@ def test_whole_batch_invalid_before_first_dml(raw_env, failure):
     if failure == "signature":
         signature = "sha256=" + "0" * 64
     elif failure == "second_content":
-        document = _document((e.a, [_message(), _message("bad", kind="image")], []))
+        document = _document((e.a, [_message(), _message("bad", kind="video")], []))
     elif failure == "second_scope":
         e.app.config["WHATSAPP_INBOUND_QUEUE_TENANT_IDS"] = str(e.a.tenant)
         document = _document((e.a, [_message()], []), (e.b, [_message("b")], []))

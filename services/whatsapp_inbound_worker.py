@@ -611,6 +611,44 @@ def _transcribe_meta_voice_note(claim, runtime):
         return None, "tdf_audio_unavailable"
 
 
+def _store_meta_photo(claim, runtime):
+    """Only for Comunidades organizations: fetch the photo from Meta and keep it privately.
+
+    Runs before the turn's transaction (network I/O), like voice notes. Returns
+    (private reference, None) or (None, problem code); never raises."""
+    from sqlalchemy.orm import Session
+    from services.comunidades_rubro import is_comunidades
+    from services.meta_whatsapp_outbox import _identity
+    from services.meta_whatsapp_photo import MetaPhotoError, fetch_meta_photo, store_private_photo
+    from services.meta_whatsapp_runtime import GRAPH_VERSION_KEY, _object_response
+    try:
+        with Session(bind=db.engine) as active:
+            tenant = active.get(TenantProfile, claim.tenant_id)
+            if tenant is None or not is_comunidades(tenant):
+                return None, "meta_photo_not_enabled"
+            slug = tenant.slug
+        reference = claim.payload["reference"]
+        identity = _identity(reference["identity"])
+        source = reference["source"]
+        with Session(bind=db.engine) as active:
+            observed = runtime.load_binding(identity, session=active)
+
+        def binding_loader():
+            with Session(bind=db.engine) as active:
+                return runtime.recheck_local_binding(observed, session=active)
+
+        data, mime = fetch_meta_photo(
+            claim.payload["input"]["media_id"], sender=identity, timestamp=int(source["timestamp"]),
+            cfg={"GRAPH_VERSION": runtime.config.get(GRAPH_VERSION_KEY, "v25.0")},
+            binding_loader=binding_loader, now=runtime.now,
+            metadata_request=runtime.get, metadata_parser=_object_response)
+        return store_private_photo(slug, data, mime), None
+    except MetaPhotoError as error:
+        return None, str(error)
+    except Exception:
+        return None, "meta_photo_unavailable"
+
+
 def _voice_note_problem_text(code):
     if code == "tdf_audio_format_unsupported":
         reason = "Puedo escuchar las notas de voz grabadas con el micrófono de WhatsApp."
@@ -682,6 +720,9 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
             voice_text, voice_problem = (None, None)
             if claim.message_kind == "audio":
                 voice_text, voice_problem = _transcribe_meta_voice_note(claim, runtime)
+            photo_ref, photo_problem = (None, None)
+            if claim.message_kind == "image":
+                photo_ref, photo_problem = _store_meta_photo(claim, runtime)
             transaction = session.begin()
             connection = session.connection()
             if (connection.dialect.name == "sqlite"
@@ -693,7 +734,7 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
                     unit.fail("meta_inbound_payload_digest_mismatch")
                 source = claim.payload["reference"]["source"]
                 kind = claim.message_kind
-                if kind not in {"text", "location", "interactive", "audio"} or source["content_type"] != kind:
+                if kind not in {"text", "location", "interactive", "audio", "image"} or source["content_type"] != kind:
                     unit.fail("meta_inbound_worker_kind_unsupported")
                 unit.voice_transcript = voice_text
                 tenant = session.get(TenantProfile, claim.tenant_id)
@@ -719,7 +760,15 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
                     sink = MetaConversationSink(unit)
                     from services.comunidades_meta import execute_comunidades_meta_turn
                     execute_comunidades_meta_turn(turn, sink, kind=kind, incoming=incoming,
-                                                  voice_text=voice_text, voice_problem=voice_problem)
+                                                  voice_text=voice_text, voice_problem=voice_problem,
+                                                  photo_ref=photo_ref, photo_problem=photo_problem)
+                    committed = unit.commit_reply(sink.bundle(), runtime=runtime)
+                    return result("completed", outbound_count=len(committed.receipt.outbound_attempt_ids))
+                if kind == "image":
+                    # Other organizations do not take photos on this channel yet: a clear way forward.
+                    sink = MetaConversationSink(unit)
+                    sink.emit_text("📷 Recibí la imagen, pero por ahora no puedo verlas por este chat. "
+                                   "Escribime tu consulta, por favor. Escribí MENÚ para ver las opciones.")
                     committed = unit.commit_reply(sink.bundle(), runtime=runtime)
                     return result("completed", outbound_count=len(committed.receipt.outbound_attempt_ids))
                 if kind == "interactive":
