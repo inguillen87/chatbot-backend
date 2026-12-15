@@ -157,6 +157,30 @@ def baja_persona(current_user, comunidad_id, persona_id, actor_principal=None):
     return _run(lambda: service.dar_de_baja_persona(db.session, tenant_id, comunidad_id, persona_id), commit=True)
 
 
+@comunidades_bp.post("/copiar")
+@token_requerido
+def copiar_comunidades(current_user, actor_principal=None):
+    """Platform support only: copy communities from another organization into the named one."""
+    actor = actor_principal or current_user
+    if canonical_role(getattr(actor, "rol", None)) != ROLE_SUPERADMIN:
+        return _error("comunidades_permiso_requerido", 403)
+    tenant_id, denied = _context(current_user, actor_principal, write=True)
+    if denied:
+        return denied
+    from services import comunidades_copia as copia
+
+    def trabajo():
+        data = _body()
+        origen = TenantProfile.query.filter_by(slug=str(data.get("origen") or "")).one_or_none()
+        if origen is None:
+            raise service.ComunidadError("comunidades_organizacion_requerida", 404)
+        ids = data.get("comunidades")
+        if ids is not None and (not isinstance(ids, list) or not all(type(i) is int for i in ids)):
+            raise service.ComunidadError("comunidad_campo_invalido")
+        return copia.copiar(db.session, int(origen.id), tenant_id, ids)
+    return _run(trabajo, commit=True)
+
+
 @comunidades_bp.get("/altas")
 @token_requerido
 def altas_pendientes(current_user, actor_principal=None):
