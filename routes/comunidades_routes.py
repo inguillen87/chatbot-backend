@@ -317,6 +317,16 @@ def registrar_pago(current_user, comunidad_id, actor_principal=None):
                    expensas.registrar_pago(db.session, tenant_id, comunidad_id, _body(), autor_id=actor))
 
 
+@comunidades_bp.get("/<int:comunidad_id>/expensas/pagos/<int:pago_id>/recibo")
+@token_requerido
+def recibo_pago(current_user, comunidad_id, pago_id, actor_principal=None):
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    from services import comunidades_recibos as recibos
+    return _run(lambda: recibos.recibo(db.session, tenant_id, comunidad_id, pago_id))
+
+
 @comunidades_bp.post("/<int:comunidad_id>/expensas/pagos/<int:pago_id>/anular")
 @token_requerido
 def anular_pago(current_user, comunidad_id, pago_id, actor_principal=None):
