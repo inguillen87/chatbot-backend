@@ -499,6 +499,46 @@ class ComunidadOficio(db.Model):
                       UniqueConstraint("tenant_id", "telefono", name="uq_com_oficios_tenant_telefono"))
 
 
+class ComunidadDocumento(db.Model):
+    """A document of the community (bylaws, minutes, insurance, plans) kept privately, shown to neighbours when chosen."""
+    __tablename__ = "com_documentos"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    titulo = db.Column(db.String(200), nullable=False)
+    categoria = db.Column(db.String(30), nullable=False, default="otros")
+    archivo = db.Column(db.String(500), nullable=False)
+    mime = db.Column(db.String(60), nullable=False)
+    tamano = db.Column(db.Integer, nullable=False, default=0)
+    visible_vecinos = db.Column(db.Boolean, nullable=False, default=True)
+    estado = db.Column(db.String(20), nullable=False, default="vigente")
+    creado_por = db.Column(db.Integer, nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    __table_args__ = (Index("ix_com_documentos_tenant_comunidad", "tenant_id", "comunidad_id"),)
+
+
+class ComunidadEvento(db.Model):
+    """The community's agenda: assemblies, maintenance, water cuts, fumigation, gatherings."""
+    __tablename__ = "com_eventos"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    titulo = db.Column(db.String(200), nullable=False)
+    tipo = db.Column(db.String(20), nullable=False, default="otro")
+    inicio = db.Column(db.DateTime(timezone=True), nullable=False)
+    fin = db.Column(db.DateTime(timezone=True), nullable=True)
+    lugar = db.Column(db.String(120), nullable=True)
+    descripcion = db.Column(db.Text, nullable=True)
+    estado = db.Column(db.String(20), nullable=False, default="vigente")
+    creado_por = db.Column(db.Integer, nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    __table_args__ = (Index("ix_com_eventos_tenant_comunidad_inicio", "tenant_id", "comunidad_id", "inicio"),)
+
+
 TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__table__,
           ComunidadReclamo.__table__, ComunidadAviso.__table__, ComunidadLiquidacion.__table__,
           ComunidadGasto.__table__, ComunidadCargo.__table__, ComunidadPago.__table__,
@@ -506,4 +546,5 @@ TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__tab
           ComunidadSancion.__table__, ComunidadEnlaceConsejo.__table__, ComunidadVisita.__table__,
           ComunidadProveedor.__table__, ComunidadFactura.__table__,
           ComunidadEncomienda.__table__, ComunidadAvisoLectura.__table__, ComunidadAcceso.__table__,
-          ComunidadPlanPago.__table__, ComunidadObra.__table__, ComunidadPublicacion.__table__, ComunidadOficio.__table__)
+          ComunidadPlanPago.__table__, ComunidadObra.__table__, ComunidadPublicacion.__table__, ComunidadOficio.__table__,
+          ComunidadDocumento.__table__, ComunidadEvento.__table__)
