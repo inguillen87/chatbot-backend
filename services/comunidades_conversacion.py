@@ -20,6 +20,12 @@ MAS = (("vecino_reservar", "Reservar un espacio"), ("vecino_votar", "Votaciones"
        ("vecino_paquetes", "Paquetes en la entrada"), ("vecino_estado_reclamo", "Mis reclamos"), ("vecino_como_pagar", "Cómo pagar"),
        ("vecino_avisos", "Avisos"), ("vecino_telefonos", "Teléfonos útiles"), ("vecino_portal", "Mi portal"),
        ("vecino_persona", "Hablar con alguien"))
+# What a neighbour writes when they need a tradesperson, and which trade it is.
+OFICIOS_CLAVES = {"plomer": "plomero", "electricist": "electricista", "gasista": "gasista", "cerrajer": "cerrajero",
+                  "pintor": "pintor", "albanil": "albanil", "aire acondicionado": "aire", "carpinter": "carpintero",
+                  "jardiner": "jardinero", "flete": "fletes", "mudanza": "fletes", "tecnico": "tecnico", "oficio": None,
+                  "recomenda": None, "conocen a": None, "conoces a": None}
+OFICIOS_PALABRAS = tuple(OFICIOS_CLAVES)
 _FECHA = re.compile(r"^\s*(\d{1,2})[/\-.](\d{1,2})(?:[/\-.](\d{2,4}))?\s*$")
 NOTA = "\n\n(Simulación: no se registró nada.)"
 
@@ -39,7 +45,9 @@ def _intencion(entrada: str) -> str | None:
     texto = _plano(entrada)
     for palabras, intencion in ((("portal", "mi app", "la app", "pagina del vecino", "mi pagina", "link personal"), "vecino_portal"),
                                 (("plan de pago", "en cuotas", "cuotas", "financiar", "no puedo pagar", "no llego a pagar"), "vecino_plan"),
-                                (("persona", "humano", "administrador", "alguien", "operador"), "vecino_persona"),
+                                (("la obra", "las obras", "una obra", "obras del", "obras en", "como va la pintura", "cuando terminan", "trabajos en el"), "vecino_obras"),
+                                (("mercado", "vendo", "vender", "compro", "comprar", "regalo", "canje", "permuto", "presto"), "vecino_mercado"),
+                                (("persona", "humano", "administrador", "con alguien", "operador"), "vecino_persona"),
                                 (("como pago", "como pagar", "donde pago", "alias", "cbu", "transferi", "medios de pago"), "vecino_como_pagar"),
                                 (("ya pague", "ya lo pague", "comprobante"), "vecino_ya_pague"),
                                 (("mi reclamo", "mis reclamos", "estado del reclamo", "como va el reclamo", "numero de reclamo"), "vecino_estado_reclamo"),
@@ -48,6 +56,7 @@ def _intencion(entrada: str) -> str | None:
                                 (("visita", "viene ", "vienen ", "invitad", "dejar pasar", "dejen pasar", "autoriz"), "vecino_visita"),
                                 (("reclamo", "problema", "perdida", "roto", "rota", "romp", "gote", "inund", "no funciona", "no anda",
                                   "no cierra", "no prende", "sin luz", "sin agua", "queja"), "vecino_reclamo"),
+                                (OFICIOS_PALABRAS, "vecino_oficios"),
                                 (("reserv", "sum", "parrilla", "quincho", "cancha"), "vecino_reservar"),
                                 (("vot", "asamblea", "consulta"), "vecino_votar"),
                                 (("detalle", "por que", "en que se gast", "gastos"), "vecino_detalle"),
@@ -236,6 +245,40 @@ def _responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entra
         if texto is None:
             return fin([_msg("La administración todavía no cargó los datos de pago. Te paso con alguien para que te los den.")], derivar=True)
         return fin([_msg(texto, (("vecino_ya_pague", "Ya pagué"), ("vecino_saldo", "Mis expensas")))])
+    if intencion == "vecino_obras":
+        from services.comunidades_obras import obras as obras_de
+        lista = [o for o in obras_de(session, tenant_id, comunidad_id, limite=8) if o["estado"] in ("en_curso", "planificada")][:3]
+        if not lista:
+            terminadas = [o for o in obras_de(session, tenant_id, comunidad_id, limite=3) if o["estado"] == "terminada"]
+            texto = ("No hay obras en curso. La última terminada: «" + terminadas[0]["titulo"] + "». ✅") if terminadas \
+                else "No hay obras cargadas por ahora."
+            return fin([_msg(texto, MENU)])
+        lineas = []
+        for o in lista:
+            barra = "▰" * round(o["avance"] / 10) + "▱" * (10 - round(o["avance"] / 10))
+            ultima = o["novedades"][0]["texto"] if o["novedades"] else ""
+            lineas.append(f"🏗️ {o['titulo']}: {o['estado_texto'].lower()}\n{barra} {o['avance']} %" + (f"\nÚltima novedad: {ultima}" if ultima else ""))
+        return fin([_msg("\n\n".join(lineas) + "\n\nLas fotos de antes y después están en tu portal.", (("vecino_portal", "Mi portal"),) + MENU[:2])])
+    if intencion == "vecino_oficios":
+        from services import comunidades_oficios as oficios_red
+        texto_plano = _plano(entrada)
+        oficio = next((valor for clave, valor in OFICIOS_CLAVES.items() if valor and clave in texto_plano), None)
+        red = oficios_red.red(session, tenant_id, unidad_id, oficio=oficio)
+        candidatos = (red["oficios"] + red["de_la_administracion"])[:3]
+        nombre_oficio = oficios_red.OFICIOS[oficio][0].lower() if oficio else "oficios"
+        if not candidatos:
+            return fin([_msg(f"Todavía nadie recomendó {nombre_oficio}. Si conocés a alguien de confianza, recomendalo desde tu portal "
+                             "y ayudás a todos tus vecinos.", (("vecino_portal", "Mi portal"),) + MENU[:2])])
+        lineas = []
+        for o in candidatos:
+            sello = "✔ trabaja con tu administración" if o["de_la_administracion"] else \
+                (f"{o['estrellas']:.1f} ★ · {o['recomendaciones']} vecino{'s' if o['recomendaciones'] != 1 else ''}" if o["estrellas"] else "")
+            lineas.append(f"{o['emoji']} {o['nombre']} ({o['oficio_texto']}) {sello}\n{o['whatsapp']}")
+        return fin([_msg(f"Los que recomiendan tus vecinos para {nombre_oficio}:\n\n" + "\n\n".join(lineas)
+                         + "\n\nSi algo es de las partes comunes, mejor hacé un reclamo.", (("vecino_reclamo", "Hacer un reclamo"), ("vecino_portal", "Mi portal")))])
+    if intencion == "vecino_mercado":
+        return fin([_msg("En el mercado vecinal de tu portal podés vender, comprar, regalar, canjear o prestar cosas entre vecinos, "
+                         "con fotos y contacto directo por WhatsApp. 🛍️", (("vecino_portal", "Mi portal"),) + MENU[:2])])
     if intencion == "vecino_telefonos":
         from services.comunidades import _comunidad
         from services.comunidades_porteria import datos as datos_comunidad
