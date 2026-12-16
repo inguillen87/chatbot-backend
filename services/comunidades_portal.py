@@ -82,7 +82,14 @@ def _lugar(session, tenant_id: int, item: dict, hoy: date) -> dict:
         plan = del_vecino(session, tenant_id, u)
     except Exception:
         plan = None
-    abiertas = votaciones(session, tenant_id, c, solo_abiertas=True)
+    from models_comunidades import ComunidadAvisoLectura, ComunidadVoto
+    from services.comunidades_participacion import participacion
+    abiertas = votaciones(session, tenant_id, c, solo_abiertas=True)[:5]
+    mis_votos = dict(session.execute(select(ComunidadVoto.votacion_id, ComunidadVoto.opcion).where(
+        ComunidadVoto.tenant_id == tenant_id, ComunidadVoto.unidad_id == u,
+        ComunidadVoto.votacion_id.in_([x["id"] for x in abiertas] or [-1]))).all())
+    leidos = set(session.scalars(select(ComunidadAvisoLectura.aviso_id).where(
+        ComunidadAvisoLectura.unidad_id == u, ComunidadAvisoLectura.aviso_id.in_([a.id for a in avisos] or [-1]))))
     return {
         "comunidad_id": c, "unidad_id": u, "comunidad": comunidad.nombre, "tipo": comunidad.tipo, "moneda": comunidad.moneda,
         "unidad": item["unidad"], "rol": item["rol"],
@@ -92,14 +99,56 @@ def _lugar(session, tenant_id: int, item: dict, hoy: date) -> dict:
                    "plan": None if not plan or plan["estado"] != "vigente" else
                        {key: plan[key] for key in ("cuotas", "importe_cuota", "cuotas_pagadas", "atrasado", "proxima")}},
         "cuentas_claras": cuentas.token(tenant_id, c),
-        "avisos": [{"id": a.id, "titulo": a.titulo, "cuerpo": a.cuerpo, "publicado_en": a.publicado_en.isoformat() if a.publicado_en else None}
+        "avisos": [{"id": a.id, "titulo": a.titulo, "cuerpo": a.cuerpo, "publicado_en": a.publicado_en.isoformat() if a.publicado_en else None,
+                    "leido": a.id in leidos}
                    for a in avisos],
         "reclamos": [{"asunto": asunto or "Reclamo", "numero": str(nro)[:8], "abierto": str(estado or "").strip().lower() not in CERRADOS,
                       "estado": estado, "fecha": fecha.isoformat() if fecha else None} for asunto, nro, estado, fecha in reclamos],
         "reservas": [{"espacio": r["espacio"], "fecha": r["fecha"], "turno": r["turno_texto"]} for r in reservas(session, tenant_id, c, unidad_id=u)][:5],
-        "votaciones": [{"pregunta": x["pregunta"], "participacion_pct": x.get("participacion_pct")} for x in abiertas][:5],
+        # Open votes show the options and this unit's choice, never the running count, so nobody is swayed.
+        "votaciones": [{"id": x["id"], "pregunta": x["pregunta"], "participacion_pct": x.get("participacion_pct"),
+                        "opciones": [o["texto"] for o in x["opciones"]], "mi_voto": mis_votos.get(x["id"]),
+                        "mayoria_texto": x.get("mayoria_texto")} for x in abiertas],
+        "participacion": participacion(session, tenant_id, c, u, hoy=hoy, saldo=v["saldo"]),
         "telefonos": datos["telefonos"] + (EMERGENCIAS_AR if comunidad.pais == "AR" else []),
     }
+
+
+def _mi_lugar(session, valor, data) -> tuple[int, dict]:
+    """The place a portal action is about, checked against the link's own number."""
+    tenant_id, telefono = _abrir(valor)
+    comunidad_id = data.get("comunidad_id") if isinstance(data, dict) else None
+    if type(comunidad_id) is not int:
+        raise ComunidadError("portal_campo_invalido")
+    item = next((i for i in personas_por_telefono(session, tenant_id, telefono)
+                 if i["comunidad_id"] == comunidad_id and i["unidad_id"] is not None), None)
+    if item is None:
+        raise ComunidadError("portal_sin_lugares", 404)
+    return tenant_id, item
+
+
+def votar(session, valor, data) -> dict:
+    """The neighbour votes from the portal, for their own unit; voting again changes the choice."""
+    from services import comunidades_vida as vida
+    if not isinstance(data, dict) or set(data) - {"comunidad_id", "votacion_id", "opcion"}:
+        raise ComunidadError("portal_campo_invalido")
+    tenant_id, item = _mi_lugar(session, valor, data)
+    votacion_id = data.get("votacion_id")
+    if type(votacion_id) is not int:
+        raise ComunidadError("portal_campo_invalido")
+    vida.votar(session, tenant_id, item["comunidad_id"], votacion_id,
+               {"unidad_id": item["unidad_id"], "opcion": data.get("opcion")}, origen="portal")
+    return {"lugar": _lugar(session, tenant_id, item, hoy_local())}
+
+
+def leer_avisos(session, valor, data) -> dict:
+    """Notices the neighbour opened in the portal count as read, as in the chat."""
+    from services.comunidades_operacion import marcar_leidos
+    if not isinstance(data, dict) or set(data) - {"comunidad_id", "avisos"} or not isinstance(data.get("avisos"), list):
+        raise ComunidadError("portal_campo_invalido")
+    tenant_id, item = _mi_lugar(session, valor, data)
+    nuevos = marcar_leidos(session, tenant_id, item["unidad_id"], data["avisos"][:20], canal="portal")
+    return {"nuevos": nuevos}
 
 
 def vista_portal(session, valor) -> dict:

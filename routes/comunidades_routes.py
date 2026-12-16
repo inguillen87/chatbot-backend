@@ -932,6 +932,18 @@ def portal_vecino(token):
     return _publica(*_run(lambda: vista_portal(db.session, token)))
 
 
+@comunidades_bp.post("/vecino/<token>/votar")
+def portal_votar(token):
+    from services.comunidades_portal import votar
+    return _publica(*_run(lambda: votar(db.session, token, _body()), commit=True))
+
+
+@comunidades_bp.post("/vecino/<token>/leidos")
+def portal_leidos(token):
+    from services.comunidades_portal import leer_avisos
+    return _publica(*_run(lambda: leer_avisos(db.session, token, _body()), commit=True))
+
+
 @comunidades_bp.get("/<int:comunidad_id>/personas/<int:persona_id>/portal")
 @token_requerido
 def enlace_portal_persona(current_user, comunidad_id, persona_id, actor_principal=None):
