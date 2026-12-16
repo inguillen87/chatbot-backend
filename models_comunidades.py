@@ -440,6 +440,37 @@ class ComunidadObra(db.Model):
     __table_args__ = (Index("ix_com_obras_tenant_comunidad", "tenant_id", "comunidad_id"),)
 
 
+class ComunidadPublicacion(db.Model):
+    """Marketplace vecinal: one neighbour sells, buys, gives away, swaps or lends something.
+
+    The neighbour chooses to show their WhatsApp to the neighbours who can see the post, and
+    who those are: their own community, or every community of the same administration.
+    """
+    __tablename__ = "com_publicaciones"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    unidad_id = db.Column(db.Integer, db.ForeignKey("com_unidades.id"), nullable=True)
+    persona_id = db.Column(db.Integer, db.ForeignKey("com_personas.id"), nullable=False)
+    tipo = db.Column(db.String(20), nullable=False)
+    categoria = db.Column(db.String(30), nullable=False, default="otros")
+    titulo = db.Column(db.String(120), nullable=False)
+    descripcion = db.Column(db.Text, nullable=True)
+    precio = db.Column(db.Numeric(14, 2), nullable=True)
+    alcance = db.Column(db.String(20), nullable=False, default="comunidad")
+    estado = db.Column(db.String(20), nullable=False, default="publicada")
+    # [{"ref": private reference}], and the units that showed interest or reported it.
+    fotos = db.Column(db.JSON, nullable=True)
+    interesados = db.Column(db.JSON, nullable=True)
+    denuncias = db.Column(db.JSON, nullable=True)
+    vence = db.Column(db.Date, nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now)
+
+    __table_args__ = (Index("ix_com_publicaciones_tenant_estado", "tenant_id", "estado"),)
+
+
 TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__table__,
           ComunidadReclamo.__table__, ComunidadAviso.__table__, ComunidadLiquidacion.__table__,
           ComunidadGasto.__table__, ComunidadCargo.__table__, ComunidadPago.__table__,
@@ -447,4 +478,4 @@ TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__tab
           ComunidadSancion.__table__, ComunidadEnlaceConsejo.__table__, ComunidadVisita.__table__,
           ComunidadProveedor.__table__, ComunidadFactura.__table__,
           ComunidadEncomienda.__table__, ComunidadAvisoLectura.__table__, ComunidadAcceso.__table__,
-          ComunidadPlanPago.__table__, ComunidadObra.__table__)
+          ComunidadPlanPago.__table__, ComunidadObra.__table__, ComunidadPublicacion.__table__)
