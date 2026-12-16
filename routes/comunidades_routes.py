@@ -984,6 +984,92 @@ def portal_foto_obra(token, comunidad_id, obra_id, n):
     return _publica(*_run(lambda: foto_obra(db.session, token, comunidad_id, obra_id, n)))
 
 
+@comunidades_bp.get("/<int:comunidad_id>/documentos")
+@token_requerido
+def ver_documentos(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_documentos as d
+    return _vida(current_user, actor_principal, lambda t: {"documentos": d.documentos(db.session, t, comunidad_id),
+                 "categorias": {k: {"texto": v[0], "emoji": v[1]} for k, v in d.CATEGORIAS.items()}}, write=False, commit=False)
+
+
+@comunidades_bp.post("/<int:comunidad_id>/documentos")
+@token_requerido
+def subir_documento(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_documentos as d
+    visible = (request.form.get("visible") or "si").strip().lower() not in ("no", "false", "0")
+    return _vida(current_user, actor_principal, lambda t: d.subir(db.session, t, comunidad_id, request.form.get("titulo"),
+                 request.form.get("categoria"), visible, _archivo_subido(), autor_id=getattr(current_user, "id", None)))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/documentos/<int:documento_id>/<accion>")
+@token_requerido
+def cambiar_documento(current_user, comunidad_id, documento_id, accion, actor_principal=None):
+    from services import comunidades_documentos as d
+    return _vida(current_user, actor_principal, lambda t: d.cambiar(db.session, t, comunidad_id, documento_id, accion))
+
+
+@comunidades_bp.get("/<int:comunidad_id>/documentos/<int:documento_id>/archivo")
+@token_requerido
+def abrir_documento(current_user, comunidad_id, documento_id, actor_principal=None):
+    from services import comunidades_documentos as d
+    return _vida(current_user, actor_principal, lambda t: d.abrir(db.session, t, comunidad_id, documento_id), write=False, commit=False)
+
+
+@comunidades_bp.get("/<int:comunidad_id>/agenda")
+@token_requerido
+def ver_agenda(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_cuentas as cuentas
+    from services import comunidades_documentos as d
+    def work(t):
+        base = str(request.url_root or "").rstrip("/")
+        url = f"{base}/api/v1/comunidades/calendario/{cuentas.token(t, comunidad_id)}.ics"
+        return {"eventos": d.eventos(db.session, t, comunidad_id, con_cancelados=True), "calendario": url,
+                "tipos": {k: {"texto": v[0], "emoji": v[1]} for k, v in d.TIPOS_EVENTO.items()}}
+    return _vida(current_user, actor_principal, work, write=False, commit=False)
+
+
+@comunidades_bp.post("/<int:comunidad_id>/agenda")
+@token_requerido
+def crear_evento(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_documentos as d
+    return _vida(current_user, actor_principal, lambda t: d.crear_evento(db.session, t, comunidad_id, _body(), autor_id=getattr(current_user, "id", None)))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/agenda/<int:evento_id>/cancelar")
+@token_requerido
+def cancelar_evento(current_user, comunidad_id, evento_id, actor_principal=None):
+    from services import comunidades_documentos as d
+    return _vida(current_user, actor_principal, lambda t: d.cancelar_evento(db.session, t, comunidad_id, evento_id))
+
+
+@comunidades_bp.get("/calendario/<token>.ics")
+def calendario_publico(token):
+    """The community's agenda as a calendar feed (Google, Apple, Outlook). No personal data."""
+    from flask import Response
+    from services import comunidades_cuentas as cuentas
+    from services import comunidades_documentos as d
+    try:
+        comunidad = cuentas._abrir(db.session, token)
+        cuerpo = d.ics(db.session, comunidad)
+    except service.ComunidadError as exc:
+        db.session.rollback()
+        return _publica(*_error(exc.code, exc.status))
+    except Exception:
+        db.session.rollback()
+        return _publica(*_error("comunidades_no_disponible", 503))
+    respuesta = Response(cuerpo, mimetype="text/calendar")
+    respuesta.headers["Content-Disposition"] = 'inline; filename="comunidad.ics"'
+    respuesta.headers["X-Robots-Tag"] = "noindex, nofollow"
+    respuesta.headers["Cache-Control"] = "public, max-age=900"
+    return respuesta
+
+
+@comunidades_bp.get("/vecino/<token>/documentos/<int:comunidad_id>/<int:documento_id>")
+def portal_documento(token, comunidad_id, documento_id):
+    from services.comunidades_portal import documento_vecino
+    return _publica(*_run(lambda: documento_vecino(db.session, token, comunidad_id, documento_id)))
+
+
 @comunidades_bp.get("/vecino/<token>/oficios")
 def portal_oficios(token):
     from services.comunidades_portal import oficios

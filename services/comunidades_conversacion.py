@@ -46,6 +46,9 @@ def _intencion(entrada: str) -> str | None:
     for palabras, intencion in ((("portal", "mi app", "la app", "pagina del vecino", "mi pagina", "link personal"), "vecino_portal"),
                                 (("plan de pago", "en cuotas", "cuotas", "financiar", "no puedo pagar", "no llego a pagar"), "vecino_plan"),
                                 (("la obra", "las obras", "una obra", "obras del", "obras en", "como va la pintura", "cuando terminan", "trabajos en el"), "vecino_obras"),
+                                (("reglamento", "el acta", "las actas", "acta de", "documento", "seguro del", "poliza", "planos", "papeles del"), "vecino_documentos"),
+                                (("agenda", "calendario", "cuando es la asamblea", "proxima asamblea", "fumig",
+                                  "proximo corte", "que eventos", "que hay esta semana"), "vecino_agenda"),
                                 (("mercado", "vendo", "vender", "compro", "comprar", "regalo", "canje", "permuto", "presto"), "vecino_mercado"),
                                 (("persona", "humano", "administrador", "con alguien", "operador"), "vecino_persona"),
                                 (("como pago", "como pagar", "donde pago", "alias", "cbu", "transferi", "medios de pago"), "vecino_como_pagar"),
@@ -276,6 +279,26 @@ def _responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entra
             lineas.append(f"{o['emoji']} {o['nombre']} ({o['oficio_texto']}) {sello}\n{o['whatsapp']}")
         return fin([_msg(f"Los que recomiendan tus vecinos para {nombre_oficio}:\n\n" + "\n\n".join(lineas)
                          + "\n\nSi algo es de las partes comunes, mejor hacé un reclamo.", (("vecino_reclamo", "Hacer un reclamo"), ("vecino_portal", "Mi portal")))])
+    if intencion == "vecino_documentos":
+        from services.comunidades_documentos import documentos
+        lista = documentos(session, tenant_id, comunidad_id, solo_vecinos=True)[:6]
+        if not lista:
+            return fin([_msg("La administración todavía no subió documentos. Si necesitás uno, te paso con alguien.",
+                             (("vecino_persona", "Hablar con alguien"),) + MENU[:2])])
+        lineas = [f"{d['emoji']} {d['titulo']} ({d['categoria_texto'].lower()})" for d in lista]
+        return fin([_msg("Documentos de tu comunidad:\n" + "\n".join(lineas) + "\n\nLos abrís desde tu portal, en «Documentos».",
+                         (("vecino_portal", "Mi portal"),) + MENU[:2])])
+    if intencion == "vecino_agenda":
+        from services.comunidades_documentos import eventos
+        lista = eventos(session, tenant_id, comunidad_id, limite=5)
+        if not lista:
+            return fin([_msg("No hay nada agendado por ahora. 🗓️", MENU)])
+        lineas = []
+        for e in lista:
+            dia = date.fromisoformat(e["fecha"])
+            lineas.append(f"{e['emoji']} {dia.day} de {MESES[dia.month - 1]}, {e['hora']} h: {e['titulo']}" + (f" ({e['lugar']})" if e["lugar"] else ""))
+        return fin([_msg("Lo que viene en tu comunidad:\n" + "\n".join(lineas) + "\n\nDesde tu portal lo sumás a tu calendario.",
+                         (("vecino_portal", "Mi portal"),) + MENU[:2])])
     if intencion == "vecino_mercado":
         return fin([_msg("En el mercado vecinal de tu portal podés vender, comprar, regalar, canjear o prestar cosas entre vecinos, "
                          "con fotos y contacto directo por WhatsApp. 🛍️", (("vecino_portal", "Mi portal"),) + MENU[:2])])

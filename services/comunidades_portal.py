@@ -59,6 +59,12 @@ def _abrir(valor) -> tuple[int, str]:
     return datos[0], datos[1]
 
 
+def _raiz_api() -> str:
+    from flask import has_request_context, request
+    raiz = str(request.url_root or "").rstrip("/") if has_request_context() else ""
+    return raiz if raiz.startswith("https://") else (raiz or "https://api.chatboc.ar")
+
+
 def _lugar(session, tenant_id: int, item: dict, hoy: date) -> dict:
     from services import comunidades_cuentas as cuentas
     from services.comunidades_planes import del_vecino
@@ -85,6 +91,7 @@ def _lugar(session, tenant_id: int, item: dict, hoy: date) -> dict:
     from models_comunidades import ComunidadAvisoLectura, ComunidadVoto
     from services.comunidades_participacion import participacion
     from services.comunidades_obras import obras as obras_de
+    from services.comunidades_documentos import documentos as documentos_de, eventos as eventos_de
     abiertas = votaciones(session, tenant_id, c, solo_abiertas=True)[:5]
     mis_votos = dict(session.execute(select(ComunidadVoto.votacion_id, ComunidadVoto.opcion).where(
         ComunidadVoto.tenant_id == tenant_id, ComunidadVoto.unidad_id == u,
@@ -110,6 +117,9 @@ def _lugar(session, tenant_id: int, item: dict, hoy: date) -> dict:
         "votaciones": [{"id": x["id"], "pregunta": x["pregunta"], "participacion_pct": x.get("participacion_pct"),
                         "opciones": [o["texto"] for o in x["opciones"]], "mi_voto": mis_votos.get(x["id"]),
                         "mayoria_texto": x.get("mayoria_texto")} for x in abiertas],
+        "documentos": documentos_de(session, tenant_id, c, solo_vecinos=True)[:20],
+        "eventos": eventos_de(session, tenant_id, c, limite=8),
+        "calendario": _raiz_api() + f"/api/v1/comunidades/calendario/{cuentas.token(tenant_id, c)}.ics",
         "obras": [o for o in obras_de(session, tenant_id, c, limite=8) if o["estado"] != "suspendida"][:6],
         "participacion": participacion(session, tenant_id, c, u, hoy=hoy, saldo=v["saldo"]),
         "telefonos": datos["telefonos"] + (EMERGENCIAS_AR if comunidad.pais == "AR" else []),
@@ -202,6 +212,12 @@ def oficios_denunciar(session, valor, oficio_id: int, data) -> dict:
     from services import comunidades_oficios as o
     tenant_id, item = _mi_lugar(session, valor, data)
     return o.denunciar(session, tenant_id, item, oficio_id)
+
+
+def documento_vecino(session, valor, comunidad_id: int, documento_id: int) -> dict:
+    from services.comunidades_documentos import abrir
+    tenant_id, item = _mi_lugar(session, valor, {"comunidad_id": comunidad_id})
+    return abrir(session, tenant_id, item["comunidad_id"], documento_id, vecino=True)
 
 
 def foto_obra(session, valor, comunidad_id: int, obra_id: int, n: int) -> dict:
