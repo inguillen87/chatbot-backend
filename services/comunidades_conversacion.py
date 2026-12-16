@@ -46,6 +46,7 @@ def _intencion(entrada: str) -> str | None:
     for palabras, intencion in ((("portal", "mi app", "la app", "pagina del vecino", "mi pagina", "link personal"), "vecino_portal"),
                                 (("plan de pago", "en cuotas", "cuotas", "financiar", "no puedo pagar", "no llego a pagar"), "vecino_plan"),
                                 (("la obra", "las obras", "una obra", "obras del", "obras en", "como va la pintura", "cuando terminan", "trabajos en el"), "vecino_obras"),
+                                (("novedades", "resumen del mes", "que paso este mes", "noticias del edificio", "noticias del barrio"), "vecino_novedades"),
                                 (("reglamento", "el acta", "las actas", "acta de", "documento", "seguro del", "poliza", "planos", "papeles del"), "vecino_documentos"),
                                 (("agenda", "calendario", "cuando es la asamblea", "proxima asamblea", "fumig",
                                   "proximo corte", "que eventos", "que hay esta semana"), "vecino_agenda"),
@@ -279,6 +280,15 @@ def _responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entra
             lineas.append(f"{o['emoji']} {o['nombre']} ({o['oficio_texto']}) {sello}\n{o['whatsapp']}")
         return fin([_msg(f"Los que recomiendan tus vecinos para {nombre_oficio}:\n\n" + "\n\n".join(lineas)
                          + "\n\nSi algo es de las partes comunes, mejor hacé un reclamo.", (("vecino_reclamo", "Hacer un reclamo"), ("vecino_portal", "Mi portal")))])
+    if intencion == "vecino_novedades":
+        from services.comunidades_cuentas import enlace as enlace_cuentas
+        try:
+            url = enlace_cuentas(tenant_id, comunidad_id).replace("/cuentas/", "/novedades/")
+        except Exception:
+            url = None
+        if not url:
+            return fin([_msg("Todavía no hay novedades para mostrar.", MENU)])
+        return fin([_msg(f"📰 Las novedades de tu comunidad: en qué se gastó, cómo van las obras, lo que viene y lo que se votó.\n{url}", MENU)])
     if intencion == "vecino_documentos":
         from services.comunidades_documentos import documentos
         lista = documentos(session, tenant_id, comunidad_id, solo_vecinos=True)[:6]
