@@ -5,6 +5,7 @@ import re
 
 from flask import Blueprint, current_app, g, jsonify, request
 from sqlalchemy.exc import OperationalError, ProgrammingError
+from sqlalchemy import select
 
 from models import TenantProfile, db
 from services import comunidades as service
@@ -922,3 +923,25 @@ def rendicion_de_cuentas(current_user, comunidad_id, actor_principal=None):
     from services.comunidades_rendicion import rendicion
     desde, hasta = request.args.get("desde"), request.args.get("hasta")
     return _vida(current_user, actor_principal, lambda t: rendicion(db.session, t, comunidad_id, desde, hasta), write=False, commit=False)
+
+
+@comunidades_bp.get("/vecino/<token>")
+def portal_vecino(token):
+    """Public with a personal signed link: the neighbour's places, and nothing of anyone else."""
+    from services.comunidades_portal import vista_portal
+    return _publica(*_run(lambda: vista_portal(db.session, token)))
+
+
+@comunidades_bp.get("/<int:comunidad_id>/personas/<int:persona_id>/portal")
+@token_requerido
+def enlace_portal_persona(current_user, comunidad_id, persona_id, actor_principal=None):
+    """The administration copies a neighbour's portal link to send it by its own means."""
+    from models_comunidades import ComunidadPersona
+    from services.comunidades_portal import enlace
+    def work(t):
+        persona = db.session.scalar(select(ComunidadPersona).where(ComunidadPersona.id == persona_id,
+            ComunidadPersona.tenant_id == t, ComunidadPersona.comunidad_id == comunidad_id, ComunidadPersona.estado == "activa"))
+        if persona is None or not persona.telefono:
+            raise service.ComunidadError("persona_sin_telefono", 404)
+        return {"url": enlace(t, persona.telefono)}
+    return _vida(current_user, actor_principal, work, write=False, commit=False)
