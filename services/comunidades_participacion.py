@@ -24,6 +24,8 @@ REGLAS = {
     "reclamo": {"puntos": 10, "texto": "Avisaste un problema"},
     "pago": {"puntos": 5, "texto": "Informaste un pago"},
     "oficio": {"puntos": 10, "texto": "Recomendaste un oficio"},
+    "propuesta": {"puntos": 15, "texto": "Propusiste una idea"},
+    "apoyo": {"puntos": 3, "texto": "Apoyaste una propuesta"},
 }
 NIVELES = [(0, "Vecino nuevo", "🌱"), (50, "Vecino presente", "🙌"), (150, "Vecino comprometido", "⭐"),
            (300, "Vecino ejemplar", "🏆")]
@@ -35,6 +37,7 @@ MEDALLAS = [
     ("constante", "🔥", "Constante", "Participá en 3 meses distintos"),
     ("voz_del_edificio", "🎤", "Voz de la comunidad", "Votá en 3 decisiones"),
     ("buen_dato", "🛠️", "Buen dato", "Recomendá un oficio de confianza"),
+    ("con_ideas", "💡", "Con ideas", "Proponé una mejora para la comunidad"),
 ]
 _ANULADOS = ("anulado", "anulada")
 
@@ -74,6 +77,16 @@ def _actos(session, tenant_id: int, comunidad_id: int, hoy: date, unidad_id: int
             fecha = r.get("fecha") or ""
             if r.get("comunidad_id") == comunidad_id and fecha >= inicio.isoformat() and (unidad_id is None or r.get("unidad_id") == unidad_id):
                 actos.append((r.get("unidad_id"), "oficio", date.fromisoformat(fecha), nombre))
+    from models_comunidades import ComunidadApoyo, ComunidadPropuesta
+    for u, creado, titulo in session.execute(select(ComunidadPropuesta.unidad_id, ComunidadPropuesta.created_at, ComunidadPropuesta.titulo)
+            .where(ComunidadPropuesta.tenant_id == tenant_id, ComunidadPropuesta.comunidad_id == comunidad_id,
+                   filtro(ComunidadPropuesta.unidad_id), ComunidadPropuesta.created_at >= desde, ComunidadPropuesta.estado != "oculta")):
+        actos.append((u, "propuesta", creado, titulo))
+    for u, creado, titulo in session.execute(select(ComunidadApoyo.unidad_id, ComunidadApoyo.created_at, ComunidadPropuesta.titulo)
+            .join(ComunidadPropuesta, ComunidadPropuesta.id == ComunidadApoyo.propuesta_id)
+            .where(ComunidadApoyo.tenant_id == tenant_id, ComunidadPropuesta.comunidad_id == comunidad_id,
+                   filtro(ComunidadApoyo.unidad_id), ComunidadApoyo.created_at >= desde)):
+        actos.append((u, "apoyo", creado, titulo))
     return actos
 
 
@@ -98,7 +111,7 @@ def _medallas(actos: list[tuple], saldo) -> list[dict]:
     ganadas = {"primer_voto": cuenta["voto"] >= 1, "bien_informado": cuenta["aviso"] >= 5,
                "ojo_atento": cuenta["reclamo"] >= 1, "al_dia": saldo is not None and float(saldo) <= 0,
                "constante": len(meses) >= 3, "voz_del_edificio": cuenta["voto"] >= 3,
-               "buen_dato": cuenta["oficio"] >= 1}
+               "buen_dato": cuenta["oficio"] >= 1, "con_ideas": cuenta["propuesta"] >= 1}
     return [{"id": i, "emoji": e, "titulo": t, "como": c, "ganada": ganadas[i]} for i, e, t, c in MEDALLAS]
 
 

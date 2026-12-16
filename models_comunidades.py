@@ -577,6 +577,38 @@ class ComunidadRegistro(db.Model):
     __table_args__ = (Index("ix_com_registros_tenant_comunidad", "tenant_id", "comunidad_id"),)
 
 
+class ComunidadPropuesta(db.Model):
+    """An idea a neighbour puts forward for the community; others back it and the administration answers."""
+    __tablename__ = "com_propuestas"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    unidad_id = db.Column(db.Integer, db.ForeignKey("com_unidades.id"), nullable=False)
+    titulo = db.Column(db.String(120), nullable=False)
+    detalle = db.Column(db.Text, nullable=True)
+    estado = db.Column(db.String(20), nullable=False, default="abierta")
+    respuesta = db.Column(db.Text, nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now)
+
+    __table_args__ = (Index("ix_com_propuestas_tenant_comunidad", "tenant_id", "comunidad_id"),)
+
+
+class ComunidadApoyo(db.Model):
+    """One unit backing one proposal (once)."""
+    __tablename__ = "com_propuesta_apoyos"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    propuesta_id = db.Column(db.Integer, db.ForeignKey("com_propuestas.id"), nullable=False)
+    unidad_id = db.Column(db.Integer, db.ForeignKey("com_unidades.id"), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    __table_args__ = (db.UniqueConstraint("propuesta_id", "unidad_id", name="uq_com_propuesta_apoyo"),
+                      Index("ix_com_propuesta_apoyos_tenant", "tenant_id", "propuesta_id"))
+
+
 TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__table__,
           ComunidadReclamo.__table__, ComunidadAviso.__table__, ComunidadLiquidacion.__table__,
           ComunidadGasto.__table__, ComunidadCargo.__table__, ComunidadPago.__table__,
@@ -586,4 +618,5 @@ TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__tab
           ComunidadEncomienda.__table__, ComunidadAvisoLectura.__table__, ComunidadAcceso.__table__,
           ComunidadPlanPago.__table__, ComunidadObra.__table__, ComunidadPublicacion.__table__, ComunidadOficio.__table__,
           ComunidadDocumento.__table__, ComunidadEvento.__table__,
-          ComunidadVencimiento.__table__, ComunidadRegistro.__table__)
+          ComunidadVencimiento.__table__, ComunidadRegistro.__table__,
+          ComunidadPropuesta.__table__, ComunidadApoyo.__table__)
