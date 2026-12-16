@@ -76,3 +76,21 @@ def test_invitaciones_al_portal(panel):
     assert len(r["invitaciones"]) == 1 and r["sin_telefono"] == 1
     fila = r["invitaciones"][0]
     assert fila["url"] in fila["mensaje"] and fila["mensaje"].startswith("Hola Ana: ya tenés tu portal de vecino de Torre Invitaciones")
+
+
+def test_codigo_de_retiro_de_paquetes(panel):
+    from services import comunidades_porteria as porteria
+    t = TenantProfile.query.order_by(TenantProfile.id).first()
+    torre = service.crear_comunidad(db.session, t.id, {"nombre": "Torre Paquetes"}).id
+    service.cargar_unidades(db.session, t.id, torre, [{"codigo": "1A"}])
+    service.cargar_personas(db.session, t.id, torre, [{"nombre": "Ana Ejemplo", "unidad": "1A", "telefono": "5491155551301"}])
+    paquete = porteria.recibir(db.session, t.id, torre, {"unidad": "1A", "descripcion": "Caja de Mercado Libre"})
+    db.session.commit()
+    lugar = portal.vista_portal(db.session, portal.token(t.id, "5491155551301"))["portal"]["lugares"][0]
+    codigo = lugar["paquetes"][0]["codigo"]
+    assert len(codigo) == 4 and codigo.isdigit()
+    pid = lugar["paquetes"][0]["id"]
+    otro = f"{(int(codigo) + 1) % 10000:04d}"
+    url = f"/api/v1/comunidades/{torre}/encomiendas/{pid}/entregar?tenant_slug={t.slug}"
+    assert panel.client.post(url, headers=panel.auth, json={"codigo": otro}).get_json()["reason_code"] == "encomienda_codigo_incorrecto"
+    assert panel.client.post(url, headers=panel.auth, json={"codigo": codigo}).status_code == 201
