@@ -560,6 +560,23 @@ class ComunidadVencimiento(db.Model):
     __table_args__ = (Index("ix_com_vencimientos_tenant_vence", "tenant_id", "vence"),)
 
 
+class ComunidadRegistro(db.Model):
+    """A unit's vehicle (plate) or pet, registered by the neighbour, for the gate and the administration."""
+    __tablename__ = "com_registros"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    unidad_id = db.Column(db.Integer, db.ForeignKey("com_unidades.id"), nullable=False)
+    tipo = db.Column(db.String(20), nullable=False)
+    nombre = db.Column(db.String(40), nullable=False)
+    detalle = db.Column(db.String(120), nullable=True)
+    estado = db.Column(db.String(20), nullable=False, default="activo")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    __table_args__ = (Index("ix_com_registros_tenant_comunidad", "tenant_id", "comunidad_id"),)
+
+
 TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__table__,
           ComunidadReclamo.__table__, ComunidadAviso.__table__, ComunidadLiquidacion.__table__,
           ComunidadGasto.__table__, ComunidadCargo.__table__, ComunidadPago.__table__,
@@ -569,4 +586,4 @@ TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__tab
           ComunidadEncomienda.__table__, ComunidadAvisoLectura.__table__, ComunidadAcceso.__table__,
           ComunidadPlanPago.__table__, ComunidadObra.__table__, ComunidadPublicacion.__table__, ComunidadOficio.__table__,
           ComunidadDocumento.__table__, ComunidadEvento.__table__,
-          ComunidadVencimiento.__table__)
+          ComunidadVencimiento.__table__, ComunidadRegistro.__table__)
