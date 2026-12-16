@@ -977,6 +977,43 @@ def portal_foto_obra(token, comunidad_id, obra_id, n):
     return _publica(*_run(lambda: foto_obra(db.session, token, comunidad_id, obra_id, n)))
 
 
+@comunidades_bp.get("/vecino/<token>/oficios")
+def portal_oficios(token):
+    from services.comunidades_portal import oficios
+    return _publica(*_run(lambda: oficios(db.session, token, request.args.get("comunidad_id", type=int), request.args.get("oficio"))))
+
+
+@comunidades_bp.post("/vecino/<token>/oficios")
+def portal_oficios_recomendar(token):
+    from services.comunidades_portal import oficios_recomendar
+    return _publica(*_run(lambda: oficios_recomendar(db.session, token, _body()), commit=True))
+
+
+@comunidades_bp.post("/vecino/<token>/oficios/<int:oficio_id>/denunciar")
+def portal_oficios_denunciar(token, oficio_id):
+    from services.comunidades_portal import oficios_denunciar
+    return _publica(*_run(lambda: oficios_denunciar(db.session, token, oficio_id, _body()), commit=True))
+
+
+@comunidades_bp.get("/oficios")
+@token_requerido
+def ver_oficios(current_user, actor_principal=None):
+    from services import comunidades_oficios as o
+    return _vida(current_user, actor_principal, lambda t: o.moderacion(db.session, t), write=False, commit=False)
+
+
+@comunidades_bp.post("/oficios/<int:oficio_id>/<accion>")
+@token_requerido
+def moderar_oficio(current_user, oficio_id, accion, actor_principal=None):
+    from services import comunidades_oficios as o
+    def work(t):
+        # The network is shared by every community: only someone who sees them all moderates it.
+        if getattr(g, "comunidades_permitidas", None) is not None:
+            raise service.ComunidadError("comunidad_no_permitida", 403)
+        return o.moderar(db.session, t, oficio_id, accion)
+    return _vida(current_user, actor_principal, work)
+
+
 @comunidades_bp.get("/vecino/<token>/mercado")
 def portal_mercado(token):
     from services.comunidades_portal import mercado

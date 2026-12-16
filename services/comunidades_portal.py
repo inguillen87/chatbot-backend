@@ -186,6 +186,24 @@ def mercado_ver_foto(session, valor, comunidad_id: int, publicacion_id: int, n: 
     return m.ver_foto(session, tenant_id, item["comunidad_id"], _personas(session, tenant_id, valor), publicacion_id, n)
 
 
+def oficios(session, valor, comunidad_id, oficio=None) -> dict:
+    from services import comunidades_oficios as o
+    tenant_id, item = _mi_lugar(session, valor, {"comunidad_id": comunidad_id})
+    return o.red(session, tenant_id, item["unidad_id"], oficio=oficio)
+
+
+def oficios_recomendar(session, valor, data) -> dict:
+    from services import comunidades_oficios as o
+    tenant_id, item = _mi_lugar(session, valor, data)
+    return o.recomendar(session, tenant_id, item, data)
+
+
+def oficios_denunciar(session, valor, oficio_id: int, data) -> dict:
+    from services import comunidades_oficios as o
+    tenant_id, item = _mi_lugar(session, valor, data)
+    return o.denunciar(session, tenant_id, item, oficio_id)
+
+
 def foto_obra(session, valor, comunidad_id: int, obra_id: int, n: int) -> dict:
     from services.comunidades_obras import ver_foto
     tenant_id, item = _mi_lugar(session, valor, {"comunidad_id": comunidad_id})

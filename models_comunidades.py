@@ -471,6 +471,34 @@ class ComunidadPublicacion(db.Model):
     __table_args__ = (Index("ix_com_publicaciones_tenant_estado", "tenant_id", "estado"),)
 
 
+class ComunidadOficio(db.Model):
+    """Red de oficios de confianza: a tradesperson that neighbours recommend to each other.
+
+    Shared by every community of the administration, so one good plumber found in one building
+    helps the next. Recommendations are kept one per unit, with stars and a short comment.
+    """
+    __tablename__ = "com_oficios"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    nombre = db.Column(db.String(120), nullable=False)
+    oficio = db.Column(db.String(30), nullable=False)
+    telefono = db.Column(db.String(32), nullable=False)
+    zona = db.Column(db.String(120), nullable=True)
+    matricula = db.Column(db.String(60), nullable=True)
+    estado = db.Column(db.String(20), nullable=False, default="activo")
+    # [{"unidad_id", "comunidad_id", "estrellas", "comentario", "fecha"}], and units that reported it.
+    recomendaciones = db.Column(db.JSON, nullable=True)
+    denuncias = db.Column(db.JSON, nullable=True)
+    creado_por = db.Column(db.Integer, db.ForeignKey("com_personas.id"), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now)
+
+    __table_args__ = (Index("ix_com_oficios_tenant_oficio", "tenant_id", "oficio"),
+                      UniqueConstraint("tenant_id", "telefono", name="uq_com_oficios_tenant_telefono"))
+
+
 TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__table__,
           ComunidadReclamo.__table__, ComunidadAviso.__table__, ComunidadLiquidacion.__table__,
           ComunidadGasto.__table__, ComunidadCargo.__table__, ComunidadPago.__table__,
@@ -478,4 +506,4 @@ TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__tab
           ComunidadSancion.__table__, ComunidadEnlaceConsejo.__table__, ComunidadVisita.__table__,
           ComunidadProveedor.__table__, ComunidadFactura.__table__,
           ComunidadEncomienda.__table__, ComunidadAvisoLectura.__table__, ComunidadAcceso.__table__,
-          ComunidadPlanPago.__table__, ComunidadObra.__table__, ComunidadPublicacion.__table__)
+          ComunidadPlanPago.__table__, ComunidadObra.__table__, ComunidadPublicacion.__table__, ComunidadOficio.__table__)
