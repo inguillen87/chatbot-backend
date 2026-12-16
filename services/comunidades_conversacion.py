@@ -36,7 +36,8 @@ def _intencion(entrada: str) -> str | None:
     if entrada.startswith("vecino_"):
         return entrada
     texto = _plano(entrada)
-    for palabras, intencion in ((("persona", "humano", "administrador", "alguien", "operador"), "vecino_persona"),
+    for palabras, intencion in ((("plan de pago", "en cuotas", "cuotas", "financiar", "no puedo pagar", "no llego a pagar"), "vecino_plan"),
+                                (("persona", "humano", "administrador", "alguien", "operador"), "vecino_persona"),
                                 (("como pago", "como pagar", "donde pago", "alias", "cbu", "transferi", "medios de pago"), "vecino_como_pagar"),
                                 (("ya pague", "ya lo pague", "comprobante"), "vecino_ya_pague"),
                                 (("mi reclamo", "mis reclamos", "estado del reclamo", "como va el reclamo", "numero de reclamo"), "vecino_estado_reclamo"),
@@ -282,6 +283,28 @@ def _responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entra
         return fin([_msg("Tenés en la entrada:\n" + "\n".join(lineas), (("vecino_paquete_retirado", "Ya lo retiré"),))])
     if intencion == "vecino_visita":
         return fin([_msg("¿Cómo se llama quien viene? Lo anoto en la lista de la entrada.")], {"paso": "visita_nombre"})
+    if intencion == "vecino_plan":
+        from services.comunidades_planes import del_vecino
+        from services.comunidades_vecino import dinero
+        plan = del_vecino(session, tenant_id, unidad_id)
+        if plan and plan["estado"] == "vigente":
+            moneda = datos().get("moneda", "ARS")
+            proxima = plan["proxima"]
+            texto = (f"Tenés un plan de {plan['cuotas']} cuotas de {dinero(plan['importe_cuota'], moneda)}. "
+                     f"Llevás {plan['cuotas_pagadas']} pagas.")
+            if proxima:
+                d = date.fromisoformat(proxima["vence"])
+                texto += f" La próxima ({proxima['numero']}) vence el {d.day}/{d.month:02d}."
+            if plan["atrasado"]:
+                texto += " Tenés una cuota atrasada: si necesitás reacomodarlo, escribí «hablar con alguien»."
+            return fin([_msg(texto, (("vecino_como_pagar", "Cómo pagar"), ("vecino_ya_pague", "Ya pagué")))])
+        if simular:
+            return fin([_msg("Le paso tu pedido de plan de pagos a la administración y te responden por acá con las cuotas." + nota, MENU)])
+        hecho = a_la_administracion("Pide un plan de pagos", entrada if len(entrada) >= 12 and not entrada.startswith("vecino_")
+                                    else "Pidió pagar su deuda en cuotas desde WhatsApp.")
+        return fin([_msg(f"Listo, le pasé tu pedido de plan de pagos a la administración (consulta {str(hecho['nro_ticket'])[:8]}). "
+                         "Te van a proponer las cuotas por este mismo chat.")],
+                   {"derivado": hecho["ticket_id"], "nro": str(hecho["nro_ticket"])[:8]}, derivar=True)
     if intencion == "vecino_persona":
         if simular:
             return fin([_msg("Te paso con una persona de la administración. En la cuenta real, lo que escribas acá le llega "
