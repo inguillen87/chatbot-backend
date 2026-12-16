@@ -88,3 +88,60 @@ def traducir(datos, lengua: str, _padre: str | None = None):
         else:
             salida[clave] = traducir(valor, lengua, clave if isinstance(valor, (dict, list)) else None)
     return salida
+
+
+# --- The WhatsApp assistant in Portuguese and English ------------------------------------------
+# The engine thinks in Spanish. For a community in Brazil or an English-speaking country, what the
+# neighbour writes is put into Spanish first, and the answer (texts and button titles) back into
+# their language. If translation is not available the conversation simply stays in Spanish.
+_NOMBRES = {"pt": "Brazilian Portuguese", "en": "English"}
+_ACCION = __import__("re").compile(r"^[a-z0-9_\-]{2,60}$")
+
+
+def _llm(sistema: str, usuario: str) -> str | None:
+    try:
+        from services.llm_bridge import llamar_llm_para_generacion_texto
+        return llamar_llm_para_generacion_texto(sistema, usuario, temperature=0.1, json_output=True)
+    except Exception:
+        return None
+
+
+def a_castellano(texto: str, lengua: str) -> str:
+    """A neighbour's message, in Spanish for the engine. Button ids and empty text pass through."""
+    import json
+    if lengua not in _NOMBRES or not isinstance(texto, str) or not texto.strip() or _ACCION.match(texto.strip()):
+        return texto
+    salida = _llm("Translate the user's message from " + _NOMBRES[lengua] + " to Rioplatense Spanish. Keep numbers, dates, "
+                  'names and codes exactly. Answer only JSON: {"es": "..."}', json.dumps({"texto": texto[:1000]}, ensure_ascii=False))
+    try:
+        traducido = json.loads(salida or "")["es"]
+        return traducido if isinstance(traducido, str) and traducido.strip() else texto
+    except Exception:
+        return texto
+
+
+def mensajes_a(mensajes: list, lengua: str) -> list:
+    """The assistant's answer (texts and button titles) in ``lengua``; on any failure, the Spanish original."""
+    import json
+    if lengua not in _NOMBRES or not mensajes:
+        return mensajes
+    carga = [{"texto": m.get("texto", ""), "botones": [b.get("titulo", "") for b in m.get("botones", [])]} for m in mensajes]
+    salida = _llm("You translate WhatsApp messages of a residential community assistant from Spanish to " + _NOMBRES[lengua]
+                  + ". Keep emojis, line breaks, amounts, dates, links, names of people and places, unit codes and anything in quotes "
+                  "that a person wrote. Button titles must stay at most 20 characters. Return JSON with the same shape: "
+                  '{"mensajes": [{"texto": "...", "botones": ["..."]}]}', json.dumps({"mensajes": carga}, ensure_ascii=False))
+    try:
+        traducidos = json.loads(salida or "")["mensajes"]
+        if not isinstance(traducidos, list) or len(traducidos) != len(mensajes):
+            return mensajes
+        nuevos = []
+        for original, t in zip(mensajes, traducidos):
+            botones = original.get("botones", [])
+            titulos = t.get("botones") if isinstance(t, dict) else None
+            if not isinstance(t, dict) or not isinstance(t.get("texto"), str) or not isinstance(titulos, list) or len(titulos) != len(botones):
+                return mensajes
+            nuevos.append({**original, "texto": t["texto"],
+                           "botones": [{**b, "titulo": (str(titulo).strip() or b.get("titulo", ""))[:20]} for b, titulo in zip(botones, titulos)]})
+        return nuevos
+    except Exception:
+        return mensajes
