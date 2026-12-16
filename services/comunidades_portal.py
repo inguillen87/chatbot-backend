@@ -245,6 +245,8 @@ def vista_portal(session, valor) -> dict:
     primero = session.get(Comunidad, quien[0]["comunidad_id"])
     return {"portal": {"nombre": quien[0]["nombre"].split(" ")[0], "administracion": getattr(tenant, "nombre", None),
                        "idioma_sugerido": PAIS_A_IDIOMA.get(getattr(primero, "pais", None) or "", "es"),
+                       # A fresh two-week link each visit: the portal never expires for someone who uses it.
+                       "renovado": token(tenant_id, telefono),
                        "marca": marca(tenant),
                        "lugares": [_lugar(session, tenant_id, item, hoy) for item in quien[:8]]}}
 
