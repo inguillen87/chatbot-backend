@@ -1016,6 +1016,15 @@ def vencimiento_quitar(current_user, comunidad_id, vencimiento_id, actor_princip
     return _vida(current_user, actor_principal, lambda t: v.quitar(db.session, t, comunidad_id, vencimiento_id))
 
 
+@comunidades_bp.get("/tablero/prioridades")
+@token_requerido
+def tablero_prioridades(current_user, actor_principal=None):
+    """Today's to-do list for the administration, worked out from the data."""
+    from services.comunidades_prioridades import prioridades
+    return _vida(current_user, actor_principal, lambda t: prioridades(db.session, t, getattr(g, "comunidades_permitidas", None)),
+                 write=False, commit=False)
+
+
 @comunidades_bp.get("/tablero/vencimientos")
 @token_requerido
 def tablero_vencimientos(current_user, actor_principal=None):
