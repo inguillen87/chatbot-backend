@@ -143,6 +143,49 @@ def votar(session, valor, data) -> dict:
     return {"lugar": _lugar(session, tenant_id, item, hoy_local())}
 
 
+def _personas(session, tenant_id: int, valor) -> set[int]:
+    _, telefono = _abrir(valor)
+    return {i["persona_id"] for i in personas_por_telefono(session, tenant_id, telefono)}
+
+
+def mercado(session, valor, comunidad_id) -> dict:
+    from services import comunidades_mercado as m
+    tenant_id, item = _mi_lugar(session, valor, {"comunidad_id": comunidad_id})
+    return m.mercado(session, tenant_id, item["comunidad_id"], item["unidad_id"], _personas(session, tenant_id, valor))
+
+
+def mercado_publicar(session, valor, data) -> dict:
+    from services import comunidades_mercado as m
+    tenant_id, item = _mi_lugar(session, valor, data)
+    return m.publicar(session, tenant_id, item, data)
+
+
+def mercado_accion(session, valor, publicacion_id: int, data) -> dict:
+    """«Me interesa», «Denunciar», or the owner's «Reservada», «Cerrar» and «Renovar»."""
+    from services import comunidades_mercado as m
+    if not isinstance(data, dict) or set(data) - {"comunidad_id", "accion"}:
+        raise ComunidadError("portal_campo_invalido")
+    tenant_id, item = _mi_lugar(session, valor, data)
+    accion = data.get("accion")
+    if accion == "interes":
+        return m.interes(session, tenant_id, item, publicacion_id)
+    if accion == "denunciar":
+        return m.denunciar(session, tenant_id, item, publicacion_id)
+    return m.cambiar_mia(session, tenant_id, _personas(session, tenant_id, valor), publicacion_id, accion)
+
+
+def mercado_foto(session, valor, comunidad_id, publicacion_id: int, contenido) -> dict:
+    from services import comunidades_mercado as m
+    tenant_id, _ = _mi_lugar(session, valor, {"comunidad_id": comunidad_id})
+    return m.agregar_foto(session, tenant_id, _personas(session, tenant_id, valor), publicacion_id, contenido)
+
+
+def mercado_ver_foto(session, valor, comunidad_id: int, publicacion_id: int, n: int) -> dict:
+    from services import comunidades_mercado as m
+    tenant_id, item = _mi_lugar(session, valor, {"comunidad_id": comunidad_id})
+    return m.ver_foto(session, tenant_id, item["comunidad_id"], _personas(session, tenant_id, valor), publicacion_id, n)
+
+
 def foto_obra(session, valor, comunidad_id: int, obra_id: int, n: int) -> dict:
     from services.comunidades_obras import ver_foto
     tenant_id, item = _mi_lugar(session, valor, {"comunidad_id": comunidad_id})

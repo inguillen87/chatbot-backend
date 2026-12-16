@@ -977,6 +977,52 @@ def portal_foto_obra(token, comunidad_id, obra_id, n):
     return _publica(*_run(lambda: foto_obra(db.session, token, comunidad_id, obra_id, n)))
 
 
+@comunidades_bp.get("/vecino/<token>/mercado")
+def portal_mercado(token):
+    from services.comunidades_portal import mercado
+    comunidad_id = request.args.get("comunidad_id", type=int)
+    return _publica(*_run(lambda: mercado(db.session, token, comunidad_id), commit=False))
+
+
+@comunidades_bp.post("/vecino/<token>/mercado")
+def portal_mercado_publicar(token):
+    from services.comunidades_portal import mercado_publicar
+    return _publica(*_run(lambda: mercado_publicar(db.session, token, _body()), commit=True))
+
+
+@comunidades_bp.post("/vecino/<token>/mercado/<int:publicacion_id>")
+def portal_mercado_accion(token, publicacion_id):
+    from services.comunidades_portal import mercado_accion
+    return _publica(*_run(lambda: mercado_accion(db.session, token, publicacion_id, _body()), commit=True))
+
+
+@comunidades_bp.post("/vecino/<token>/mercado/<int:publicacion_id>/fotos")
+def portal_mercado_foto(token, publicacion_id):
+    from services.comunidades_portal import mercado_foto
+    return _publica(*_run(lambda: mercado_foto(db.session, token, request.form.get("comunidad_id", type=int),
+                                               publicacion_id, _archivo_subido()), commit=True))
+
+
+@comunidades_bp.get("/vecino/<token>/mercado/<int:publicacion_id>/fotos/<int:n>")
+def portal_mercado_ver_foto(token, publicacion_id, n):
+    from services.comunidades_portal import mercado_ver_foto
+    return _publica(*_run(lambda: mercado_ver_foto(db.session, token, request.args.get("comunidad_id", type=int), publicacion_id, n)))
+
+
+@comunidades_bp.get("/<int:comunidad_id>/mercado")
+@token_requerido
+def ver_mercado(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_mercado as m
+    return _vida(current_user, actor_principal, lambda t: m.moderacion(db.session, t, comunidad_id), write=False, commit=False)
+
+
+@comunidades_bp.post("/<int:comunidad_id>/mercado/<int:publicacion_id>/<accion>")
+@token_requerido
+def moderar_mercado(current_user, comunidad_id, publicacion_id, accion, actor_principal=None):
+    from services import comunidades_mercado as m
+    return _vida(current_user, actor_principal, lambda t: m.moderar(db.session, t, comunidad_id, publicacion_id, accion))
+
+
 @comunidades_bp.post("/vecino/<token>/votar")
 def portal_votar(token):
     from services.comunidades_portal import votar
