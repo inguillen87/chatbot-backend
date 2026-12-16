@@ -23,6 +23,7 @@ REGLAS = {
     "aviso": {"puntos": 3, "texto": "Leíste un aviso"},
     "reclamo": {"puntos": 10, "texto": "Avisaste un problema"},
     "pago": {"puntos": 5, "texto": "Informaste un pago"},
+    "oficio": {"puntos": 10, "texto": "Recomendaste un oficio"},
 }
 NIVELES = [(0, "Vecino nuevo", "🌱"), (50, "Vecino presente", "🙌"), (150, "Vecino comprometido", "⭐"),
            (300, "Vecino ejemplar", "🏆")]
@@ -33,6 +34,7 @@ MEDALLAS = [
     ("al_dia", "✅", "Al día", "Tené la cuenta sin deuda"),
     ("constante", "🔥", "Constante", "Participá en 3 meses distintos"),
     ("voz_del_edificio", "🎤", "Voz de la comunidad", "Votá en 3 decisiones"),
+    ("buen_dato", "🛠️", "Buen dato", "Recomendá un oficio de confianza"),
 ]
 _ANULADOS = ("anulado", "anulada")
 
@@ -65,6 +67,13 @@ def _actos(session, tenant_id: int, comunidad_id: int, hoy: date, unidad_id: int
             .where(ComunidadPago.tenant_id == tenant_id, ComunidadPago.comunidad_id == comunidad_id,
                    filtro(ComunidadPago.unidad_id), ComunidadPago.fecha >= inicio, ComunidadPago.estado.notin_(_ANULADOS))):
         actos.append((u, "pago", fecha, None))
+    from models_comunidades import ComunidadOficio
+    for nombre, recs in session.execute(select(ComunidadOficio.nombre, ComunidadOficio.recomendaciones)
+                                        .where(ComunidadOficio.tenant_id == tenant_id)):
+        for r in recs or []:
+            fecha = r.get("fecha") or ""
+            if r.get("comunidad_id") == comunidad_id and fecha >= inicio.isoformat() and (unidad_id is None or r.get("unidad_id") == unidad_id):
+                actos.append((r.get("unidad_id"), "oficio", date.fromisoformat(fecha), nombre))
     return actos
 
 
@@ -88,7 +97,8 @@ def _medallas(actos: list[tuple], saldo) -> list[dict]:
     meses = {(_dia(a[2]).year, _dia(a[2]).month) for a in actos if a[1] != "pago"}
     ganadas = {"primer_voto": cuenta["voto"] >= 1, "bien_informado": cuenta["aviso"] >= 5,
                "ojo_atento": cuenta["reclamo"] >= 1, "al_dia": saldo is not None and float(saldo) <= 0,
-               "constante": len(meses) >= 3, "voz_del_edificio": cuenta["voto"] >= 3}
+               "constante": len(meses) >= 3, "voz_del_edificio": cuenta["voto"] >= 3,
+               "buen_dato": cuenta["oficio"] >= 1}
     return [{"id": i, "emoji": e, "titulo": t, "como": c, "ganada": ganadas[i]} for i, e, t, c in MEDALLAS]
 
 
