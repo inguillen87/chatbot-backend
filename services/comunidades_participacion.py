@@ -1,0 +1,128 @@
+"""Portal del vecino, phase 2: participation and points.
+
+Points are never stored: they are worked out from what already happened in the community
+(votes cast, notices read, claims made, payments informed), so every point can be traced
+back to the act that earned it and nobody can edit a score by hand. Only the last twelve
+months count, so a neighbour who comes back is never too far behind.
+
+A unit sees its own points, its level, its badges and how it compares with the rest of its
+community as a share ("estás entre el 25 % más participativo"), never anyone else's name.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime, time, timedelta, timezone
+
+from sqlalchemy import func, select
+
+from models_comunidades import (ComunidadAviso, ComunidadAvisoLectura, ComunidadPago, ComunidadReclamo,
+                                ComunidadUnidad, ComunidadVotacion, ComunidadVoto)
+
+VENTANA_DIAS = 365
+REGLAS = {
+    "voto": {"puntos": 20, "texto": "Votaste"},
+    "aviso": {"puntos": 3, "texto": "Leíste un aviso"},
+    "reclamo": {"puntos": 10, "texto": "Avisaste un problema"},
+    "pago": {"puntos": 5, "texto": "Informaste un pago"},
+}
+NIVELES = [(0, "Vecino nuevo", "🌱"), (50, "Vecino presente", "🙌"), (150, "Vecino comprometido", "⭐"),
+           (300, "Vecino ejemplar", "🏆")]
+MEDALLAS = [
+    ("primer_voto", "🗳️", "Primer voto", "Votá en una decisión de la comunidad"),
+    ("bien_informado", "📣", "Bien informado", "Leé 5 avisos"),
+    ("ojo_atento", "🔎", "Ojo atento", "Avisá un problema con el asistente"),
+    ("al_dia", "✅", "Al día", "Tené la cuenta sin deuda"),
+    ("constante", "🔥", "Constante", "Participá en 3 meses distintos"),
+    ("voz_del_edificio", "🎤", "Voz de la comunidad", "Votá en 3 decisiones"),
+]
+_ANULADOS = ("anulado", "anulada")
+
+
+def _desde(hoy: date) -> tuple[date, datetime]:
+    inicio = hoy - timedelta(days=VENTANA_DIAS)
+    return inicio, datetime.combine(inicio, time.min, tzinfo=timezone.utc)
+
+
+def _actos(session, tenant_id: int, comunidad_id: int, hoy: date, unidad_id: int | None = None) -> list[tuple]:
+    """(unidad_id, tipo, fecha, detalle) for every act that earns points in the window."""
+    inicio, desde = _desde(hoy)
+    filtro = (lambda col: col == unidad_id) if unidad_id is not None else (lambda col: col.isnot(None))
+    actos = []
+    for u, creado, pregunta in session.execute(select(ComunidadVoto.unidad_id, ComunidadVoto.created_at, ComunidadVotacion.pregunta)
+            .join(ComunidadVotacion, ComunidadVotacion.id == ComunidadVoto.votacion_id)
+            .where(ComunidadVoto.tenant_id == tenant_id, ComunidadVotacion.comunidad_id == comunidad_id,
+                   filtro(ComunidadVoto.unidad_id), ComunidadVoto.created_at >= desde)):
+        actos.append((u, "voto", creado, pregunta))
+    for u, leido, titulo in session.execute(select(ComunidadAvisoLectura.unidad_id, ComunidadAvisoLectura.leido_en, ComunidadAviso.titulo)
+            .join(ComunidadAviso, ComunidadAviso.id == ComunidadAvisoLectura.aviso_id)
+            .where(ComunidadAvisoLectura.tenant_id == tenant_id, ComunidadAviso.comunidad_id == comunidad_id,
+                   filtro(ComunidadAvisoLectura.unidad_id), ComunidadAvisoLectura.leido_en >= desde)):
+        actos.append((u, "aviso", leido, titulo))
+    for u, creado in session.execute(select(ComunidadReclamo.unidad_id, ComunidadReclamo.created_at)
+            .where(ComunidadReclamo.tenant_id == tenant_id, ComunidadReclamo.comunidad_id == comunidad_id,
+                   filtro(ComunidadReclamo.unidad_id), ComunidadReclamo.created_at >= desde)):
+        actos.append((u, "reclamo", creado, None))
+    for u, fecha in session.execute(select(ComunidadPago.unidad_id, ComunidadPago.fecha)
+            .where(ComunidadPago.tenant_id == tenant_id, ComunidadPago.comunidad_id == comunidad_id,
+                   filtro(ComunidadPago.unidad_id), ComunidadPago.fecha >= inicio, ComunidadPago.estado.notin_(_ANULADOS))):
+        actos.append((u, "pago", fecha, None))
+    return actos
+
+
+def _dia(valor) -> date:
+    return valor.date() if isinstance(valor, datetime) else valor
+
+
+def _nivel(total: int) -> dict:
+    actual = [n for n in NIVELES if total >= n[0]][-1]
+    siguiente = next((n for n in NIVELES if n[0] > total), None)
+    base = {"nombre": actual[1], "emoji": actual[2], "desde": actual[0]}
+    if siguiente is None:
+        return {**base, "siguiente": None, "faltan": 0, "avance_pct": 100}
+    tramo = siguiente[0] - actual[0]
+    return {**base, "siguiente": siguiente[1], "faltan": siguiente[0] - total,
+            "avance_pct": int(round((total - actual[0]) * 100 / tramo))}
+
+
+def _medallas(actos: list[tuple], saldo) -> list[dict]:
+    cuenta = {tipo: sum(1 for a in actos if a[1] == tipo) for tipo in REGLAS}
+    meses = {(_dia(a[2]).year, _dia(a[2]).month) for a in actos if a[1] != "pago"}
+    ganadas = {"primer_voto": cuenta["voto"] >= 1, "bien_informado": cuenta["aviso"] >= 5,
+               "ojo_atento": cuenta["reclamo"] >= 1, "al_dia": saldo is not None and float(saldo) <= 0,
+               "constante": len(meses) >= 3, "voz_del_edificio": cuenta["voto"] >= 3}
+    return [{"id": i, "emoji": e, "titulo": t, "como": c, "ganada": ganadas[i]} for i, e, t, c in MEDALLAS]
+
+
+def _comparacion(session, tenant_id: int, comunidad_id: int, unidad_id: int, hoy: date, total: int) -> dict | None:
+    unidades = session.scalars(select(ComunidadUnidad.id).where(ComunidadUnidad.tenant_id == tenant_id,
+        ComunidadUnidad.comunidad_id == comunidad_id, ComunidadUnidad.estado == "activa")).all()
+    if len(unidades) < 5:
+        return None  # too few to compare without pointing at someone
+    totales = {u: 0 for u in unidades}
+    for u, tipo, _, _ in _actos(session, tenant_id, comunidad_id, hoy):
+        if u in totales:
+            totales[u] += REGLAS[tipo]["puntos"]
+    superados = sum(1 for u, valor in totales.items() if u != unidad_id and valor < total)
+    pct_arriba = int(round(100 - superados * 100 / (len(totales) - 1)))
+    promedio = round(sum(totales.values()) / len(totales))
+    if total == 0:
+        texto = "Todavía no sumaste puntos: tu primer voto vale 20."
+    elif pct_arriba <= 50:
+        texto = f"Estás entre el {max(pct_arriba, 1)} % más participativo de tu comunidad."
+    else:
+        texto = "Vas sumando: votar y leer los avisos te acerca a los más participativos."
+    return {"texto": texto, "promedio": promedio, "unidades": len(totales)}
+
+
+def participacion(session, tenant_id: int, comunidad_id: int, unidad_id: int, *, hoy: date, saldo=None) -> dict:
+    actos = _actos(session, tenant_id, comunidad_id, hoy, unidad_id)
+    total = sum(REGLAS[tipo]["puntos"] for _, tipo, _, _ in actos)
+    movimientos = sorted(actos, key=lambda a: _dia(a[2]), reverse=True)[:15]
+    return {
+        "total": total,
+        "nivel": _nivel(total),
+        "medallas": _medallas(actos, saldo),
+        "movimientos": [{"fecha": _dia(f).isoformat(), "tipo": tipo, "puntos": REGLAS[tipo]["puntos"],
+                         "texto": REGLAS[tipo]["texto"] + (f": {detalle}" if detalle else "")} for _, tipo, f, detalle in movimientos],
+        "comparacion": _comparacion(session, tenant_id, comunidad_id, unidad_id, hoy, total),
+        "reglas": [{"tipo": k, **v} for k, v in REGLAS.items()],
+    }
