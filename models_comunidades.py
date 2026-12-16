@@ -539,6 +539,27 @@ class ComunidadEvento(db.Model):
     __table_args__ = (Index("ix_com_eventos_tenant_comunidad_inicio", "tenant_id", "comunidad_id", "inicio"),)
 
 
+class ComunidadVencimiento(db.Model):
+    """A recurring legal or technical duty of the building (fire extinguishers, tank cleaning, lifts, insurance)."""
+    __tablename__ = "com_vencimientos"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    tipo = db.Column(db.String(30), nullable=False)
+    titulo = db.Column(db.String(200), nullable=False)
+    vence = db.Column(db.Date, nullable=False)
+    cada_meses = db.Column(db.Integer, nullable=True)
+    proveedor = db.Column(db.String(200), nullable=True)
+    estado = db.Column(db.String(20), nullable=False, default="vigente")
+    # [{"fecha": iso, "nota": str, "comprobante": bool}]: every time it was done, appended.
+    historial = db.Column(db.JSON, nullable=True)
+    creado_por = db.Column(db.Integer, nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    __table_args__ = (Index("ix_com_vencimientos_tenant_vence", "tenant_id", "vence"),)
+
+
 TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__table__,
           ComunidadReclamo.__table__, ComunidadAviso.__table__, ComunidadLiquidacion.__table__,
           ComunidadGasto.__table__, ComunidadCargo.__table__, ComunidadPago.__table__,
@@ -547,4 +568,5 @@ TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__tab
           ComunidadProveedor.__table__, ComunidadFactura.__table__,
           ComunidadEncomienda.__table__, ComunidadAvisoLectura.__table__, ComunidadAcceso.__table__,
           ComunidadPlanPago.__table__, ComunidadObra.__table__, ComunidadPublicacion.__table__, ComunidadOficio.__table__,
-          ComunidadDocumento.__table__, ComunidadEvento.__table__)
+          ComunidadDocumento.__table__, ComunidadEvento.__table__,
+          ComunidadVencimiento.__table__)

@@ -987,6 +987,43 @@ def portal_foto_obra(token, comunidad_id, obra_id, n):
     return _publica(*_run(lambda: foto_obra(db.session, token, comunidad_id, obra_id, n)))
 
 
+@comunidades_bp.get("/<int:comunidad_id>/vencimientos")
+@token_requerido
+def ver_vencimientos(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_vencimientos as v
+    return _vida(current_user, actor_principal, lambda t: v.vencimientos(db.session, t, comunidad_id), write=False, commit=False)
+
+
+@comunidades_bp.post("/<int:comunidad_id>/vencimientos")
+@token_requerido
+def crear_vencimiento(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_vencimientos as v
+    return _vida(current_user, actor_principal, lambda t: v.crear(db.session, t, comunidad_id, _body(), autor_id=getattr(current_user, "id", None)))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/vencimientos/<int:vencimiento_id>/hecho")
+@token_requerido
+def vencimiento_hecho(current_user, comunidad_id, vencimiento_id, actor_principal=None):
+    from services import comunidades_vencimientos as v
+    datos = request.get_json(silent=True) if request.is_json else None
+    return _vida(current_user, actor_principal, lambda t: v.hecho(db.session, t, comunidad_id, vencimiento_id, datos))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/vencimientos/<int:vencimiento_id>/quitar")
+@token_requerido
+def vencimiento_quitar(current_user, comunidad_id, vencimiento_id, actor_principal=None):
+    from services import comunidades_vencimientos as v
+    return _vida(current_user, actor_principal, lambda t: v.quitar(db.session, t, comunidad_id, vencimiento_id))
+
+
+@comunidades_bp.get("/tablero/vencimientos")
+@token_requerido
+def tablero_vencimientos(current_user, actor_principal=None):
+    from services import comunidades_vencimientos as v
+    return _vida(current_user, actor_principal, lambda t: v.tablero(db.session, t, getattr(g, "comunidades_permitidas", None)),
+                 write=False, commit=False)
+
+
 @comunidades_bp.get("/<int:comunidad_id>/documentos")
 @token_requerido
 def ver_documentos(current_user, comunidad_id, actor_principal=None):
