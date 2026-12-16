@@ -1119,6 +1119,30 @@ def portal_documento(token, comunidad_id, documento_id):
     return _publica(*_run(lambda: documento_vecino(db.session, token, comunidad_id, documento_id)))
 
 
+@comunidades_bp.post("/vecino/<token>/registros")
+def portal_registrar(token):
+    from services.comunidades_portal import registrar
+    return _publica(*_run(lambda: registrar(db.session, token, _body()), commit=True))
+
+
+@comunidades_bp.post("/vecino/<token>/registros/<int:registro_id>/quitar")
+def portal_quitar_registro(token, registro_id):
+    from services.comunidades_portal import quitar_registro
+    return _publica(*_run(lambda: quitar_registro(db.session, token, registro_id, _body()), commit=True))
+
+
+@comunidades_bp.get("/<int:comunidad_id>/registros")
+@token_requerido
+def ver_registros(current_user, comunidad_id, actor_principal=None):
+    """Vehicles and pets of the community; ?buscar= finds a plate however it is written."""
+    from services.comunidades import _comunidad
+    from services import comunidades_registros as r
+    def work(t):
+        _comunidad(db.session, t, comunidad_id)
+        return r.de_comunidad(db.session, t, comunidad_id, buscar=request.args.get("buscar"))
+    return _vida(current_user, actor_principal, work, write=False, commit=False)
+
+
 @comunidades_bp.get("/vecino/<token>/oficios")
 def portal_oficios(token):
     from services.comunidades_portal import oficios

@@ -93,6 +93,7 @@ def _lugar(session, tenant_id: int, item: dict, hoy: date) -> dict:
     from services.comunidades_obras import obras as obras_de
     from services.comunidades_documentos import documentos as documentos_de, eventos as eventos_de
     from services.comunidades_porteria import codigo_retiro, pendientes as pendientes_de
+    from services.comunidades_registros import de_unidad as registros_de
     abiertas = votaciones(session, tenant_id, c, solo_abiertas=True)[:5]
     mis_votos = dict(session.execute(select(ComunidadVoto.votacion_id, ComunidadVoto.opcion).where(
         ComunidadVoto.tenant_id == tenant_id, ComunidadVoto.unidad_id == u,
@@ -120,6 +121,7 @@ def _lugar(session, tenant_id: int, item: dict, hoy: date) -> dict:
                         "mayoria_texto": x.get("mayoria_texto")} for x in abiertas],
         "paquetes": [{"id": p["id"], "descripcion": p["descripcion"], "recibida_en": p["recibida_en"], "codigo": codigo_retiro(p["id"])}
                      for p in pendientes_de(session, tenant_id, c, unidad_id=u)][:6],
+        "registros": registros_de(session, tenant_id, u),
         "documentos": documentos_de(session, tenant_id, c, solo_vecinos=True)[:20],
         "eventos": eventos_de(session, tenant_id, c, limite=8),
         "calendario": _raiz_api() + f"/api/v1/comunidades/calendario/{cuentas.token(tenant_id, c)}.ics",
@@ -221,6 +223,18 @@ def documento_vecino(session, valor, comunidad_id: int, documento_id: int) -> di
     from services.comunidades_documentos import abrir
     tenant_id, item = _mi_lugar(session, valor, {"comunidad_id": comunidad_id})
     return abrir(session, tenant_id, item["comunidad_id"], documento_id, vecino=True)
+
+
+def registrar(session, valor, data) -> dict:
+    from services.comunidades_registros import agregar
+    tenant_id, item = _mi_lugar(session, valor, data)
+    return agregar(session, tenant_id, item["comunidad_id"], item["unidad_id"], data)
+
+
+def quitar_registro(session, valor, registro_id: int, data) -> dict:
+    from services.comunidades_registros import quitar
+    tenant_id, item = _mi_lugar(session, valor, data)
+    return quitar(session, tenant_id, item["unidad_id"], registro_id)
 
 
 def foto_obra(session, valor, comunidad_id: int, obra_id: int, n: int) -> dict:
