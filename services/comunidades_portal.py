@@ -19,6 +19,8 @@ from models_comunidades import Comunidad, ComunidadAviso, ComunidadReclamo
 from services.comunidades import ComunidadError, hoy_local, personas_por_telefono, telefono_normalizado
 
 DURACION = 14 * 24 * 3600
+EMERGENCIAS_AR = [{"nombre": "Emergencias", "telefono": "911"}, {"nombre": "Emergencias médicas", "telefono": "107"},
+                  {"nombre": "Bomberos", "telefono": "100"}]
 _SAL = "comunidades-portal-v1"
 
 
@@ -96,7 +98,7 @@ def _lugar(session, tenant_id: int, item: dict, hoy: date) -> dict:
                       "estado": estado, "fecha": fecha.isoformat() if fecha else None} for asunto, nro, estado, fecha in reclamos],
         "reservas": [{"espacio": r["espacio"], "fecha": r["fecha"], "turno": r["turno_texto"]} for r in reservas(session, tenant_id, c, unidad_id=u)][:5],
         "votaciones": [{"pregunta": x["pregunta"], "participacion_pct": x.get("participacion_pct")} for x in abiertas][:5],
-        "telefonos": datos["telefonos"],
+        "telefonos": datos["telefonos"] + (EMERGENCIAS_AR if comunidad.pais == "AR" else []),
     }
 
 
