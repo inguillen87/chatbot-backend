@@ -897,6 +897,13 @@ def vista_cuentas(token):
     return _publica(*_run(lambda: cuentas.vista(db.session, token, periodo if isinstance(periodo, str) else None)))
 
 
+@comunidades_bp.get("/novedades/<token>")
+def vista_novedades(token):
+    """Public, read-only: the community's month at a glance, to share in its WhatsApp group. No personal data."""
+    from services.comunidades_novedades import novedades
+    return _publica(*_run(lambda: novedades(db.session, token)))
+
+
 @comunidades_bp.get("/cuentas/<token>/gastos/<int:gasto_id>/comprobante")
 def comprobante_cuentas(token, gasto_id):
     from services import comunidades_cuentas as cuentas
