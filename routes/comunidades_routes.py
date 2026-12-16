@@ -872,6 +872,13 @@ def enlace_cuentas(current_user, comunidad_id, actor_principal=None):
     return _vida(current_user, actor_principal, work, write=False, commit=False)
 
 
+def _en_idioma(datos: dict) -> dict:
+    """Portal answers with the system's labels in the language the page asks for (es, pt, en)."""
+    from services.comunidades_idiomas import IDIOMAS, traducir
+    pedido = (request.args.get("idioma") or "")[:2].lower()
+    return traducir(datos, pedido) if pedido in IDIOMAS else datos
+
+
 def _publica(response, status):
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Robots-Tag"] = "noindex, nofollow"
@@ -929,7 +936,7 @@ def rendicion_de_cuentas(current_user, comunidad_id, actor_principal=None):
 def portal_vecino(token):
     """Public with a personal signed link: the neighbour's places, and nothing of anyone else."""
     from services.comunidades_portal import vista_portal
-    return _publica(*_run(lambda: vista_portal(db.session, token)))
+    return _publica(*_run(lambda: _en_idioma(vista_portal(db.session, token))))
 
 
 @comunidades_bp.get("/<int:comunidad_id>/obras")
@@ -980,7 +987,7 @@ def portal_foto_obra(token, comunidad_id, obra_id, n):
 @comunidades_bp.get("/vecino/<token>/oficios")
 def portal_oficios(token):
     from services.comunidades_portal import oficios
-    return _publica(*_run(lambda: oficios(db.session, token, request.args.get("comunidad_id", type=int), request.args.get("oficio"))))
+    return _publica(*_run(lambda: _en_idioma(oficios(db.session, token, request.args.get("comunidad_id", type=int), request.args.get("oficio")))))
 
 
 @comunidades_bp.post("/vecino/<token>/oficios")
@@ -1028,7 +1035,7 @@ def moderar_oficio(current_user, oficio_id, accion, actor_principal=None):
 def portal_mercado(token):
     from services.comunidades_portal import mercado
     comunidad_id = request.args.get("comunidad_id", type=int)
-    return _publica(*_run(lambda: mercado(db.session, token, comunidad_id), commit=False))
+    return _publica(*_run(lambda: _en_idioma(mercado(db.session, token, comunidad_id)), commit=False))
 
 
 @comunidades_bp.post("/vecino/<token>/mercado")
@@ -1073,7 +1080,7 @@ def moderar_mercado(current_user, comunidad_id, publicacion_id, accion, actor_pr
 @comunidades_bp.post("/vecino/<token>/votar")
 def portal_votar(token):
     from services.comunidades_portal import votar
-    return _publica(*_run(lambda: votar(db.session, token, _body()), commit=True))
+    return _publica(*_run(lambda: _en_idioma(votar(db.session, token, _body())), commit=True))
 
 
 @comunidades_bp.post("/vecino/<token>/leidos")
