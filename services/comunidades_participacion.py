@@ -115,12 +115,13 @@ def _comparacion(session, tenant_id: int, comunidad_id: int, unidad_id: int, hoy
     pct_arriba = int(round(100 - superados * 100 / (len(totales) - 1)))
     promedio = round(sum(totales.values()) / len(totales))
     if total == 0:
-        texto = "Todavía no sumaste puntos: tu primer voto vale 20."
+        caso, texto = "sin_puntos", "Todavía no sumaste puntos: tu primer voto vale 20."
     elif pct_arriba <= 50:
-        texto = f"Estás entre el {max(pct_arriba, 1)} % más participativo de tu comunidad."
+        caso, texto = "arriba", f"Estás entre el {max(pct_arriba, 1)} % más participativo de tu comunidad."
     else:
-        texto = "Vas sumando: votar y leer los avisos te acerca a los más participativos."
-    return {"texto": texto, "promedio": promedio, "unidades": len(totales)}
+        caso, texto = "sumando", "Vas sumando: votar y leer los avisos te acerca a los más participativos."
+    # «caso» + «pct_arriba» let the portal say it in the neighbour's language.
+    return {"texto": texto, "caso": caso, "pct_arriba": max(pct_arriba, 1), "promedio": promedio, "unidades": len(totales)}
 
 
 def participacion(session, tenant_id: int, comunidad_id: int, unidad_id: int, *, hoy: date, saldo=None) -> dict:

@@ -241,6 +241,9 @@ def vista_portal(session, valor) -> dict:
     hoy = hoy_local()
     from models import TenantProfile
     tenant = session.get(TenantProfile, tenant_id)
+    from services.comunidades_idiomas import PAIS_A_IDIOMA
+    primero = session.get(Comunidad, quien[0]["comunidad_id"])
     return {"portal": {"nombre": quien[0]["nombre"].split(" ")[0], "administracion": getattr(tenant, "nombre", None),
+                       "idioma_sugerido": PAIS_A_IDIOMA.get(getattr(primero, "pais", None) or "", "es"),
                        "marca": marca(tenant),
                        "lugares": [_lugar(session, tenant_id, item, hoy) for item in quien[:8]]}}

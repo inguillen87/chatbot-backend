@@ -90,3 +90,22 @@ def test_tablero_de_participacion_y_marca(panel):
     r = panel.client.get(f"/api/v1/comunidades/tablero/participacion?tenant_slug={t.slug}",
                          headers={"Authorization": "Bearer " + panel.bearer})
     assert r.status_code == 200 and r.get_json()["dias"] == 90
+
+
+def test_portal_en_portugues_e_ingles(panel):
+    t = TenantProfile.query.order_by(TenantProfile.id).first()
+    torre = service.crear_comunidad(db.session, t.id, {"nombre": "Torre Idiomas", "pais": "BR", "moneda": "BRL"}).id
+    service.cargar_unidades(db.session, t.id, torre, [{"codigo": "101"}])
+    service.cargar_personas(db.session, t.id, torre, [{"nombre": "Joana Exemplo", "unidad": "101", "telefono": "5511955550901"}])
+    operacion.publicar_aviso(db.session, t.id, torre, {"titulo": "Pintura", "cuerpo": "Segunda-feira."})
+    db.session.commit()
+    token = portal.token(t.id, "5511955550901")
+    pt = panel.client.get(f"/api/v1/comunidades/vecino/{token}?idioma=pt").get_json()["portal"]
+    assert pt["idioma_sugerido"] == "pt"
+    p = pt["lugares"][0]["participacion"]
+    assert p["nivel"]["nombre"] == "Vizinho novo" and p["medallas"][0]["titulo"] == "Primeiro voto"
+    assert pt["lugares"][0]["avisos"][0]["titulo"] == "Pintura"  # what people write stays as written
+    en = panel.client.get(f"/api/v1/comunidades/vecino/{token}?idioma=en").get_json()["portal"]
+    assert en["lugares"][0]["participacion"]["reglas"][0]["texto"] == "You voted"
+    es = panel.client.get(f"/api/v1/comunidades/vecino/{token}").get_json()["portal"]
+    assert es["lugares"][0]["participacion"]["nivel"]["nombre"] == "Vecino nuevo"
