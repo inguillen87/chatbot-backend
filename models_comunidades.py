@@ -389,10 +389,32 @@ class ComunidadAcceso(db.Model):
                       Index("ix_com_accesos_tenant_user", "tenant_id", "user_id"))
 
 
+class ComunidadPlanPago(db.Model):
+    """A unit's debt split into monthly instalments. Payments keep going to the account as always;
+    the plan only says how much is expected and when, and how far along the unit is."""
+    __tablename__ = "com_planes_pago"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    unidad_id = db.Column(db.Integer, db.ForeignKey("com_unidades.id"), nullable=False)
+    deuda = db.Column(db.Numeric(14, 2), nullable=False)
+    cuotas = db.Column(db.Integer, nullable=False)
+    importe_cuota = db.Column(db.Numeric(14, 2), nullable=False)
+    desde = db.Column(db.Date, nullable=False)
+    primera = db.Column(db.Date, nullable=False)
+    estado = db.Column(db.String(20), nullable=False, default="vigente")
+    creado_por = db.Column(db.Integer, nullable=True)
+    creado_en = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    __table_args__ = (Index("ix_com_planes_pago_tenant_comunidad", "tenant_id", "comunidad_id"),)
+
+
 TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__table__,
           ComunidadReclamo.__table__, ComunidadAviso.__table__, ComunidadLiquidacion.__table__,
           ComunidadGasto.__table__, ComunidadCargo.__table__, ComunidadPago.__table__,
           ComunidadEspacio.__table__, ComunidadReserva.__table__, ComunidadVotacion.__table__, ComunidadVoto.__table__,
           ComunidadSancion.__table__, ComunidadEnlaceConsejo.__table__, ComunidadVisita.__table__,
           ComunidadProveedor.__table__, ComunidadFactura.__table__,
-          ComunidadEncomienda.__table__, ComunidadAvisoLectura.__table__, ComunidadAcceso.__table__)
+          ComunidadEncomienda.__table__, ComunidadAvisoLectura.__table__, ComunidadAcceso.__table__,
+          ComunidadPlanPago.__table__)

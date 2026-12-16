@@ -890,3 +890,26 @@ def vista_cuentas(token):
 def comprobante_cuentas(token, gasto_id):
     from services import comunidades_cuentas as cuentas
     return _publica(*_run(lambda: cuentas.ver_comprobante(db.session, token, gasto_id)))
+
+
+@comunidades_bp.get("/<int:comunidad_id>/planes")
+@token_requerido
+def ver_planes(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_planes as planes
+    return _vida(current_user, actor_principal, lambda t: {"planes": planes.planes(db.session, t, comunidad_id)}, write=False, commit=False)
+
+
+@comunidades_bp.post("/<int:comunidad_id>/planes")
+@token_requerido
+def crear_plan(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_planes as planes
+    return _dinero(current_user, actor_principal, "comunidad_plan_pago_creado",
+                   lambda tenant_id, actor: planes.crear(db.session, tenant_id, comunidad_id, _body(), autor_id=actor))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/planes/<int:plan_id>/anular")
+@token_requerido
+def anular_plan(current_user, comunidad_id, plan_id, actor_principal=None):
+    from services import comunidades_planes as planes
+    return _dinero(current_user, actor_principal, "comunidad_plan_pago_anulado",
+                   lambda tenant_id, actor: planes.anular(db.session, tenant_id, comunidad_id, plan_id))
