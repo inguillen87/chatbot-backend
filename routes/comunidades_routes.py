@@ -583,7 +583,10 @@ def recibir_encomienda(current_user, comunidad_id, actor_principal=None):
 @token_requerido
 def entregar_encomienda(current_user, comunidad_id, encomienda_id, actor_principal=None):
     from services import comunidades_porteria as porteria
-    return _vida(current_user, actor_principal, lambda t: porteria.entregar(db.session, t, comunidad_id, encomienda_id))
+    datos = request.get_json(silent=True) if request.is_json else None
+    codigo = datos.get("codigo") if isinstance(datos, dict) else None
+    return _vida(current_user, actor_principal, lambda t: porteria.entregar(db.session, t, comunidad_id, encomienda_id,
+                                                                            codigo=codigo if isinstance(codigo, str) else None))
 
 
 @comunidades_bp.post("/<int:comunidad_id>/conciliacion/analizar")

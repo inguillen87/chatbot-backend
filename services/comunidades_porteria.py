@@ -102,7 +102,17 @@ def pendientes(session, tenant_id: int, comunidad_id: int, *, unidad_id=None) ->
             session.execute(query.order_by(ComunidadEncomienda.recibida_en.desc()).limit(200)).all()]
 
 
-def entregar(session, tenant_id: int, comunidad_id: int, encomienda_id: int, *, por="porteria", unidad_id=None) -> dict:
+def codigo_retiro(encomienda_id: int) -> str:
+    """A four-digit pickup code only the neighbour sees in their portal; the gate asks for it."""
+    import hashlib
+    import hmac
+    from flask import current_app, has_app_context
+    secreto = str((current_app.config.get("SECRET_KEY") if has_app_context() else None) or "chatboc")
+    digest = hmac.new(secreto.encode(), f"encomienda:{int(encomienda_id)}".encode(), hashlib.sha256).hexdigest()
+    return f"{int(digest[:8], 16) % 10000:04d}"
+
+
+def entregar(session, tenant_id: int, comunidad_id: int, encomienda_id: int, *, por="porteria", unidad_id=None, codigo=None) -> dict:
     query = select(ComunidadEncomienda).where(ComunidadEncomienda.id == encomienda_id, ComunidadEncomienda.tenant_id == tenant_id,
                                               ComunidadEncomienda.comunidad_id == comunidad_id)
     if unidad_id is not None:
@@ -112,6 +122,8 @@ def entregar(session, tenant_id: int, comunidad_id: int, encomienda_id: int, *, 
         raise ComunidadError("encomienda_no_encontrada", 404)
     if row.estado != "en_porteria":
         raise ComunidadError("encomienda_ya_retirada", 409)
+    if codigo not in (None, "") and str(codigo).strip() != codigo_retiro(row.id):
+        raise ComunidadError("encomienda_codigo_incorrecto", 409)
     row.estado, row.retirada_en, row.retirada_por = "retirada", datetime.now(timezone.utc), "vecino" if por == "vecino" else "porteria"
     session.flush()
     codigo = session.scalar(select(ComunidadUnidad.codigo).where(ComunidadUnidad.id == row.unidad_id))
