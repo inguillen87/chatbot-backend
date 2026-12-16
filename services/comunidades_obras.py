@@ -120,7 +120,7 @@ def crear(session, tenant_id: int, comunidad_id: int, data: dict, *, autor_id=No
 
 def avanzar(session, tenant_id: int, comunidad_id: int, obra_id: int, data: dict) -> dict:
     """A short news item, with the new progress and state. Reaching 100 % finishes the work."""
-    if not isinstance(data, dict) or set(data) - {"texto", "avance", "estado"}:
+    if not isinstance(data, dict) or set(data) - {"texto", "avance", "estado", "avisar"}:
         raise ComunidadError("obra_campo_invalido")
     row = _obra(session, tenant_id, comunidad_id, obra_id, bloquear=True)
     texto = _texto(data.get("texto"), 500, "obra_novedad_invalida", obligatorio=True)
@@ -144,7 +144,13 @@ def avanzar(session, tenant_id: int, comunidad_id: int, obra_id: int, data: dict
     novedades.append({"fecha": hoy.isoformat(), "texto": texto, "avance": avance})
     row.novedades = novedades
     session.flush()
-    return {"obra": vista(row)}
+    aviso = None
+    if data.get("avisar") is True:
+        # The same news as a notice: neighbours who ask the assistant for notices see it too.
+        from services.comunidades_operacion import publicar_aviso
+        titulo = (f"Obra terminada: {row.titulo}" if estado == "terminada" else f"Obra: {row.titulo} ({avance} %)")[:200]
+        aviso = publicar_aviso(session, tenant_id, comunidad_id, {"titulo": titulo, "cuerpo": texto})
+    return {"obra": vista(row), "aviso_publicado": aviso is not None}
 
 
 def agregar_foto(session, tenant_id: int, comunidad_id: int, obra_id: int, momento, contenido, *, storage=None) -> dict:
