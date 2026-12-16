@@ -71,6 +71,7 @@ def _lugar(session, tenant_id: int, item: dict, hoy: date) -> dict:
     from services.comunidades_porteria import datos as datos_comunidad, texto_como_pagar
     from services.comunidades_operacion import CERRADOS
     from services.comunidades_vecino import vista
+    from services.comunidades_propuestas import de_comunidad as propuestas_de
     from services.comunidades_vida import reservas, visitas_de_unidad as visitas_de, votaciones
     c, u = item["comunidad_id"], item["unidad_id"]
     comunidad = session.get(Comunidad, c)
@@ -123,6 +124,7 @@ def _lugar(session, tenant_id: int, item: dict, hoy: date) -> dict:
                      for p in pendientes_de(session, tenant_id, c, unidad_id=u)][:6],
         "registros": registros_de(session, tenant_id, u),
         "visitas": visitas_de(session, tenant_id, u, hoy=hoy),
+        "propuestas": propuestas_de(session, tenant_id, c, unidad_id=u),
         "documentos": documentos_de(session, tenant_id, c, solo_vecinos=True)[:20],
         "eventos": eventos_de(session, tenant_id, c, limite=8),
         "calendario": _raiz_api() + f"/api/v1/comunidades/calendario/{cuentas.token(tenant_id, c)}.ics",
@@ -230,6 +232,22 @@ def registrar(session, valor, data) -> dict:
     from services.comunidades_registros import agregar
     tenant_id, item = _mi_lugar(session, valor, data)
     return agregar(session, tenant_id, item["comunidad_id"], item["unidad_id"], data)
+
+
+def proponer(session, valor, data) -> dict:
+    """A neighbour puts an idea forward for their own community."""
+    from services import comunidades_propuestas as propuestas
+    tenant_id, item = _mi_lugar(session, valor, data)
+    hecha = propuestas.proponer(session, tenant_id, item["comunidad_id"], item["unidad_id"], data)
+    return {"propuesta": hecha, "lugar": _lugar(session, tenant_id, item, hoy_local())}
+
+
+def apoyar_propuesta(session, valor, propuesta_id: int, data) -> dict:
+    from services import comunidades_propuestas as propuestas
+    if not isinstance(data, dict) or set(data) - {"comunidad_id"}:
+        raise ComunidadError("portal_campo_invalido")
+    tenant_id, item = _mi_lugar(session, valor, data)
+    return {"propuesta": propuestas.apoyar(session, tenant_id, item["comunidad_id"], item["unidad_id"], propuesta_id)}
 
 
 MAX_VISITAS_PENDIENTES = 15

@@ -741,6 +741,34 @@ def ingreso_visita_por_codigo(current_user, comunidad_id, actor_principal=None):
     return _vida(current_user, actor_principal, lambda t: vida.ingreso_por_codigo(db.session, t, comunidad_id, data.get("codigo")))
 
 
+@comunidades_bp.post("/vecino/<token>/propuestas")
+def portal_proponer(token):
+    from services.comunidades_portal import proponer
+    return _publica(*_run(lambda: proponer(db.session, token, _body()), commit=True))
+
+
+@comunidades_bp.post("/vecino/<token>/propuestas/<int:propuesta_id>/apoyo")
+def portal_apoyar_propuesta(token, propuesta_id):
+    from services.comunidades_portal import apoyar_propuesta
+    return _publica(*_run(lambda: apoyar_propuesta(db.session, token, propuesta_id, _body()), commit=True))
+
+
+@comunidades_bp.get("/<int:comunidad_id>/propuestas")
+@token_requerido
+def propuestas_panel(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_propuestas as propuestas
+    return _vida(current_user, actor_principal, lambda t: {"propuestas": propuestas.de_comunidad(db.session, t, comunidad_id, panel=True)},
+                 write=False)
+
+
+@comunidades_bp.post("/<int:comunidad_id>/propuestas/<int:propuesta_id>/respuesta")
+@token_requerido
+def propuesta_responder(current_user, comunidad_id, propuesta_id, actor_principal=None):
+    from services import comunidades_propuestas as propuestas
+    data = _body()
+    return _vida(current_user, actor_principal, lambda t: {"propuesta": propuestas.responder(db.session, t, comunidad_id, propuesta_id, data)})
+
+
 @comunidades_bp.post("/vecino/<token>/visitas")
 def portal_autorizar_visita(token):
     from services.comunidades_portal import autorizar_visita as autorizar
