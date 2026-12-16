@@ -42,3 +42,14 @@ def test_novedades_del_mes(panel):
     assert n["votaciones"][0]["ganadora"] == "Sí"
     assert "Ana" not in str(n) and "5491155551501" not in str(n)
     assert panel.client.get("/api/v1/comunidades/novedades/xxxxxxxxxxxxxx").status_code == 404
+
+
+def test_el_asistente_manda_las_novedades(panel):
+    from services import comunidades_conversacion as conversacion
+    t = TenantProfile.query.order_by(TenantProfile.id).first().id
+    torre = service.crear_comunidad(db.session, t, {"nombre": "Torre Novedades Chat"}).id
+    service.cargar_unidades(db.session, t, torre, [{"codigo": "U1"}])
+    service.cargar_personas(db.session, t, torre, [{"nombre": "Ana Ejemplo", "unidad": "U1", "telefono": "5491155551601"}])
+    db.session.commit()
+    texto = conversacion.responder_por_telefono(db.session, t, "5491155551601", "¿hay novedades?")["mensajes"][0]["texto"]
+    assert "/novedades/" in texto
