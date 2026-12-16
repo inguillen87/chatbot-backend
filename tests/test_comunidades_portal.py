@@ -38,6 +38,7 @@ def test_portal_shows_only_my_places(panel):
 
     token = portal.token(first, "+54 9 11 5555-0101")
     vista = portal.vista_portal(db.session, token)["portal"]
+    assert portal.vista_portal(db.session, vista["renovado"])["portal"]["nombre"] == "Ana"
     assert vista["nombre"] == "Ana" and [l["comunidad"] for l in vista["lugares"]] == ["Club Ribera", "Torre Clara"]
     torre_v = [l for l in vista["lugares"] if l["comunidad"] == "Torre Clara"][0]
     assert torre_v["cuenta"]["saldo"] == "500.00" and torre_v["avisos"][0]["titulo"] == "Corte de agua"

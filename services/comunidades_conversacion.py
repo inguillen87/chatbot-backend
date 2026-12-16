@@ -459,7 +459,7 @@ def responder_por_telefono(session, tenant_id: int, telefono: str, entrada, esta
             url = None
         if url:
             return {"mensajes": [_msg(f"Acá tenés tu portal, {nombre}: tus expensas, cuentas claras, avisos y reclamos de todos tus lugares.\n{url}\n"
-                                      "Es personal: no lo compartas. Dura dos semanas; pedilo de nuevo cuando quieras.", MENU)],
+                                      "Es personal: no lo compartas. Se renueva cada vez que lo abrís; si pasan dos semanas sin usarlo, pedilo de nuevo.", MENU)],
                     "estado": {}, "derivar": False}
     from models_comunidades import Comunidad
     tipo = getattr(session.get(Comunidad, claves[0][0]), "tipo", None)
