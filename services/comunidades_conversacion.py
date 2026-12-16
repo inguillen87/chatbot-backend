@@ -18,7 +18,8 @@ from services.comunidades_vecino import MESES, vista
 MENU = (("vecino_saldo", "Mis expensas"), ("vecino_reclamo", "Hacer un reclamo"), ("vecino_mas", "Más opciones"))
 MAS = (("vecino_reservar", "Reservar un espacio"), ("vecino_votar", "Votaciones"), ("vecino_visita", "Autorizar una visita"),
        ("vecino_paquetes", "Paquetes en la entrada"), ("vecino_estado_reclamo", "Mis reclamos"), ("vecino_como_pagar", "Cómo pagar"),
-       ("vecino_avisos", "Avisos"), ("vecino_telefonos", "Teléfonos útiles"), ("vecino_persona", "Hablar con alguien"))
+       ("vecino_avisos", "Avisos"), ("vecino_telefonos", "Teléfonos útiles"), ("vecino_portal", "Mi portal"),
+       ("vecino_persona", "Hablar con alguien"))
 _FECHA = re.compile(r"^\s*(\d{1,2})[/\-.](\d{1,2})(?:[/\-.](\d{2,4}))?\s*$")
 NOTA = "\n\n(Simulación: no se registró nada.)"
 
@@ -36,7 +37,8 @@ def _intencion(entrada: str) -> str | None:
     if entrada.startswith("vecino_"):
         return entrada
     texto = _plano(entrada)
-    for palabras, intencion in ((("plan de pago", "en cuotas", "cuotas", "financiar", "no puedo pagar", "no llego a pagar"), "vecino_plan"),
+    for palabras, intencion in ((("portal", "mi app", "la app", "pagina del vecino", "mi pagina", "link personal"), "vecino_portal"),
+                                (("plan de pago", "en cuotas", "cuotas", "financiar", "no puedo pagar", "no llego a pagar"), "vecino_plan"),
                                 (("persona", "humano", "administrador", "alguien", "operador"), "vecino_persona"),
                                 (("como pago", "como pagar", "donde pago", "alias", "cbu", "transferi", "medios de pago"), "vecino_como_pagar"),
                                 (("ya pague", "ya lo pague", "comprobante"), "vecino_ya_pague"),
@@ -283,6 +285,9 @@ def _responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entra
         return fin([_msg("Tenés en la entrada:\n" + "\n".join(lineas), (("vecino_paquete_retirado", "Ya lo retiré"),))])
     if intencion == "vecino_visita":
         return fin([_msg("¿Cómo se llama quien viene? Lo anoto en la lista de la entrada.")], {"paso": "visita_nombre"})
+    if intencion == "vecino_portal":
+        return fin([_msg("Por WhatsApp te mando tu enlace personal al portal: ahí ves tus expensas, cuentas claras, avisos y reclamos."
+                         + (nota if simular else ""), MENU)])
     if intencion == "vecino_plan":
         from services.comunidades_planes import del_vecino
         from services.comunidades_vecino import dinero
@@ -402,6 +407,17 @@ def responder_por_telefono(session, tenant_id: int, telefono: str, entrada, esta
     paso = {key: value for key, value in estado.items() if key not in ("unidad", "pendiente")}
     nombre = quien[0]["nombre"].split(" ")[0]
     intencion = _intencion(entrada.strip())
+    if intencion == "vecino_portal":
+        # The number that writes is the identity: the link opens every place this number has.
+        from services.comunidades_portal import enlace
+        try:
+            url = enlace(tenant_id, telefono)
+        except Exception:
+            url = None
+        if url:
+            return {"mensajes": [_msg(f"Acá tenés tu portal, {nombre}: tus expensas, cuentas claras, avisos y reclamos de todos tus lugares.\n{url}\n"
+                                      "Es personal: no lo compartas. Dura dos semanas; pedilo de nuevo cuando quieras.", MENU)],
+                    "estado": {}, "derivar": False}
     from models_comunidades import Comunidad
     tipo = getattr(session.get(Comunidad, claves[0][0]), "tipo", None)
     from services.comunidades_vocabulario import adaptar_mensajes

@@ -1,0 +1,64 @@
+"""Portal del vecino: a personal signed link that opens every place of one phone number, and nothing else."""
+import pytest
+
+from models import TenantProfile, db
+from routes.comunidades_routes import comunidades_bp
+from services import comunidades as service
+from services import comunidades_conversacion as conversacion
+from services import comunidades_expensas as expensas
+from services import comunidades_operacion as operacion
+from services import comunidades_portal as portal
+from tests.test_meta_credential_admin import http, environment  # noqa: F401  (fixtures)
+
+
+@pytest.fixture
+def panel(http):
+    http.app.register_blueprint(comunidades_bp)
+    http.auth = {"Authorization": "Bearer " + http.bearer}
+    service.ensure_schema(db.engine)
+    return http
+
+
+def test_portal_shows_only_my_places(panel):
+    first, second = [row.id for row in TenantProfile.query.order_by(TenantProfile.id).limit(2)]
+    torre = service.crear_comunidad(db.session, first, {"nombre": "Torre Clara"}).id
+    club = service.crear_comunidad(db.session, first, {"nombre": "Club Ribera", "tipo": "club"}).id
+    service.cargar_unidades(db.session, first, torre, [{"codigo": "U1", "coeficiente": "50"}, {"codigo": "U2", "coeficiente": "50"}])
+    service.cargar_unidades(db.session, first, club, [{"codigo": "Socio 7", "coeficiente": "100"}])
+    service.cargar_personas(db.session, first, torre, [{"nombre": "Ana Ejemplo", "unidad": "U1", "telefono": "5491155550101"},
+                                                       {"nombre": "Otro Vecino", "unidad": "U2", "telefono": "5491155550202"}])
+    service.cargar_personas(db.session, first, club, [{"nombre": "Ana Ejemplo", "unidad": "Socio 7", "telefono": "5491155550101"}])
+    lid = expensas.abrir_liquidacion(db.session, first, torre, {"periodo": "2026-11", "vencimiento": "2026-12-10"})["liquidacion"]["id"]
+    expensas.agregar_gasto(db.session, first, torre, lid, {"concepto": "Ascensor", "importe": "1000"})
+    expensas.emitir(db.session, first, torre, lid)
+    operacion.publicar_aviso(db.session, first, torre, {"titulo": "Corte de agua", "cuerpo": "El jueves."})
+    operacion.registrar_reclamo(db.session, first, torre, {"asunto": "Pérdida en el pasillo", "unidad": "U1"})
+    operacion.registrar_reclamo(db.session, first, torre, {"asunto": "Ruido del vecino", "unidad": "U2"})
+    db.session.commit()
+
+    token = portal.token(first, "+54 9 11 5555-0101")
+    vista = portal.vista_portal(db.session, token)["portal"]
+    assert vista["nombre"] == "Ana" and [l["comunidad"] for l in vista["lugares"]] == ["Club Ribera", "Torre Clara"]
+    torre_v = [l for l in vista["lugares"] if l["comunidad"] == "Torre Clara"][0]
+    assert torre_v["cuenta"]["saldo"] == "500.00" and torre_v["avisos"][0]["titulo"] == "Corte de agua"
+    assert [r["asunto"] for r in torre_v["reclamos"]] == ["Pérdida en el pasillo"]
+    texto = str(vista)
+    assert "Otro Vecino" not in texto and "Ruido del vecino" not in texto and "5491155550202" not in texto
+
+    for malo in ("x" * 20, token[:-3] + "abc", None):
+        with pytest.raises(service.ComunidadError, match="enlace_no_valido"):
+            portal.vista_portal(db.session, malo)
+    with pytest.raises(service.ComunidadError, match="portal_sin_lugares"):
+        portal.vista_portal(db.session, portal.token(second, "5491155550101"))
+
+    # The chat hands out the link to the number that writes.
+    out = conversacion.responder_por_telefono(db.session, first, "5491155550101", "quiero mi portal")
+    assert "/vecino/" in out["mensajes"][0]["texto"]
+
+    res = panel.client.get(f"/api/v1/comunidades/vecino/{token}")
+    assert res.status_code == 200 and res.headers["Cache-Control"] == "no-store"
+    persona = [p for u in service.detalle(db.session, first, torre)["unidades"] for p in u.get("personas", []) if p["nombre"] == "Ana Ejemplo"]
+    if persona:
+        slug = TenantProfile.query.get(first).slug
+        r = panel.client.get(f"/api/v1/comunidades/{torre}/personas/{persona[0]['id']}/portal?tenant_slug={slug}", headers=panel.auth)
+        assert r.status_code == 200 and "/vecino/" in r.get_json()["url"]
