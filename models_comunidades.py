@@ -410,6 +410,36 @@ class ComunidadPlanPago(db.Model):
     __table_args__ = (Index("ix_com_planes_pago_tenant_comunidad", "tenant_id", "comunidad_id"),)
 
 
+class ComunidadObra(db.Model):
+    """A work in the community (painting, a new pump, the pool) told from start to finish:
+    what was decided, who does it, how far along it is, and photos from before, during and after."""
+    __tablename__ = "com_obras"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    titulo = db.Column(db.String(200), nullable=False)
+    descripcion = db.Column(db.Text, nullable=True)
+    estado = db.Column(db.String(20), nullable=False, default="planificada")
+    avance = db.Column(db.Integer, nullable=False, default=0)
+    presupuesto = db.Column(db.Numeric(14, 2), nullable=True)
+    proveedor = db.Column(db.String(200), nullable=True)
+    # The vote where the community decided it, when there was one.
+    votacion_id = db.Column(db.Integer, db.ForeignKey("com_votaciones.id"), nullable=True)
+    inicio = db.Column(db.Date, nullable=True)
+    fin_estimado = db.Column(db.Date, nullable=True)
+    terminada_en = db.Column(db.Date, nullable=True)
+    # [{"ref": private reference, "momento": "antes|durante|despues", "fecha": iso}] and
+    # [{"fecha": iso, "texto": str, "avance": int}]: appended, never rewritten.
+    fotos = db.Column(db.JSON, nullable=True)
+    novedades = db.Column(db.JSON, nullable=True)
+    creado_por = db.Column(db.Integer, nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now)
+
+    __table_args__ = (Index("ix_com_obras_tenant_comunidad", "tenant_id", "comunidad_id"),)
+
+
 TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__table__,
           ComunidadReclamo.__table__, ComunidadAviso.__table__, ComunidadLiquidacion.__table__,
           ComunidadGasto.__table__, ComunidadCargo.__table__, ComunidadPago.__table__,
@@ -417,4 +447,4 @@ TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__tab
           ComunidadSancion.__table__, ComunidadEnlaceConsejo.__table__, ComunidadVisita.__table__,
           ComunidadProveedor.__table__, ComunidadFactura.__table__,
           ComunidadEncomienda.__table__, ComunidadAvisoLectura.__table__, ComunidadAcceso.__table__,
-          ComunidadPlanPago.__table__)
+          ComunidadPlanPago.__table__, ComunidadObra.__table__)

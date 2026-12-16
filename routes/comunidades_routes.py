@@ -932,6 +932,51 @@ def portal_vecino(token):
     return _publica(*_run(lambda: vista_portal(db.session, token)))
 
 
+@comunidades_bp.get("/<int:comunidad_id>/obras")
+@token_requerido
+def ver_obras(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_obras as obras
+    return _vida(current_user, actor_principal, lambda t: {"obras": obras.obras(db.session, t, comunidad_id), "estados": obras.ESTADOS},
+                 write=False, commit=False)
+
+
+@comunidades_bp.post("/<int:comunidad_id>/obras")
+@token_requerido
+def crear_obra(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_obras as obras
+    return _vida(current_user, actor_principal,
+                 lambda t: obras.crear(db.session, t, comunidad_id, _body(), autor_id=getattr(current_user, "id", None)))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/obras/<int:obra_id>/novedades")
+@token_requerido
+def avanzar_obra(current_user, comunidad_id, obra_id, actor_principal=None):
+    from services import comunidades_obras as obras
+    return _vida(current_user, actor_principal, lambda t: obras.avanzar(db.session, t, comunidad_id, obra_id, _body()))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/obras/<int:obra_id>/fotos")
+@token_requerido
+def foto_obra(current_user, comunidad_id, obra_id, actor_principal=None):
+    from services import comunidades_obras as obras
+    return _vida(current_user, actor_principal, lambda t: obras.agregar_foto(
+        db.session, t, comunidad_id, obra_id, request.form.get("momento"), _archivo_subido()))
+
+
+@comunidades_bp.get("/<int:comunidad_id>/obras/<int:obra_id>/fotos/<int:n>")
+@token_requerido
+def ver_foto_obra(current_user, comunidad_id, obra_id, n, actor_principal=None):
+    from services import comunidades_obras as obras
+    return _vida(current_user, actor_principal, lambda t: obras.ver_foto(db.session, t, comunidad_id, obra_id, n),
+                 write=False, commit=False)
+
+
+@comunidades_bp.get("/vecino/<token>/obras/<int:comunidad_id>/<int:obra_id>/fotos/<int:n>")
+def portal_foto_obra(token, comunidad_id, obra_id, n):
+    from services.comunidades_portal import foto_obra
+    return _publica(*_run(lambda: foto_obra(db.session, token, comunidad_id, obra_id, n)))
+
+
 @comunidades_bp.post("/vecino/<token>/votar")
 def portal_votar(token):
     from services.comunidades_portal import votar

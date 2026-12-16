@@ -84,6 +84,7 @@ def _lugar(session, tenant_id: int, item: dict, hoy: date) -> dict:
         plan = None
     from models_comunidades import ComunidadAvisoLectura, ComunidadVoto
     from services.comunidades_participacion import participacion
+    from services.comunidades_obras import obras as obras_de
     abiertas = votaciones(session, tenant_id, c, solo_abiertas=True)[:5]
     mis_votos = dict(session.execute(select(ComunidadVoto.votacion_id, ComunidadVoto.opcion).where(
         ComunidadVoto.tenant_id == tenant_id, ComunidadVoto.unidad_id == u,
@@ -109,6 +110,7 @@ def _lugar(session, tenant_id: int, item: dict, hoy: date) -> dict:
         "votaciones": [{"id": x["id"], "pregunta": x["pregunta"], "participacion_pct": x.get("participacion_pct"),
                         "opciones": [o["texto"] for o in x["opciones"]], "mi_voto": mis_votos.get(x["id"]),
                         "mayoria_texto": x.get("mayoria_texto")} for x in abiertas],
+        "obras": [o for o in obras_de(session, tenant_id, c, limite=8) if o["estado"] != "suspendida"][:6],
         "participacion": participacion(session, tenant_id, c, u, hoy=hoy, saldo=v["saldo"]),
         "telefonos": datos["telefonos"] + (EMERGENCIAS_AR if comunidad.pais == "AR" else []),
     }
@@ -139,6 +141,12 @@ def votar(session, valor, data) -> dict:
     vida.votar(session, tenant_id, item["comunidad_id"], votacion_id,
                {"unidad_id": item["unidad_id"], "opcion": data.get("opcion")}, origen="portal")
     return {"lugar": _lugar(session, tenant_id, item, hoy_local())}
+
+
+def foto_obra(session, valor, comunidad_id: int, obra_id: int, n: int) -> dict:
+    from services.comunidades_obras import ver_foto
+    tenant_id, item = _mi_lugar(session, valor, {"comunidad_id": comunidad_id})
+    return ver_foto(session, tenant_id, item["comunidad_id"], obra_id, n)
 
 
 def leer_avisos(session, valor, data) -> dict:
