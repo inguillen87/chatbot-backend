@@ -449,6 +449,23 @@ def _cada_gasto(session, tenant_id: int, comunidad_id: int) -> str:
 
 
 def responder_por_telefono(session, tenant_id: int, telefono: str, entrada, estado=None, *, foto=None, **kw) -> dict:
+    """Entry point for a channel, in the language of the neighbour's community (Spanish, Portuguese or English)."""
+    from services.comunidades import personas_por_telefono
+    from services.comunidades_idiomas import PAIS_A_IDIOMA, a_castellano, mensajes_a
+    from models_comunidades import Comunidad
+    lengua = "es"
+    quien = personas_por_telefono(session, tenant_id, telefono)
+    if quien:
+        lengua = PAIS_A_IDIOMA.get(getattr(session.get(Comunidad, quien[0]["comunidad_id"]), "pais", None) or "", "es")
+    if lengua != "es" and isinstance(entrada, str):
+        entrada = a_castellano(entrada, lengua)
+    resultado = _responder_por_telefono(session, tenant_id, telefono, entrada, estado, foto=foto, **kw)
+    if lengua != "es" and isinstance(resultado, dict) and isinstance(resultado.get("mensajes"), list):
+        resultado = {**resultado, "mensajes": mensajes_a(resultado["mensajes"], lengua)}
+    return resultado
+
+
+def _responder_por_telefono(session, tenant_id: int, telefono: str, entrada, estado=None, *, foto=None, **kw) -> dict:
     """Entry point for a channel. The phone number is the neighbour's identity.
 
     Nobody is asked who they are. With one unit the answer is direct. With several,
