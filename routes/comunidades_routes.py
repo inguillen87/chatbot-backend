@@ -913,3 +913,12 @@ def anular_plan(current_user, comunidad_id, plan_id, actor_principal=None):
     from services import comunidades_planes as planes
     return _dinero(current_user, actor_principal, "comunidad_plan_pago_anulado",
                    lambda tenant_id, actor: planes.anular(db.session, tenant_id, comunidad_id, plan_id))
+
+
+@comunidades_bp.get("/<int:comunidad_id>/rendicion")
+@token_requerido
+def rendicion_de_cuentas(current_user, comunidad_id, actor_principal=None):
+    """The period's account: income, expenses, what is owed at the close and the loose ends."""
+    from services.comunidades_rendicion import rendicion
+    desde, hasta = request.args.get("desde"), request.args.get("hasta")
+    return _vida(current_user, actor_principal, lambda t: rendicion(db.session, t, comunidad_id, desde, hasta), write=False, commit=False)
