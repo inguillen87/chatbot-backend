@@ -995,6 +995,16 @@ def portal_oficios_denunciar(token, oficio_id):
     return _publica(*_run(lambda: oficios_denunciar(db.session, token, oficio_id, _body()), commit=True))
 
 
+@comunidades_bp.get("/tablero/participacion")
+@token_requerido
+def tablero_participacion(current_user, actor_principal=None):
+    """How alive each community is in the last 90 days (an employee sees only theirs)."""
+    from services.comunidades import hoy_local
+    from services.comunidades_participacion import tablero
+    return _vida(current_user, actor_principal, lambda t: tablero(db.session, t, getattr(g, "comunidades_permitidas", None), hoy=hoy_local()),
+                 write=False, commit=False)
+
+
 @comunidades_bp.get("/oficios")
 @token_requerido
 def ver_oficios(current_user, actor_principal=None):

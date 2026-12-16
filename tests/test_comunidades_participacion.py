@@ -59,3 +59,34 @@ def test_votar_leer_y_sumar_puntos(panel):
     assert r.status_code == 400
     r = panel.client.post("/api/v1/comunidades/vecino/xxxxxxxxxxxxxxxx/votar", json={"comunidad_id": torre, "votacion_id": 1, "opcion": 0})
     assert r.status_code == 404
+
+
+def test_tablero_de_participacion_y_marca(panel):
+    from services import comunidades_obras as obras
+    from services.comunidades import hoy_local
+    from services.comunidades_participacion import tablero
+    t = TenantProfile.query.order_by(TenantProfile.id).first()
+    torre = service.crear_comunidad(db.session, t.id, {"nombre": "Torre Tablero"}).id
+    service.cargar_unidades(db.session, t.id, torre, [{"codigo": f"T{i}"} for i in range(1, 5)])
+    service.cargar_personas(db.session, t.id, torre, [{"nombre": "Ana Ejemplo", "unidad": "T1", "telefono": "5491155550801"}])
+    votacion = vida.abrir_votacion(db.session, t.id, torre, {"pregunta": "¿Cambiamos la bomba?", "opciones": ["Sí", "No"]})["votacion"]
+    obra = obras.crear(db.session, t.id, torre, {"titulo": "Bomba nueva"})["obra"]
+    r = obras.avanzar(db.session, t.id, torre, obra["id"], {"texto": "Llegó la bomba.", "avance": 50, "avisar": True})
+    assert r["aviso_publicado"] is True
+    t.tema, t.logo_url = {"primaryColor": "#0f766e"}, "https://cdn.example.com/logo.png"
+    db.session.commit()
+
+    token = portal.token(t.id, "5491155550801")
+    vista = portal.vista_portal(db.session, token)["portal"]
+    assert vista["marca"] == {"logo": "https://cdn.example.com/logo.png", "color": "#0f766e"}
+    assert any(a["titulo"].startswith("Obra: Bomba nueva (50 %)") for a in vista["lugares"][0]["avisos"])
+    portal.votar(db.session, token, {"comunidad_id": torre, "votacion_id": votacion["id"], "opcion": 0})
+    db.session.commit()
+
+    fila = [f for f in tablero(db.session, t.id, None, hoy=hoy_local())["comunidades"] if f["comunidad_id"] == torre][0]
+    assert fila["unidades"] == 4 and fila["participan"] == 1 and fila["participacion_pct"] == 25
+    assert fila["votos"] == 1 and fila["obras_en_curso"] == 1
+    assert tablero(db.session, t.id, set(), hoy=hoy_local())["comunidades"] == []
+    r = panel.client.get(f"/api/v1/comunidades/tablero/participacion?tenant_slug={t.slug}",
+                         headers={"Authorization": "Bearer " + panel.bearer})
+    assert r.status_code == 200 and r.get_json()["dias"] == 90

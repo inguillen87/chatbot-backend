@@ -39,14 +39,14 @@ MEDALLAS = [
 _ANULADOS = ("anulado", "anulada")
 
 
-def _desde(hoy: date) -> tuple[date, datetime]:
-    inicio = hoy - timedelta(days=VENTANA_DIAS)
+def _desde(hoy: date, dias: int = VENTANA_DIAS) -> tuple[date, datetime]:
+    inicio = hoy - timedelta(days=dias)
     return inicio, datetime.combine(inicio, time.min, tzinfo=timezone.utc)
 
 
-def _actos(session, tenant_id: int, comunidad_id: int, hoy: date, unidad_id: int | None = None) -> list[tuple]:
+def _actos(session, tenant_id: int, comunidad_id: int, hoy: date, unidad_id: int | None = None, *, dias: int = VENTANA_DIAS) -> list[tuple]:
     """(unidad_id, tipo, fecha, detalle) for every act that earns points in the window."""
-    inicio, desde = _desde(hoy)
+    inicio, desde = _desde(hoy, dias)
     filtro = (lambda col: col == unidad_id) if unidad_id is not None else (lambda col: col.isnot(None))
     actos = []
     for u, creado, pregunta in session.execute(select(ComunidadVoto.unidad_id, ComunidadVoto.created_at, ComunidadVotacion.pregunta)
@@ -136,3 +136,34 @@ def participacion(session, tenant_id: int, comunidad_id: int, unidad_id: int, *,
         "comparacion": _comparacion(session, tenant_id, comunidad_id, unidad_id, hoy, total),
         "reglas": [{"tipo": k, **v} for k, v in REGLAS.items()],
     }
+
+
+def tablero(session, tenant_id: int, permitidas, *, hoy: date, dias: int = 90) -> dict:
+    """How alive each community is: share of units that took part lately, and what they did."""
+    from models_comunidades import Comunidad, ComunidadObra, ComunidadOficio, ComunidadPublicacion
+    query = select(Comunidad).where(Comunidad.tenant_id == tenant_id, Comunidad.estado == "activa")
+    if permitidas is not None:
+        query = query.where(Comunidad.id.in_(permitidas or {-1}))
+    filas = []
+    for c in session.scalars(query.order_by(Comunidad.nombre)):
+        unidades = set(session.scalars(select(ComunidadUnidad.id).where(ComunidadUnidad.tenant_id == tenant_id,
+            ComunidadUnidad.comunidad_id == c.id, ComunidadUnidad.estado == "activa")))
+        actos = [a for a in _actos(session, tenant_id, c.id, hoy, dias=dias) if a[0] in unidades]
+        cuenta = {tipo: sum(1 for a in actos if a[1] == tipo) for tipo in REGLAS}
+        activas = {a[0] for a in actos if a[1] != "pago"}
+        filas.append({"comunidad_id": c.id, "comunidad": c.nombre, "tipo": c.tipo, "unidades": len(unidades),
+                      "participan": len(activas), "participacion_pct": round(len(activas) * 100 / len(unidades)) if unidades else 0,
+                      "votos": cuenta["voto"], "avisos_leidos": cuenta["aviso"], "reclamos": cuenta["reclamo"],
+                      "recomendaciones": cuenta["oficio"],
+                      "obras_en_curso": session.scalar(select(func.count(ComunidadObra.id)).where(ComunidadObra.tenant_id == tenant_id,
+                          ComunidadObra.comunidad_id == c.id, ComunidadObra.estado == "en_curso")) or 0,
+                      "publicaciones": session.scalar(select(func.count(ComunidadPublicacion.id)).where(
+                          ComunidadPublicacion.tenant_id == tenant_id, ComunidadPublicacion.comunidad_id == c.id,
+                          ComunidadPublicacion.estado.in_(("publicada", "reservada")), ComunidadPublicacion.vence >= hoy)) or 0})
+    total_u = sum(f["unidades"] for f in filas)
+    total_p = sum(f["participan"] for f in filas)
+    oficios = session.scalar(select(func.count(ComunidadOficio.id)).where(ComunidadOficio.tenant_id == tenant_id,
+                                                                         ComunidadOficio.estado == "activo")) or 0
+    return {"dias": dias, "comunidades": sorted(filas, key=lambda f: -f["participacion_pct"]),
+            "total": {"unidades": total_u, "participan": total_p,
+                      "participacion_pct": round(total_p * 100 / total_u) if total_u else 0, "oficios_en_red": oficios}}

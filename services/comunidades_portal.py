@@ -220,6 +220,19 @@ def leer_avisos(session, valor, data) -> dict:
     return {"nuevos": nuevos}
 
 
+_HEX = __import__("re").compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def marca(tenant) -> dict:
+    """The administration's own logo and colour, so the portal looks like theirs (white label)."""
+    tema = getattr(tenant, "tema", None) if tenant is not None else None
+    tema = tema if isinstance(tema, dict) else {}
+    color = next((tema.get(k) for k in ("primaryColor", "primary_color", "primary") if isinstance(tema.get(k), str)), None)
+    logo = getattr(tenant, "logo_url", None)
+    return {"logo": logo if isinstance(logo, str) and logo.startswith("https://") and len(logo) <= 512 else None,
+            "color": color if color and _HEX.match(color) else None}
+
+
 def vista_portal(session, valor) -> dict:
     tenant_id, telefono = _abrir(valor)
     quien = [item for item in personas_por_telefono(session, tenant_id, telefono) if item["unidad_id"] is not None]
@@ -229,4 +242,5 @@ def vista_portal(session, valor) -> dict:
     from models import TenantProfile
     tenant = session.get(TenantProfile, tenant_id)
     return {"portal": {"nombre": quien[0]["nombre"].split(" ")[0], "administracion": getattr(tenant, "nombre", None),
+                       "marca": marca(tenant),
                        "lugares": [_lugar(session, tenant_id, item, hoy) for item in quien[:8]]}}
