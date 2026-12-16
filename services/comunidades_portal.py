@@ -71,7 +71,7 @@ def _lugar(session, tenant_id: int, item: dict, hoy: date) -> dict:
     from services.comunidades_porteria import datos as datos_comunidad, texto_como_pagar
     from services.comunidades_operacion import CERRADOS
     from services.comunidades_vecino import vista
-    from services.comunidades_vida import reservas, votaciones
+    from services.comunidades_vida import reservas, visitas_de_unidad as visitas_de, votaciones
     c, u = item["comunidad_id"], item["unidad_id"]
     comunidad = session.get(Comunidad, c)
     v = vista(session, tenant_id, c, u, hoy=hoy)
@@ -122,6 +122,7 @@ def _lugar(session, tenant_id: int, item: dict, hoy: date) -> dict:
         "paquetes": [{"id": p["id"], "descripcion": p["descripcion"], "recibida_en": p["recibida_en"], "codigo": codigo_retiro(p["id"])}
                      for p in pendientes_de(session, tenant_id, c, unidad_id=u)][:6],
         "registros": registros_de(session, tenant_id, u),
+        "visitas": visitas_de(session, tenant_id, u, hoy=hoy),
         "documentos": documentos_de(session, tenant_id, c, solo_vecinos=True)[:20],
         "eventos": eventos_de(session, tenant_id, c, limite=8),
         "calendario": _raiz_api() + f"/api/v1/comunidades/calendario/{cuentas.token(tenant_id, c)}.ics",
@@ -229,6 +230,35 @@ def registrar(session, valor, data) -> dict:
     from services.comunidades_registros import agregar
     tenant_id, item = _mi_lugar(session, valor, data)
     return agregar(session, tenant_id, item["comunidad_id"], item["unidad_id"], data)
+
+
+MAX_VISITAS_PENDIENTES = 15
+
+
+def autorizar_visita(session, valor, data) -> dict:
+    """The neighbour lets someone in from the portal, for their own unit, and gets the pass to share."""
+    from services import comunidades_vida as vida
+    if not isinstance(data, dict) or set(data) - {"comunidad_id", "nombre", "fecha", "nota"}:
+        raise ComunidadError("portal_campo_invalido")
+    tenant_id, item = _mi_lugar(session, valor, data)
+    if len(vida.visitas_de_unidad(session, tenant_id, item["unidad_id"])) >= MAX_VISITAS_PENDIENTES:
+        raise ComunidadError("visita_demasiadas", 409)
+    hecho = vida.autorizar_visita(session, tenant_id, item["comunidad_id"],
+        {"unidad_id": item["unidad_id"], **{k: data[k] for k in ("nombre", "fecha", "nota") if k in data}}, origen="portal")
+    visita = dict(hecho["visita"], codigo=vida.codigo_visita(hecho["visita"]["id"]))
+    return {"visita": visita, "lugar": _lugar(session, tenant_id, item, hoy_local())}
+
+
+def cancelar_visita(session, valor, visita_id: int, data) -> dict:
+    from models_comunidades import ComunidadVisita
+    from services import comunidades_vida as vida
+    tenant_id, item = _mi_lugar(session, valor, data)
+    propia = session.scalar(select(ComunidadVisita.id).where(ComunidadVisita.id == visita_id,
+        ComunidadVisita.tenant_id == tenant_id, ComunidadVisita.unidad_id == item["unidad_id"]))
+    if propia is None:
+        raise ComunidadError("visita_no_encontrada", 404)
+    vida.cancelar_visita(session, tenant_id, item["comunidad_id"], visita_id)
+    return {"lugar": _lugar(session, tenant_id, item, hoy_local())}
 
 
 def quitar_registro(session, valor, registro_id: int, data) -> dict:

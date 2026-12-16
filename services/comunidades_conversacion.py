@@ -232,14 +232,16 @@ def _responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entra
                 dia = None
         if dia is None or dia > hoy + timedelta(days=vida.MAX_VISITA_DIAS):
             return fin([_msg("Decime hoy, mañana o una fecha como 24/12.", (("visita_hoy", "Hoy"), ("visita_manana", "Mañana")))], estado)
+        pase = ""
         if not simular:
             try:
-                vida.autorizar_visita(session, tenant_id, comunidad_id, {"unidad_id": unidad_id, "nombre": estado.get("nombre"),
-                                      "fecha": dia.isoformat()}, origen="canal", hoy=hoy)
+                hecho = vida.autorizar_visita(session, tenant_id, comunidad_id, {"unidad_id": unidad_id, "nombre": estado.get("nombre"),
+                                              "fecha": dia.isoformat()}, origen="canal", hoy=hoy)
+                pase = f"\nCódigo de ingreso: *{vida.codigo_visita(hecho['visita']['id'])}*. Pasáselo para que lo diga en la entrada."
             except ComunidadError:
                 return fin([_msg("No pude registrar la visita. Te paso con la administración.")], derivar=True)
         cuando = "hoy" if dia == hoy else "mañana" if dia == hoy + timedelta(days=1) else f"el {dia.day} de {MESES[dia.month - 1]}"
-        return fin([_msg(f"Listo: {estado.get('nombre')} puede entrar {cuando}. Ya figura en la lista de la entrada. ✅{nota}", MENU)])
+        return fin([_msg(f"Listo: {estado.get('nombre')} puede entrar {cuando}. Ya figura en la lista de la entrada. ✅{pase}{nota}", MENU)])
     if intencion == "vecino_ya_pague":
         return fin([_msg("¡Gracias! Mandame una foto del comprobante y se lo paso a la administración para que lo impute.")],
                    {"paso": "comprobante"})
