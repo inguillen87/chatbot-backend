@@ -247,3 +247,30 @@ def vista_portal(session, valor) -> dict:
                        "idioma_sugerido": PAIS_A_IDIOMA.get(getattr(primero, "pais", None) or "", "es"),
                        "marca": marca(tenant),
                        "lugares": [_lugar(session, tenant_id, item, hoy) for item in quien[:8]]}}
+
+
+def invitaciones(session, tenant_id: int, comunidad_id: int) -> dict:
+    """Every neighbour with a phone, with their personal link and the invitation ready to send.
+
+    One row per phone: someone with two units gets a single link that opens both.
+    """
+    from models_comunidades import ComunidadPersona, ComunidadUnidad
+    from services.comunidades import _comunidad
+    comunidad = _comunidad(session, tenant_id, comunidad_id)
+    filas, vistos = [], set()
+    for persona, codigo in session.execute(select(ComunidadPersona, ComunidadUnidad.codigo)
+            .join(ComunidadUnidad, ComunidadUnidad.id == ComunidadPersona.unidad_id)
+            .where(ComunidadPersona.tenant_id == tenant_id, ComunidadPersona.comunidad_id == comunidad_id,
+                   ComunidadPersona.estado == "activa", ComunidadPersona.telefono.isnot(None))
+            .order_by(ComunidadUnidad.codigo, ComunidadPersona.nombre)):
+        if persona.telefono in vistos:
+            continue
+        vistos.add(persona.telefono)
+        url = enlace(tenant_id, persona.telefono)
+        nombre = persona.nombre.split(" ")[0]
+        filas.append({"persona_id": persona.id, "nombre": persona.nombre, "unidad": codigo, "telefono": persona.telefono, "url": url,
+                      "mensaje": f"Hola {nombre}: ya tenés tu portal de vecino de {comunidad.nombre}. Ahí ves tu cuenta, en qué se gastó, "
+                                 f"las obras con fotos, votás con un toque y usás el mercado vecinal. Es personal, no lo compartas: {url}"})
+    return {"invitaciones": filas, "sin_telefono": session.scalar(select(__import__("sqlalchemy").func.count(ComunidadPersona.id)).where(
+        ComunidadPersona.tenant_id == tenant_id, ComunidadPersona.comunidad_id == comunidad_id, ComunidadPersona.estado == "activa",
+        ComunidadPersona.unidad_id.isnot(None), ComunidadPersona.telefono.is_(None))) or 0}

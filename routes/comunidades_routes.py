@@ -1089,6 +1089,14 @@ def portal_leidos(token):
     return _publica(*_run(lambda: leer_avisos(db.session, token, _body()), commit=True))
 
 
+@comunidades_bp.get("/<int:comunidad_id>/portal/invitaciones")
+@token_requerido
+def invitaciones_portal(current_user, comunidad_id, actor_principal=None):
+    """Everyone's portal link with the invitation text, for the administration to send from its own WhatsApp."""
+    from services.comunidades_portal import invitaciones
+    return _vida(current_user, actor_principal, lambda t: invitaciones(db.session, t, comunidad_id), write=False, commit=False)
+
+
 @comunidades_bp.get("/<int:comunidad_id>/personas/<int:persona_id>/portal")
 @token_requerido
 def enlace_portal_persona(current_user, comunidad_id, persona_id, actor_principal=None):

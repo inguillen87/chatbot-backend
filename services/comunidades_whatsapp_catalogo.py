@@ -73,6 +73,15 @@ PLANTILLAS: list[dict] = [
     {"nombre": "com_comprobante_recibido", "titulo": "Comprobante de pago recibido", "momento": "Cuando un vecino manda el comprobante de un pago",
      "cuerpo": "Recibimos tu comprobante para la unidad {{1}} de {{2}}. La administración lo imputa en las próximas horas y te avisamos por acá.",
      "ejemplo": ["3º B", "Edificio Mirador"], "botones": [("vecino_saldo", "Ver mi cuenta")]},
+    {"nombre": "com_portal_invitacion", "titulo": "Invitación al portal del vecino", "momento": "Al sumar a un vecino, o cuando la administración lo invita",
+     "cuerpo": "Hola {{1}}: ya tenés tu portal de vecino de {{2}}. Ahí ves tu cuenta, en qué se gastó, las obras con fotos, votás "
+               "con un toque y usás el mercado vecinal. Tu enlace personal es {{3}} . No lo compartas.",
+     "ejemplo": ["Lucía", "Edificio Mirador", "https://www.chatboc.ar/vecino/ejemplo"],
+     "botones": [("vecino_portal", "Mi portal"), ("vecino_saldo", "Mis expensas")]},
+    {"nombre": "com_obra_novedad", "titulo": "Novedad de una obra", "momento": "Cuando la administración cuenta un avance de una obra",
+     "cuerpo": "Novedad de la obra «{{1}}» en {{2}}: {{3}} Avance: {{4}}. Las fotos de antes y después están en tu portal.",
+     "ejemplo": ["Pintura del frente", "Edificio Mirador", "Terminaron de lijar; mañana empieza la pintura.", "40 %"],
+     "botones": [("vecino_obras", "Ver la obra"), ("vecino_portal", "Mi portal")]},
 ]
 
 FLOWS: dict[str, dict] = {
