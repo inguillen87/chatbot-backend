@@ -273,7 +273,7 @@ def autorizar_visita(session, tenant_id: int, comunidad_id: int, data: dict, *, 
         raise ComunidadError("visita_fecha_invalida")
     unidad = _unidad(session, tenant_id, comunidad_id, unidad_id=data.get("unidad_id"), codigo=data.get("unidad"))
     row = ComunidadVisita(tenant_id=tenant_id, comunidad_id=comunidad_id, unidad_id=unidad.id, nombre=nombre,
-                          fecha=fecha, nota=nota, origen="canal" if origen == "canal" else "panel")
+                          fecha=fecha, nota=nota, origen=origen if origen in ("canal", "portal") else "panel")
     session.add(row)
     session.flush()
     return {"visita": _visita(row, unidad.codigo)}
@@ -313,6 +313,44 @@ def marcar_ingreso(session, tenant_id: int, comunidad_id: int, visita_id: int) -
 
 def cancelar_visita(session, tenant_id: int, comunidad_id: int, visita_id: int) -> dict:
     return _cambiar_visita(session, tenant_id, comunidad_id, visita_id, "cancelada")
+
+
+def codigo_visita(visita_id: int) -> str:
+    """The six-digit pass the neighbour shares with their visitor; the entrance types it to let them in."""
+    import hashlib
+    import hmac
+    from flask import current_app, has_app_context
+    secreto = str((current_app.config.get("SECRET_KEY") if has_app_context() else None) or "chatboc")
+    digest = hmac.new(secreto.encode(), f"visita:{int(visita_id)}".encode(), hashlib.sha256).hexdigest()
+    return f"{int(digest[:10], 16) % 1000000:06d}"
+
+
+def ingreso_por_codigo(session, tenant_id: int, comunidad_id: int, codigo, *, hoy: date | None = None) -> dict:
+    """The entrance types the visitor's pass: today's authorised visit with that code comes in."""
+    from models_comunidades import ComunidadVisita
+    hoy = hoy or hoy_local()
+    codigo = "".join(ch for ch in str(codigo or "") if ch.isdigit())
+    if len(codigo) != 6:
+        raise ComunidadError("visita_codigo_invalido")
+    _comunidad(session, tenant_id, comunidad_id)
+    ids = session.scalars(select(ComunidadVisita.id).where(ComunidadVisita.tenant_id == tenant_id,
+        ComunidadVisita.comunidad_id == comunidad_id, ComunidadVisita.fecha == hoy,
+        ComunidadVisita.estado == "autorizada")).all()
+    visita_id = next((i for i in ids if codigo_visita(i) == codigo), None)
+    if visita_id is None:
+        raise ComunidadError("visita_codigo_no_encontrado", 404)
+    return marcar_ingreso(session, tenant_id, comunidad_id, visita_id)
+
+
+def visitas_de_unidad(session, tenant_id: int, unidad_id: int, *, hoy: date | None = None) -> list[dict]:
+    """A unit's coming visits (and today's, even once they came in), each with its pass."""
+    from models_comunidades import ComunidadVisita
+    hoy = hoy or hoy_local()
+    rows = session.scalars(select(ComunidadVisita).where(ComunidadVisita.tenant_id == tenant_id,
+        ComunidadVisita.unidad_id == unidad_id, ComunidadVisita.fecha >= hoy,
+        ComunidadVisita.estado.in_(("autorizada", "ingreso")))
+        .order_by(ComunidadVisita.fecha, ComunidadVisita.id).limit(20)).all()
+    return [dict(_visita(row, None), codigo=codigo_visita(row.id)) for row in rows]
 
 
 def _visita(row, codigo) -> dict:

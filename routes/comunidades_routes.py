@@ -731,6 +731,28 @@ def marcar_ingreso_visita(current_user, comunidad_id, visita_id, actor_principal
     return _vida(current_user, actor_principal, lambda t: vida.marcar_ingreso(db.session, t, comunidad_id, visita_id))
 
 
+@comunidades_bp.post("/<int:comunidad_id>/visitas/codigo")
+@token_requerido
+def ingreso_visita_por_codigo(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_vida as vida
+    data = _body()
+    if not isinstance(data, dict) or set(data) - {"codigo"}:
+        return _error("visita_campo_invalido", 400)
+    return _vida(current_user, actor_principal, lambda t: vida.ingreso_por_codigo(db.session, t, comunidad_id, data.get("codigo")))
+
+
+@comunidades_bp.post("/vecino/<token>/visitas")
+def portal_autorizar_visita(token):
+    from services.comunidades_portal import autorizar_visita as autorizar
+    return _publica(*_run(lambda: autorizar(db.session, token, _body()), commit=True))
+
+
+@comunidades_bp.post("/vecino/<token>/visitas/<int:visita_id>/cancelar")
+def portal_cancelar_visita(token, visita_id):
+    from services.comunidades_portal import cancelar_visita as cancelar
+    return _publica(*_run(lambda: cancelar(db.session, token, visita_id, _body()), commit=True))
+
+
 @comunidades_bp.post("/<int:comunidad_id>/visitas/<int:visita_id>/cancelar")
 @token_requerido
 def cancelar_visita(current_user, comunidad_id, visita_id, actor_principal=None):
