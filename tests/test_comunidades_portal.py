@@ -62,3 +62,16 @@ def test_portal_shows_only_my_places(panel):
         slug = TenantProfile.query.get(first).slug
         r = panel.client.get(f"/api/v1/comunidades/{torre}/personas/{persona[0]['id']}/portal?tenant_slug={slug}", headers=panel.auth)
         assert r.status_code == 200 and "/vecino/" in r.get_json()["url"]
+
+
+def test_invitaciones_al_portal(panel):
+    t = TenantProfile.query.order_by(TenantProfile.id).first()
+    torre = service.crear_comunidad(db.session, t.id, {"nombre": "Torre Invitaciones"}).id
+    service.cargar_unidades(db.session, t.id, torre, [{"codigo": "1A"}, {"codigo": "1B"}, {"codigo": "2A"}])
+    service.cargar_personas(db.session, t.id, torre, [{"nombre": "Ana Ejemplo", "unidad": "1A", "telefono": "5491155551001"},
+        {"nombre": "Ana Ejemplo", "unidad": "1B", "telefono": "5491155551001"}, {"nombre": "Beto Ejemplo", "unidad": "2A"}])
+    db.session.commit()
+    r = panel.client.get(f"/api/v1/comunidades/{torre}/portal/invitaciones?tenant_slug={t.slug}", headers=panel.auth).get_json()
+    assert len(r["invitaciones"]) == 1 and r["sin_telefono"] == 1
+    fila = r["invitaciones"][0]
+    assert fila["url"] in fila["mensaje"] and fila["mensaje"].startswith("Hola Ana: ya tenés tu portal de vecino de Torre Invitaciones")
