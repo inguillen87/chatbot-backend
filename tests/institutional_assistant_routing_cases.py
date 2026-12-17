@@ -30,7 +30,9 @@ class ExistingResponderCases:
                 self.assertEqual(response['botones'][0]['reply_code'],'9')
                 returned=maybe_handle_institutional_question('9',owner,session)
                 self.assertIn('Elegí una consulta.',returned['message_body'])
-                self.assertEqual(session.context_data['institutional_knowledge'],{'revision':state['revision'],'node_id':'start','reply_node_id':'start','reply_choices':{'1':'requirements'}})
+                # The menu shown just before stays readable by number for one more turn.
+                self.assertEqual(session.context_data['institutional_knowledge'],{'revision':state['revision'],'node_id':'start','reply_node_id':'start','reply_choices':{'1':'requirements'},
+                    'reply_previous':{'9':'start'},'reply_previous_node_id':'requirements'})
             self.assertEqual(AuditEvent.query.count(),audit_before)
 
     def test_text_whatsapp_codes_reject_stale_unknown_and_foreign_context(self):
@@ -86,7 +88,8 @@ class ExistingResponderCases:
         with self.app.app_context():
             client=self.login()
             bundle=sample(self.accounts['acceptance-a']['tenant_id'],'acceptance-a')
-            bundle['nodes']['start']['actions'][0]['code']='10'
+            first=bundle['nodes']['start']['actions'][0]
+            bundle['nodes']['start']['actions']=[{**first,'code':str(n),'label':'Opción '+str(n)} for n in range(1,10)]+[{**first,'code':'10'}]
             state=self.put(client,'import',None,bundle).get_json()
             state=self.put(client,'publish',state['revision']).get_json()
             db=self.app.extensions['sqlalchemy'].session
@@ -144,7 +147,8 @@ class ExistingResponderCases:
                     context['institutional_knowledge'].update(change)
                     session.context_data=context
                     self.assertEqual(maybe_handle_institutional_question('1\ufe0f\u20e3',owner,session)['fuente'],expected)
-                    self.assertEqual(session.context_data,context)
+                    # A number that is not on screen shows the real options again; a stale turn changes nothing.
+                    self.assertEqual(session.context_data,valid if expected.endswith('unknown_choice') else context)
                 for context in ({},{'institutional_knowledge':{'revision':state['revision'],'node_id':'start'}}):
                     session.context_data=context
                     self.assertEqual(maybe_handle_institutional_question('1\ufe0f\u20e3',owner,session)['fuente'],'institutional_knowledge_stale')
@@ -241,7 +245,15 @@ class ExistingResponderCases:
                 self.assertIn('*9*. Volver',requirements['text']['body'])
                 self.assertNotIn('*1*. Volver',requirements['text']['body'])
                 self.assertEqual(_resolve_whatsapp_menu_selection('9',session.context_data),(None,None))
-                self.assertEqual(maybe_handle_institutional_question('1',owner,session)['fuente'],'institutional_knowledge_unknown_choice')
+                # «1» is not in this answer, but it was the first option of the menu shown just before.
+                again=maybe_handle_institutional_question('1',owner,session)
+                self.assertEqual(again['fuente'],'institutional_knowledge')
+                self.assertIn('Respuesta institucional de prueba.',again['message_body'])
+                # A number that is in neither says so and shows the options: never «not in the sources».
+                missing=maybe_handle_institutional_question('7',owner,session)
+                self.assertEqual(missing['fuente'],'institutional_knowledge_unknown_choice')
+                self.assertEqual(missing['message_body'],'No tengo la opción 7 acá. Estas son las opciones:')
+                self.assertEqual([b['reply_code'] for b in missing['botones']],['9'])
                 self.assertIn('Elegí una consulta.',maybe_handle_institutional_question('9',owner,session)['message_body'])
 
     def test_hidden_duplicate_and_long_numeric_codes_cannot_select_a_target(self):
@@ -350,7 +362,7 @@ class ExistingResponderCases:
                         self.assertEqual(result['fuente'],'institutional_knowledge')
                         self.assertIn('Elegí una consulta.',result['message_body'])
                         self.assertEqual([(b['texto'],b['reply_code']) for b in result['botones']],[('Requisitos','1')])
-                        self.assertEqual(session.context_data['institutional_knowledge'],start)
+                        self.assertEqual(session.context_data['institutional_knowledge'],{**start,'reply_previous':{'9':'start'},'reply_previous_node_id':'requirements'})
                 session=SimpleNamespace(tenant_id=tenant.id,context_data={})
                 topic_result=maybe_handle_institutional_question('requisitos',owner,session)
                 self.assertIn('Respuesta institucional de prueba.',topic_result['message_body'])
@@ -362,7 +374,7 @@ class ExistingResponderCases:
                 self.assertIn('Respuesta institucional de prueba.',again['message_body'])
                 back=maybe_handle_institutional_question('Volver.',owner,session)
                 self.assertIn('Elegí una consulta.',back['message_body'])
-                self.assertEqual(session.context_data['institutional_knowledge'],start)
+                self.assertEqual(session.context_data['institutional_knowledge'],{**start,'reply_previous':{'9':'start'},'reply_previous_node_id':'requirements'})
             selector.assert_not_called()
 
     def test_web_answer_resolves_typed_navigation_with_the_same_canonical_nodes(self):
