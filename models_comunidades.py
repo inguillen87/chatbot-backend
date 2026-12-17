@@ -577,6 +577,25 @@ class ComunidadRegistro(db.Model):
     __table_args__ = (Index("ix_com_registros_tenant_comunidad", "tenant_id", "comunidad_id"),)
 
 
+class ComunidadPresupuesto(db.Model):
+    """One provider's quote for a work, so the community compares before deciding."""
+    __tablename__ = "com_presupuestos"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    obra_id = db.Column(db.Integer, db.ForeignKey("com_obras.id"), nullable=False)
+    proveedor = db.Column(db.String(120), nullable=False)
+    importe = db.Column(db.Numeric(14, 2), nullable=False)
+    plazo_dias = db.Column(db.Integer, nullable=True)
+    garantia_meses = db.Column(db.Integer, nullable=True)
+    detalle = db.Column(db.String(300), nullable=True)
+    elegido = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    __table_args__ = (Index("ix_com_presupuestos_tenant_obra", "tenant_id", "obra_id"),)
+
+
 class ComunidadPropuesta(db.Model):
     """An idea a neighbour puts forward for the community; others back it and the administration answers."""
     __tablename__ = "com_propuestas"
@@ -619,4 +638,4 @@ TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__tab
           ComunidadPlanPago.__table__, ComunidadObra.__table__, ComunidadPublicacion.__table__, ComunidadOficio.__table__,
           ComunidadDocumento.__table__, ComunidadEvento.__table__,
           ComunidadVencimiento.__table__, ComunidadRegistro.__table__,
-          ComunidadPropuesta.__table__, ComunidadApoyo.__table__)
+          ComunidadPropuesta.__table__, ComunidadApoyo.__table__, ComunidadPresupuesto.__table__)

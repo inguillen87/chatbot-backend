@@ -1015,6 +1015,31 @@ def crear_obra(current_user, comunidad_id, actor_principal=None):
                  lambda t: obras.crear(db.session, t, comunidad_id, _body(), autor_id=getattr(current_user, "id", None)))
 
 
+@comunidades_bp.post("/<int:comunidad_id>/obras/<int:obra_id>/presupuestos")
+@token_requerido
+def obra_presupuesto(current_user, comunidad_id, obra_id, actor_principal=None):
+    from services import comunidades_presupuestos as presupuestos
+    data = _body()
+    return _vida(current_user, actor_principal, lambda t: presupuestos.agregar(db.session, t, comunidad_id, obra_id, data))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/obras/<int:obra_id>/presupuestos/votar")
+@token_requerido
+def obra_presupuestos_votar(current_user, comunidad_id, obra_id, actor_principal=None):
+    from services import comunidades_presupuestos as presupuestos
+    return _vida(current_user, actor_principal, lambda t: presupuestos.votar(db.session, t, comunidad_id, obra_id))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/obras/<int:obra_id>/presupuestos/<int:presupuesto_id>/<accion>")
+@token_requerido
+def obra_presupuesto_accion(current_user, comunidad_id, obra_id, presupuesto_id, accion, actor_principal=None):
+    from services import comunidades_presupuestos as presupuestos
+    if accion not in ("elegir", "quitar"):
+        return _error("presupuesto_campo_invalido", 400)
+    obrar = presupuestos.elegir if accion == "elegir" else presupuestos.quitar
+    return _vida(current_user, actor_principal, lambda t: obrar(db.session, t, comunidad_id, obra_id, presupuesto_id))
+
+
 @comunidades_bp.post("/<int:comunidad_id>/obras/<int:obra_id>/novedades")
 @token_requerido
 def avanzar_obra(current_user, comunidad_id, obra_id, actor_principal=None):

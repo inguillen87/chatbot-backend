@@ -47,9 +47,10 @@ def _obra(session, tenant_id, comunidad_id, obra_id, *, bloquear=False) -> Comun
     return row
 
 
-def vista(row: ComunidadObra, *, pregunta: str | None = None) -> dict:
+def vista(row: ComunidadObra, *, pregunta: str | None = None, presupuestos: list | None = None) -> dict:
     fotos = row.fotos or []
-    return {"id": row.id, "titulo": row.titulo, "descripcion": row.descripcion, "estado": row.estado,
+    return {"presupuestos": presupuestos or [],
+            "id": row.id, "titulo": row.titulo, "descripcion": row.descripcion, "estado": row.estado,
             "estado_texto": ESTADOS.get(row.estado, row.estado), "avance": row.avance,
             "presupuesto": None if row.presupuesto is None else str(row.presupuesto), "proveedor": row.proveedor,
             "votacion_id": row.votacion_id, "decidida_en": pregunta,
@@ -75,7 +76,10 @@ def obras(session, tenant_id: int, comunidad_id: int, *, limite: int = 30) -> li
         ComunidadObra.comunidad_id == comunidad_id).order_by(ComunidadObra.updated_at.desc()).limit(limite)).all()
     orden = {"en_curso": 0, "planificada": 1, "suspendida": 2, "terminada": 3}
     preguntas = _preguntas(session, tenant_id, rows)
-    return [vista(r, pregunta=preguntas.get(r.votacion_id)) for r in sorted(rows, key=lambda r: orden.get(r.estado, 9))]
+    from services.comunidades_presupuestos import de_obras
+    quotes = de_obras(session, tenant_id, [r.id for r in rows])
+    return [vista(r, pregunta=preguntas.get(r.votacion_id), presupuestos=quotes.get(r.id))
+            for r in sorted(rows, key=lambda r: orden.get(r.estado, 9))]
 
 
 def crear(session, tenant_id: int, comunidad_id: int, data: dict, *, autor_id=None) -> dict:
