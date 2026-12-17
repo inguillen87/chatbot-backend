@@ -596,6 +596,43 @@ class ComunidadPresupuesto(db.Model):
     __table_args__ = (Index("ix_com_presupuestos_tenant_obra", "tenant_id", "obra_id"),)
 
 
+class ComunidadBeneficio(db.Model):
+    """Something a neighbourhood shop offers in exchange for participation points."""
+    __tablename__ = "com_beneficios"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    comercio = db.Column(db.String(120), nullable=False)
+    titulo = db.Column(db.String(120), nullable=False)
+    detalle = db.Column(db.String(300), nullable=True)
+    puntos = db.Column(db.Integer, nullable=False)
+    cupo = db.Column(db.Integer, nullable=True)
+    vence = db.Column(db.Date, nullable=True)
+    estado = db.Column(db.String(20), nullable=False, default="activo")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    __table_args__ = (Index("ix_com_beneficios_tenant_comunidad", "tenant_id", "comunidad_id"),)
+
+
+class ComunidadCanje(db.Model):
+    """One unit exchanging points for a benefit; the shop honours it with the code."""
+    __tablename__ = "com_canjes"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    beneficio_id = db.Column(db.Integer, db.ForeignKey("com_beneficios.id"), nullable=False)
+    unidad_id = db.Column(db.Integer, db.ForeignKey("com_unidades.id"), nullable=False)
+    puntos = db.Column(db.Integer, nullable=False)
+    estado = db.Column(db.String(20), nullable=False, default="pendiente")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+    usado_en = db.Column(db.DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (Index("ix_com_canjes_tenant_comunidad", "tenant_id", "comunidad_id"),
+                      Index("ix_com_canjes_unidad", "tenant_id", "unidad_id"))
+
+
 class ComunidadPropuesta(db.Model):
     """An idea a neighbour puts forward for the community; others back it and the administration answers."""
     __tablename__ = "com_propuestas"
@@ -638,4 +675,5 @@ TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__tab
           ComunidadPlanPago.__table__, ComunidadObra.__table__, ComunidadPublicacion.__table__, ComunidadOficio.__table__,
           ComunidadDocumento.__table__, ComunidadEvento.__table__,
           ComunidadVencimiento.__table__, ComunidadRegistro.__table__,
-          ComunidadPropuesta.__table__, ComunidadApoyo.__table__, ComunidadPresupuesto.__table__)
+          ComunidadPropuesta.__table__, ComunidadApoyo.__table__, ComunidadPresupuesto.__table__,
+          ComunidadBeneficio.__table__, ComunidadCanje.__table__)

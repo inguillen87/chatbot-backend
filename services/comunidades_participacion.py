@@ -141,8 +141,12 @@ def participacion(session, tenant_id: int, comunidad_id: int, unidad_id: int, *,
     actos = _actos(session, tenant_id, comunidad_id, hoy, unidad_id)
     total = sum(REGLAS[tipo]["puntos"] for _, tipo, _, _ in actos)
     movimientos = sorted(actos, key=lambda a: _dia(a[2]), reverse=True)[:15]
+    from services.comunidades_beneficios import gastados
+    canjeados = gastados(session, tenant_id, unidad_id, hoy)
     return {
         "total": total,
+        "canjeados": canjeados,
+        "disponibles": max(0, total - canjeados),
         "nivel": _nivel(total),
         "medallas": _medallas(actos, saldo),
         "movimientos": [{"fecha": _dia(f).isoformat(), "tipo": tipo, "puntos": REGLAS[tipo]["puntos"],

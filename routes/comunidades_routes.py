@@ -741,6 +741,46 @@ def ingreso_visita_por_codigo(current_user, comunidad_id, actor_principal=None):
     return _vida(current_user, actor_principal, lambda t: vida.ingreso_por_codigo(db.session, t, comunidad_id, data.get("codigo")))
 
 
+@comunidades_bp.post("/vecino/<token>/beneficios/<int:beneficio_id>/canje")
+def portal_canjear(token, beneficio_id):
+    from services.comunidades_portal import canjear
+    return _publica(*_run(lambda: canjear(db.session, token, beneficio_id, _body()), commit=True))
+
+
+@comunidades_bp.get("/<int:comunidad_id>/beneficios")
+@token_requerido
+def beneficios_panel(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_beneficios as beneficios
+    return _vida(current_user, actor_principal, lambda t: {
+        "beneficios": beneficios.de_comunidad(db.session, t, comunidad_id, panel=True),
+        "canjes": beneficios.canjes_panel(db.session, t, comunidad_id)}, write=False)
+
+
+@comunidades_bp.post("/<int:comunidad_id>/beneficios")
+@token_requerido
+def beneficio_crear(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_beneficios as beneficios
+    data = _body()
+    return _vida(current_user, actor_principal, lambda t: beneficios.crear(db.session, t, comunidad_id, data))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/beneficios/canjes/usar")
+@token_requerido
+def beneficio_usar(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_beneficios as beneficios
+    data = _body()
+    if not isinstance(data, dict) or set(data) - {"codigo"}:
+        return _error("canje_codigo_invalido", 400)
+    return _vida(current_user, actor_principal, lambda t: beneficios.usar(db.session, t, comunidad_id, data.get("codigo")))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/beneficios/<int:beneficio_id>/<accion>")
+@token_requerido
+def beneficio_cambiar(current_user, comunidad_id, beneficio_id, accion, actor_principal=None):
+    from services import comunidades_beneficios as beneficios
+    return _vida(current_user, actor_principal, lambda t: beneficios.cambiar(db.session, t, comunidad_id, beneficio_id, accion))
+
+
 @comunidades_bp.post("/vecino/<token>/propuestas")
 def portal_proponer(token):
     from services.comunidades_portal import proponer
