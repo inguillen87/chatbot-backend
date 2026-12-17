@@ -314,6 +314,10 @@ def _responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entra
             lineas.append(f"{e['emoji']} {dia.day} de {MESES[dia.month - 1]}, {e['hora']} h: {e['titulo']}" + (f" ({e['lugar']})" if e["lugar"] else ""))
         return fin([_msg("Lo que viene en tu comunidad:\n" + "\n".join(lineas) + "\n\nDesde tu portal lo sumás a tu calendario.",
                          (("vecino_portal", "Mi portal"),) + MENU[:2])])
+    if intencion == "vecino_agendar":
+        # Without the agenda form published, the same three things go step by step in the chat.
+        return fin([_msg("¿Qué querés agendar? Las actividades con cupo están en tu portal.",
+                         (("vecino_reservar", "Reservar un espacio"), ("vecino_visita", "Autorizar una visita"), ("vecino_portal", "Mi portal")))])
     if intencion == "vecino_perdidos":
         return fin([_msg("En tu portal, en el mercado vecinal, publicás lo que perdiste o lo que encontraste: con foto, "
                          "dónde y cuándo. Lo ven tus vecinos y te escriben por WhatsApp si lo tienen. 🔎\n"
@@ -600,6 +604,12 @@ def responder_flow(session, tenant_id: int, comunidad_id: int, unidad_id: int, d
             accion = "actividad"
         elif "espacio" in datos:
             accion = "reserva"
+        elif "monto" in datos:
+            accion = "pago"
+        elif "titulo" in datos:
+            accion = "idea"
+        elif "opcion" in datos:
+            accion = "voto"
     try:
         if accion == "actividad":
             from services import comunidades_actividades as actividades
@@ -626,6 +636,49 @@ def responder_flow(session, tenant_id: int, comunidad_id: int, unidad_id: int, d
                 return fin(f"«{vista['nombre']}» está completa: {quien} quedó en lista de espera, en el puesto {mia['puesto']}. "
                            "Si se libera un lugar, entra solo. ⏳")
             return fin(f"Listo: {quien} queda anotado en «{vista['nombre']}»" + (f" ({vista['horario']})" if vista.get("horario") else "") + ". 🙌")
+        if accion == "pago":
+            # A person in the administration imputes it: a form never marks a payment by itself.
+            monto = re.sub(r"[^0-9.,]", "", str(datos.get("monto") or ""))[:20]
+            dia = date.fromisoformat(str(datos.get("fecha")))
+            if not monto or dia > hoy:
+                return fin("Faltó el monto o la fecha del pago. Abrí el formulario de nuevo y completalo.")
+            medio = {"transferencia": "transferencia", "efectivo": "efectivo", "debito": "débito o billetera"}.get(str(datos.get("medio")), "otro medio")
+            referencia = " ".join(str(datos.get("referencia") or "").split())[:60]
+            texto = f"Pago avisado por formulario: $ {monto} el {dia.strftime('%d/%m/%Y')} por {medio}." + (f" Operación: {referencia}." if referencia else "")
+            hecho = responder(session, tenant_id, comunidad_id, unidad_id, texto, {"paso": "comprobante"}, simular=simular, hoy=hoy,
+                              registrar_reclamo=registrar_reclamo)
+            hecho["mensajes"].append(_msg("Si tenés la foto del comprobante, mandala por acá y la sumo."))
+            return hecho
+        if accion == "idea":
+            from services import comunidades_propuestas as propuestas
+            titulo = " ".join(str(datos.get("titulo") or "").split())
+            if len(titulo) < 5:
+                return fin("Faltó contar la idea. Escribila en una frase y la publico.")
+            if simular:
+                return fin(f"Listo: «{titulo[:120]}» ya está publicada para que los vecinos la apoyen.{nota}")
+            try:
+                vista_idea = propuestas.proponer(session, tenant_id, comunidad_id, unidad_id, {"titulo": titulo[:120],
+                    **({"detalle": str(datos["detalle"])[:1000]} if str(datos.get("detalle") or "").strip() else {})})
+            except ComunidadError as exc:
+                if exc.code == "propuesta_demasiadas":
+                    return fin("Ya tenés tres ideas abiertas. Cuando la administración responda alguna, podés sumar otra.")
+                raise
+            return fin(f"Listo: «{vista_idea['titulo']}» ya está publicada. Necesita {vista_idea['meta']} apoyos para que la administración "
+                       "tenga que responderla. 💡")
+        if accion == "voto":
+            # The option id carries its vote («12-0»): an answer never lands on another vote.
+            votacion_id, _, indice = str(datos.get("opcion") or "").partition("-")
+            if simular:
+                return fin(f"Tu voto quedó registrado.{nota}")
+            try:
+                hecho = vida.votar(session, tenant_id, comunidad_id, int(votacion_id), {"unidad_id": unidad_id, "opcion": int(indice)}, origen="canal")
+            except ComunidadError as exc:
+                if exc.code == "votacion_cerrada":
+                    return fin("Esa votación ya cerró. Te aviso cuando haya otra.")
+                raise
+            elegido = hecho["votacion"]["opciones"][int(indice)]["texto"]
+            elegido = elegido.get("texto") if isinstance(elegido, dict) else elegido
+            return fin(f"Voto registrado en «{hecho['votacion']['pregunta']}»: {elegido}. Podés cambiarlo mientras siga abierta. 🗳️")
         if accion == "visita":
             nombre = " ".join(str(datos.get("nombre") or "").split())[:120]
             dia = date.fromisoformat(str(datos.get("fecha")))
