@@ -781,6 +781,48 @@ def beneficio_cambiar(current_user, comunidad_id, beneficio_id, accion, actor_pr
     return _vida(current_user, actor_principal, lambda t: beneficios.cambiar(db.session, t, comunidad_id, beneficio_id, accion))
 
 
+@comunidades_bp.post("/vecino/<token>/actividades/<int:actividad_id>/inscripcion")
+def portal_inscribir(token, actividad_id):
+    from services.comunidades_portal import inscribir
+    return _publica(*_run(lambda: inscribir(db.session, token, actividad_id, _body()), commit=True))
+
+
+@comunidades_bp.post("/vecino/<token>/actividades/<int:actividad_id>/inscripcion/<int:inscripcion_id>/baja")
+def portal_baja_actividad(token, actividad_id, inscripcion_id):
+    from services.comunidades_portal import baja_actividad
+    return _publica(*_run(lambda: baja_actividad(db.session, token, actividad_id, inscripcion_id, _body()), commit=True))
+
+
+@comunidades_bp.get("/<int:comunidad_id>/actividades")
+@token_requerido
+def actividades_panel(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_actividades as actividades
+    return _vida(current_user, actor_principal, lambda t: {"actividades": actividades.de_comunidad(db.session, t, comunidad_id, panel=True)},
+                 write=False)
+
+
+@comunidades_bp.post("/<int:comunidad_id>/actividades")
+@token_requerido
+def actividad_crear(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_actividades as actividades
+    data = _body()
+    return _vida(current_user, actor_principal, lambda t: actividades.crear(db.session, t, comunidad_id, data))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/actividades/<int:actividad_id>/inscripciones/<int:inscripcion_id>/baja")
+@token_requerido
+def actividad_baja(current_user, comunidad_id, actividad_id, inscripcion_id, actor_principal=None):
+    from services import comunidades_actividades as actividades
+    return _vida(current_user, actor_principal, lambda t: actividades.baja(db.session, t, comunidad_id, actividad_id, inscripcion_id))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/actividades/<int:actividad_id>/<accion>")
+@token_requerido
+def actividad_cambiar(current_user, comunidad_id, actividad_id, accion, actor_principal=None):
+    from services import comunidades_actividades as actividades
+    return _vida(current_user, actor_principal, lambda t: actividades.cambiar(db.session, t, comunidad_id, actividad_id, accion))
+
+
 @comunidades_bp.post("/vecino/<token>/propuestas")
 def portal_proponer(token):
     from services.comunidades_portal import proponer

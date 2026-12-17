@@ -71,6 +71,7 @@ def _lugar(session, tenant_id: int, item: dict, hoy: date) -> dict:
     from services.comunidades_porteria import datos as datos_comunidad, texto_como_pagar
     from services.comunidades_operacion import CERRADOS
     from services.comunidades_vecino import vista
+    from services import comunidades_actividades as actividades
     from services import comunidades_beneficios as beneficios
     from services.comunidades_propuestas import de_comunidad as propuestas_de
     from services.comunidades_vida import reservas, visitas_de_unidad as visitas_de, votaciones
@@ -126,6 +127,7 @@ def _lugar(session, tenant_id: int, item: dict, hoy: date) -> dict:
         "registros": registros_de(session, tenant_id, u),
         "visitas": visitas_de(session, tenant_id, u, hoy=hoy),
         "propuestas": propuestas_de(session, tenant_id, c, unidad_id=u),
+        "actividades": actividades.de_comunidad(session, tenant_id, c, unidad_id=u),
         "beneficios": beneficios.de_comunidad(session, tenant_id, c, hoy=hoy),
         "canjes": beneficios.canjes_de_unidad(session, tenant_id, u),
         "documentos": documentos_de(session, tenant_id, c, solo_vecinos=True)[:20],
@@ -261,6 +263,25 @@ def canjear(session, valor, beneficio_id: int, data) -> dict:
     tenant_id, item = _mi_lugar(session, valor, data)
     hecho = beneficios.canjear(session, tenant_id, item["comunidad_id"], item["unidad_id"], beneficio_id)
     return {"canje": hecho, "lugar": _lugar(session, tenant_id, item, hoy_local())}
+
+
+def inscribir(session, valor, actividad_id: int, data) -> dict:
+    """A neighbour signs up someone of their own unit (by default, themselves) for an activity."""
+    from services import comunidades_actividades as actividades
+    if not isinstance(data, dict) or set(data) - {"comunidad_id", "nombre"}:
+        raise ComunidadError("portal_campo_invalido")
+    tenant_id, item = _mi_lugar(session, valor, data)
+    return {"actividad": actividades.inscribir(session, tenant_id, item["comunidad_id"], item["unidad_id"], actividad_id,
+                                                data.get("nombre") or item.get("nombre"))}
+
+
+def baja_actividad(session, valor, actividad_id: int, inscripcion_id: int, data) -> dict:
+    from services import comunidades_actividades as actividades
+    if not isinstance(data, dict) or set(data) - {"comunidad_id"}:
+        raise ComunidadError("portal_campo_invalido")
+    tenant_id, item = _mi_lugar(session, valor, data)
+    return {"actividad": actividades.baja(session, tenant_id, item["comunidad_id"], actividad_id, inscripcion_id,
+                                          unidad_id=item["unidad_id"])["actividad"]}
 
 
 MAX_VISITAS_PENDIENTES = 15

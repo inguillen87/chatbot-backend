@@ -633,6 +633,43 @@ class ComunidadCanje(db.Model):
                       Index("ix_com_canjes_unidad", "tenant_id", "unidad_id"))
 
 
+class ComunidadActividad(db.Model):
+    """A class or activity people sign up for: football school, yoga in the common room, a workshop."""
+    __tablename__ = "com_actividades"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    nombre = db.Column(db.String(120), nullable=False)
+    detalle = db.Column(db.String(300), nullable=True)
+    horario = db.Column(db.String(120), nullable=True)
+    lugar = db.Column(db.String(120), nullable=True)
+    a_cargo = db.Column(db.String(120), nullable=True)
+    cupo = db.Column(db.Integer, nullable=True)
+    cuota = db.Column(db.Numeric(14, 2), nullable=True)
+    estado = db.Column(db.String(20), nullable=False, default="activa")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    __table_args__ = (Index("ix_com_actividades_tenant_comunidad", "tenant_id", "comunidad_id"),)
+
+
+class ComunidadInscripcion(db.Model):
+    """One person of a unit signed up for an activity (or waiting for a place)."""
+    __tablename__ = "com_inscripciones"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    actividad_id = db.Column(db.Integer, db.ForeignKey("com_actividades.id"), nullable=False)
+    unidad_id = db.Column(db.Integer, db.ForeignKey("com_unidades.id"), nullable=False)
+    nombre = db.Column(db.String(120), nullable=False)
+    estado = db.Column(db.String(20), nullable=False, default="inscripta")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    __table_args__ = (Index("ix_com_inscripciones_tenant_actividad", "tenant_id", "actividad_id"),
+                      Index("ix_com_inscripciones_unidad", "tenant_id", "unidad_id"))
+
+
 class ComunidadPropuesta(db.Model):
     """An idea a neighbour puts forward for the community; others back it and the administration answers."""
     __tablename__ = "com_propuestas"
@@ -676,4 +713,5 @@ TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__tab
           ComunidadDocumento.__table__, ComunidadEvento.__table__,
           ComunidadVencimiento.__table__, ComunidadRegistro.__table__,
           ComunidadPropuesta.__table__, ComunidadApoyo.__table__, ComunidadPresupuesto.__table__,
-          ComunidadBeneficio.__table__, ComunidadCanje.__table__)
+          ComunidadBeneficio.__table__, ComunidadCanje.__table__,
+          ComunidadActividad.__table__, ComunidadInscripcion.__table__)
