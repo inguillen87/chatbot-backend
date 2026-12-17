@@ -52,6 +52,81 @@ def guardar_flow_agenda(session, tenant, data) -> dict:
     return {"agenda": flows["agenda"]}
 
 
+NOMBRE_FLOW_AGENDA = "chatboc_comunidades_agenda_v1"
+_BLOQUEOS = {"waba": "Esta organización todavía no tiene un número de WhatsApp conectado con su cuenta de Meta.",
+             "token": "Falta el permiso del servidor para administrar formularios en esa cuenta de Meta."}
+
+
+def _waba(tenant_id: int) -> str:
+    from models import ProviderSender
+    for sender in ProviderSender.query.filter_by(tenant_id=tenant_id, channel="whatsapp").order_by(ProviderSender.updated_at.desc()).all():
+        if str(sender.waba_id or "").strip():
+            return str(sender.waba_id).strip()
+    return ""
+
+
+def estado_publicacion(tenant, app_config) -> dict:
+    """Whether the server can publish the agenda Flow for this organization by itself, and if not, why (no secrets)."""
+    from services.meta_flow_management import resolve_meta_graph_credentials
+    waba = _waba(tenant.id)
+    if not waba:
+        return {"puede_publicar": False, "motivo": _BLOQUEOS["waba"]}
+    credenciales = resolve_meta_graph_credentials(waba_id=waba, app_config=app_config)
+    if not credenciales.ready or not credenciales.access_token:
+        return {"puede_publicar": False, "motivo": _BLOQUEOS["token"]}
+    return {"puede_publicar": True, "motivo": None}
+
+
+def publicar_flow_agenda(session, tenant, app_config) -> dict:
+    """Creates, uploads and publishes the agenda Flow in the organization's WhatsApp account, checks what Meta kept
+    is byte-for-byte ours, and turns it on. Running it again reuses the same Flow instead of creating another."""
+    import hashlib
+    from services.comunidades import ComunidadError
+    from services.comunidades_whatsapp_catalogo import FLOW_AGENDA
+    from services.meta_flow_json import canonical_flow_json
+    from services.meta_flow_management import MetaFlowGraphClient, MetaFlowManagementError, resolve_meta_graph_credentials
+    waba = _waba(tenant.id)
+    if not waba:
+        raise ComunidadError("flow_sin_whatsapp", 409)
+    credenciales = resolve_meta_graph_credentials(waba_id=waba, app_config=app_config)
+    if not credenciales.ready or not credenciales.access_token:
+        raise ComunidadError("flow_sin_permiso_meta", 409)
+    config = dict(tenant.configuracion) if isinstance(tenant.configuracion, dict) else {}
+    flows = dict(config.get(FLOWS_KEY)) if isinstance(config.get(FLOWS_KEY), dict) else {}
+    previo = flows.get("agenda") if isinstance(flows.get("agenda"), dict) else {}
+    huella = hashlib.sha256(canonical_flow_json(FLOW_AGENDA).encode("utf-8")).hexdigest()
+    # A Flow already created for this exact form (published, or left half-way by a failed attempt) is reused.
+    conocido = str(previo.get("flow_id") or "") if previo.get("huella") == huella and previo.get("waba") == waba else ""
+
+    def guardar(flow_id: str, publicado: bool, problema: str | None = None):
+        flows["agenda"] = {"enabled": publicado, "flow_id": flow_id, "draft": False, "huella": huella, "waba": waba,
+                           "publicado": publicado, **({"problema": problema[:300]} if problema else {})}
+        config[FLOWS_KEY] = flows
+        tenant.configuracion = config
+        flag_modified(tenant, "configuracion")
+        session.flush()
+
+    try:
+        hecho = MetaFlowGraphClient(credenciales).provision_and_publish(
+            flow_name=NOMBRE_FLOW_AGENDA, category="APPOINTMENT_BOOKING", document=FLOW_AGENDA, expected_sha256=huella,
+            endpoint_uri=None, meta_flow_id=conocido or None, publish=True)
+    except MetaFlowManagementError as exc:
+        creado = str(exc.details.get("meta_flow_id") or "") if isinstance(exc.details, dict) else ""
+        errores = exc.details.get("validation_errors") if isinstance(exc.details, dict) else None
+        detalle = "; ".join(str(e.get("message") or e.get("error") or e)[:160] for e in errores[:5] if isinstance(e, dict)) if isinstance(errores, list) else ""
+        if creado:
+            guardar(creado, False, detalle or exc.code)
+            session.commit()  # so the next attempt reuses this draft instead of creating another
+        raise ComunidadError("flow_meta_rechazo" if errores else "flow_meta_error", 502,
+                             ) from exc
+    flow_id = str(hecho["verification"].get("meta_flow_id") or conocido or "")
+    if not flow_id.isdigit():
+        raise ComunidadError("flow_meta_error", 502)
+    guardar(flow_id, True)
+    return {"agenda": {k: flows["agenda"][k] for k in ("enabled", "flow_id", "draft")}, "creado": bool(hecho.get("created")),
+            "publicado_ahora": bool(hecho.get("published_now"))}
+
+
 def _agenda_pedida(entrada: str, estado: dict) -> str | None:
     """Which agenda screen this message asks for, when it starts something new (never in the middle of a step)."""
     if estado.get("paso") or not entrada:

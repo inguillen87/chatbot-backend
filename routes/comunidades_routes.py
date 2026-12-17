@@ -547,7 +547,27 @@ def catalogo_whatsapp(current_user, actor_principal=None):
     tenant = db.session.get(TenantProfile, tenant_id)
     cfg = tenant.configuracion if tenant is not None and isinstance(tenant.configuracion, dict) else {}
     agenda = (cfg.get(FLOWS_KEY) or {}).get("agenda") if isinstance(cfg.get(FLOWS_KEY), dict) else None
-    return jsonify({"ok": True, **catalogo(), "agenda": agenda or {"enabled": False, "flow_id": "", "draft": False}})
+    from services.comunidades_meta import estado_publicacion
+    try:
+        publicacion = estado_publicacion(tenant, current_app.config) if tenant is not None else {"puede_publicar": False, "motivo": None}
+    except Exception:
+        publicacion = {"puede_publicar": False, "motivo": None}
+    visible = {k: (agenda or {}).get(k, v) for k, v in (("enabled", False), ("flow_id", ""), ("draft", False), ("problema", None))}
+    return jsonify({"ok": True, **catalogo(), "agenda": visible, "publicacion": publicacion})
+
+
+@comunidades_bp.post("/whatsapp/flows/agenda/publicar")
+@token_requerido
+def flow_agenda_publicar(current_user, actor_principal=None):
+    """Publishes the agenda Flow in the organization's WhatsApp account from the server and turns it on."""
+    from models import TenantProfile
+    from services.comunidades_meta import publicar_flow_agenda
+    tenant_id, denied = _context(current_user, actor_principal, write=True)
+    if denied:
+        return denied
+    if getattr(g, "comunidades_permitidas", None) is not None:
+        return _error("comunidades_no_autorizado", 403)
+    return _run(lambda: publicar_flow_agenda(db.session, db.session.get(TenantProfile, tenant_id), current_app.config), commit=True)
 
 
 @comunidades_bp.post("/whatsapp/flows/agenda")

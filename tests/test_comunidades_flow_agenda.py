@@ -89,3 +89,45 @@ def test_flow_agenda(panel):
         "¿Qué querés agendar?", "Reservar un espacio", "Actividades", "Autorizar una visita"]
     assert meta._agenda_pedida("quiero reservar el sum", {}) == "vecino_reservar" and meta._agenda_pedida("reservar", {"paso": "x"}) is None
     assert meta._agenda_pedida("quiero agendar algo", {}) == "vecino_agendar" and meta._agenda_pedida("cuánto debo", {}) is None
+
+
+def test_publicar_flow_agenda(panel, monkeypatch):
+    from models import ProviderSender
+    from services import meta_flow_management as gestion
+    t = TenantProfile.query.order_by(TenantProfile.id).first()
+    q = f"?tenant_slug={t.slug}"
+    url = f"/api/v1/comunidades/whatsapp/flows/agenda/publicar{q}"
+    catalogo_url = f"/api/v1/comunidades/whatsapp/catalogo{q}"
+    assert panel.client.get(catalogo_url, headers=panel.auth).get_json()["publicacion"]["puede_publicar"] is False
+    assert panel.client.post(url, headers=panel.auth).get_json()["reason_code"] == "flow_sin_whatsapp"
+    db.session.add(ProviderSender(tenant_id=t.id, channel="whatsapp", waba_id="123456789012345"))
+    db.session.commit()
+    assert panel.client.post(url, headers=panel.auth).get_json()["reason_code"] == "flow_sin_permiso_meta"
+
+    panel.app.config["META_GRAPH_ACCESS_TOKEN"] = "x" * 40
+    assert panel.client.get(catalogo_url, headers=panel.auth).get_json()["publicacion"] == {"puede_publicar": True, "motivo": None}
+    llamadas = []
+
+    def falla(self, **kw):
+        llamadas.append(kw)
+        raise gestion.MetaFlowManagementError("meta_flow_json_rejected", "x", status_code=422,
+                                              details={"meta_flow_id": "777000111", "validation_errors": [{"message": "Campo inválido"}]})
+    monkeypatch.setattr(gestion.MetaFlowGraphClient, "provision_and_publish", falla)
+    r = panel.client.post(url, headers=panel.auth)
+    assert r.status_code == 502 and r.get_json()["reason_code"] == "flow_meta_rechazo"
+    visto = panel.client.get(catalogo_url, headers=panel.auth).get_json()["agenda"]
+    assert visto["enabled"] is False and visto["flow_id"] == "777000111" and visto["problema"] == "Campo inválido"
+    db.session.refresh(t)
+    assert meta.flow_agenda(t) is None
+
+    def anda(self, **kw):
+        llamadas.append(kw)
+        return {"created": False, "published_now": True, "verification": {"verified": True, "meta_flow_id": kw["meta_flow_id"]}}
+    monkeypatch.setattr(gestion.MetaFlowGraphClient, "provision_and_publish", anda)
+    r = panel.client.post(url, headers=panel.auth)
+    assert r.status_code == 201 and r.get_json()["agenda"] == {"enabled": True, "flow_id": "777000111", "draft": False}
+    assert llamadas[0]["meta_flow_id"] is None and llamadas[1]["meta_flow_id"] == "777000111"  # the half-made draft is reused
+    assert llamadas[1]["category"] == "APPOINTMENT_BOOKING" and llamadas[1]["endpoint_uri"] is None
+    db.session.refresh(t)
+    assert meta.flow_agenda(t) == {"flow_id": "777000111", "draft": False}
+    assert "problema" not in t.configuracion[meta.FLOWS_KEY]["agenda"]
