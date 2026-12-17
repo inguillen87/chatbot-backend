@@ -650,7 +650,7 @@ def short_menu(buttons, context):
     options = numbered_options([b for b in buttons or () if isinstance(b, dict)
                                 and str(b.get("action_id", "")).startswith("knowledge:")], plain=plain)
     return ("Temas:\n" + options + "\n\nRespondé con el número o escribí tu consulta. "
-            "Escribí ACCESIBILIDAD para las opciones de lectura y audio.")
+            "Escribí ACCESIBILIDAD para las opciones de lectura y audio.\n" + city_line(context))
 
 
 def accessibility_options(context):
@@ -959,6 +959,67 @@ def _locality_contact(tenant, context):
     return {"action_id": "knowledge:" + state["revision"][:16] + ":" + target, "texto": "Contacto de " + place, "node_id": target}
 
 
+CITY_PENDING = "city_pending"
+CITY_WORDS = {"ciudad", "cambiar ciudad", "cambiar de ciudad", "otra ciudad", "mi ciudad", "elegir ciudad", "elegir mi ciudad"}
+CITY_HINT = "Para elegir o cambiar tu ciudad, escribí CIUDAD."
+
+
+def bundle_has_places(tenant):
+    try:
+        state = read_state(tenant, public=True)
+    except ContentError:
+        return False
+    return bool(state and state["bundle"].get("localities"))
+
+
+def city_line(context):
+    """What the menu says about the city of this conversation: which one it is and how to change it."""
+    place = _locality(context)
+    return ("Consultando desde: " + place + ". Para cambiarla, escribí CIUDAD.") if place else CITY_HINT
+
+
+def _city_choice(event, context, tenant):
+    """CIUDAD: the city is chosen with one tap (or its number or name) and can be changed at any time.
+
+    UX review, 16/12: the city chosen was not used, and nothing said how to choose or change it."""
+    try:
+        state = read_state(tenant, public=True)
+    except ContentError:
+        return None
+    places = [item["label"] for item in (state["bundle"].get("localities") or [])] if state else []
+    if not places:
+        return None
+    context = context if isinstance(context, dict) else {}
+    selection = getattr(event, "selection", None) if event.content_type == "interactive" else None
+    words = _command_words(event.text) if event.content_type == "text" else ""
+    chosen = None
+    if isinstance(selection, str) and selection.startswith("city:"):
+        index = selection[5:]
+        chosen = places[int(index) - 1] if index.isdigit() and 1 <= int(index) <= len(places) else None
+        if chosen is None:
+            return "Esa ciudad ya no está en la lista. Escribí CIUDAD para elegirla de nuevo.", clear_source_scope(context), None, ()
+    elif context.get(CITY_PENDING) and words:
+        chosen = (places[int(words) - 1] if words.isdigit() and 1 <= int(words) <= len(places)
+                  else next((place for place in places if _command_words(place) == words), None))
+    if chosen is not None:
+        following = {key: value for key, value in context.items() if key != CITY_PENDING}
+        knowledge = following.get("institutional_knowledge")
+        following["institutional_knowledge"] = {**(knowledge if isinstance(knowledge, dict) else {}), "locality": chosen}
+        from dataclasses import replace
+        body, menu_context, revision, buttons = _answer(replace(event, content_type="text", text="menu", selection=None), following)
+        if isinstance(menu_context, dict):
+            current = menu_context.get("institutional_knowledge")
+            menu_context["institutional_knowledge"] = {**(current if isinstance(current, dict) else {}), "locality": chosen}
+        return "Listo: te muestro primero lo de " + chosen + ".\n\n" + body, menu_context, revision, buttons
+    if words in CITY_WORDS:
+        lines = ["¿Desde qué ciudad consultás? Así te muestro primero lo de tu ciudad."]
+        lines += [str(index) + ". " + place for index, place in enumerate(places, 1)]
+        lines += ["", "Respondé con el número o el nombre."]
+        rows = tuple({"action_id": "city:" + str(index), "texto": place} for index, place in enumerate(places, 1))
+        return "\n".join(lines), {**clear_source_scope(context), CITY_PENDING: True}, None, rows
+    return None
+
+
 def _answer(event, context, *, audio_text=None):
     tenant = db.session.get(TenantProfile, TENANT_ID)
     if tenant is None or tenant.slug != TENANT_SLUG or tenant.is_active is not True:
@@ -973,6 +1034,9 @@ def _answer(event, context, *, audio_text=None):
     news = _news_consent(event, context)
     if news is not None:
         return news
+    city = _city_choice(event, context, tenant)
+    if city is not None:
+        return city
     if event.content_type == "location":
         next_context = clear_source_scope(context)
         # The pin only chooses the city of this conversation. Coordinates are
@@ -1094,6 +1158,8 @@ def _answer(event, context, *, audio_text=None):
         if buttons and all(isinstance(choice, dict) and "action_id" in choice for choice in buttons) \
                 and len(buttons) + len(extra) <= 10:
             buttons = [*buttons, *extra]
+        if bundle_has_places(tenant) and len(body) + len(city_line(context)) + 2 <= (1024 if len(body) <= 1024 else 4096):
+            body += "\n\n" + city_line(context)
     if (current_app.config.get(NEWS_FLAG) is True and isinstance(question, str)
             and question.strip().casefold() in {"menu", "menú", "inicio"}
             and len(body) + len(NEWS_HINT) + 2 <= (1024 if len(body) <= 1024 else 4096)):
@@ -1191,15 +1257,24 @@ def _reply_payload(recipient, body, buttons, revision):
                 draft=current_app.config.get("META_TDF_SANDBOX_FLOW_DRAFT") is True)
         except cloud.MetaContractError:
             return cloud.text_payload(recipient=recipient, body=body)
+    cities = bool(buttons) and all(isinstance(choice, dict) and str(choice.get("action_id", "")).startswith("city:")
+                                   for choice in buttons)
+    if cities and len(buttons) <= 3 and len(body) <= 1024:
+        # Up to three cities: buttons that are on screen, one tap, nothing to open.
+        try:
+            return cloud.reply_buttons_payload(recipient=recipient, body=body, buttons=tuple(
+                (choice["action_id"], short_label(choice["texto"], 20)) for choice in buttons))
+        except cloud.MetaContractError:
+            pass  # the list below, or the numbered text, offers the same cities
     rows, titles = [], set()
-    only_preferences = bool(buttons) and all(isinstance(choice, dict) and choice.get("action_id") in PREF_ACTIONS
-                                             for choice in buttons)
+    only_preferences = bool(buttons) and all(isinstance(choice, dict) and (
+        choice.get("action_id") in PREF_ACTIONS or str(choice.get("action_id", "")).startswith("city:")) for choice in buttons)
     if (revision or only_preferences) and 0 < len(buttons) <= 10 and len(body) <= 1024:
         for choice in buttons:
             action, label = choice.get("action_id"), choice.get("texto")
             if (not isinstance(action, str)
                     or not ((revision and action.startswith("knowledge:" + revision[:16] + ":"))
-                            or action in PREF_ACTIONS)
+                            or action in PREF_ACTIONS or (cities and action.startswith("city:")))
                     or not isinstance(label, str) or not label.strip()):
                 return cloud.text_payload(recipient=recipient, body=body)
             label = " ".join(label.split())
