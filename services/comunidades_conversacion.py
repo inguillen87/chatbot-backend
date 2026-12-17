@@ -589,8 +589,43 @@ def responder_flow(session, tenant_id: int, comunidad_id: int, unidad_id: int, d
     hoy = hoy or hoy_local()
     nota = NOTA if simular else ""
     fin = lambda texto, derivar=False: {"mensajes": [_msg(texto, MENU)], "estado": {}, "derivar": derivar}
-    accion = str((datos or {}).get("accion") or "")
+    datos = dict(datos or {})
+    accion = str(datos.get("accion") or "")
+    if not accion:
+        # The agenda Flow sends only what was typed; which screen it came from tells what to do.
+        if datos.get("visita_nombre") or datos.get("visita_fecha"):
+            accion = "visita"
+            datos.update(nombre=datos.get("visita_nombre"), fecha=datos.get("visita_fecha"), nota=datos.get("visita_nota"))
+        elif "actividad" in datos:
+            accion = "actividad"
+        elif "espacio" in datos:
+            accion = "reserva"
     try:
+        if accion == "actividad":
+            from services import comunidades_actividades as actividades
+            if str(datos.get("actividad")) == "0":
+                return fin("Todavía no hay actividades publicadas. Cuando la administración sume una, te va a aparecer en la agenda.")
+            quien = " ".join(str(datos.get("quien") or "").split())[:120]
+            if not quien:
+                from sqlalchemy import select
+                from models_comunidades import ComunidadPersona
+                quien = session.scalar(select(ComunidadPersona.nombre).where(ComunidadPersona.tenant_id == tenant_id,
+                    ComunidadPersona.unidad_id == unidad_id).order_by(ComunidadPersona.id)) or "Vecino"
+            if simular:
+                return fin(f"Listo: {quien} queda anotado.{nota}")
+            try:
+                vista = actividades.inscribir(session, tenant_id, comunidad_id, unidad_id, int(datos.get("actividad")), quien)
+            except ComunidadError as exc:
+                if exc.code == "inscripcion_repetida":
+                    return fin(f"{quien} ya estaba anotado en esa actividad. 👍")
+                if exc.code == "actividad_pausada":
+                    return fin("Esa actividad no está tomando inscripciones por ahora.")
+                raise
+            mia = vista["mias"][-1]
+            if mia["estado"] == "espera":
+                return fin(f"«{vista['nombre']}» está completa: {quien} quedó en lista de espera, en el puesto {mia['puesto']}. "
+                           "Si se libera un lugar, entra solo. ⏳")
+            return fin(f"Listo: {quien} queda anotado en «{vista['nombre']}»" + (f" ({vista['horario']})" if vista.get("horario") else "") + ". 🙌")
         if accion == "visita":
             nombre = " ".join(str(datos.get("nombre") or "").split())[:120]
             dia = date.fromisoformat(str(datos.get("fecha")))
@@ -600,16 +635,34 @@ def responder_flow(session, tenant_id: int, comunidad_id: int, unidad_id: int, d
                     return fin("Esa fecha no se puede. Elegí un día dentro del próximo mes.")
                 return {"mensajes": [_msg(f"¿Cómo se llama quien viene el {dia.day} de {MESES[dia.month - 1]}?")],
                         "estado": {"paso": "visita_nombre", "fecha": dia.isoformat()}, "derivar": False}
+            pase = ""
             if not simular:
-                vida.autorizar_visita(session, tenant_id, comunidad_id, {"unidad_id": unidad_id, "nombre": nombre, "fecha": dia.isoformat(),
-                                      **({"nota": str(datos["nota"])[:200]} if datos.get("nota") else {})}, origen="canal", hoy=hoy)
-            return fin(f"Listo: {nombre} puede entrar el {dia.day} de {MESES[dia.month - 1]}. Ya figura en la lista de la entrada. ✅{nota}")
+                hecho = vida.autorizar_visita(session, tenant_id, comunidad_id, {"unidad_id": unidad_id, "nombre": nombre, "fecha": dia.isoformat(),
+                                              **({"nota": str(datos["nota"])[:200]} if datos.get("nota") else {})}, origen="canal", hoy=hoy)
+                pase = f"\nCódigo de ingreso: *{vida.codigo_visita(hecho['visita']['id'])}*. Pasáselo para que lo diga en la entrada."
+            return fin(f"Listo: {nombre} puede entrar el {dia.day} de {MESES[dia.month - 1]}. Ya figura en la lista de la entrada. ✅{pase}{nota}")
         if accion == "reserva":
+            if str(datos.get("espacio")) == "0":
+                return fin("Esta comunidad todavía no tiene espacios para reservar.")
             dia = date.fromisoformat(str(datos.get("fecha")))
+            espacio_id, turno = int(datos.get("espacio")), str(datos.get("turno"))
+            lugar = next((e["nombre"] for e in vida.espacios(session, tenant_id, comunidad_id) if e["id"] == espacio_id), None)
+            cuando = f"el {dia.day} de {MESES[dia.month - 1]}"
             if not simular:
-                vida.reservar(session, tenant_id, comunidad_id, {"espacio_id": int(datos.get("espacio")), "unidad_id": unidad_id,
-                              "fecha": dia.isoformat(), "turno": str(datos.get("turno"))}, origen="canal")
-            return fin(f"Reserva confirmada para el {dia.day} de {MESES[dia.month - 1]}. ✅{nota}")
+                try:
+                    vida.reservar(session, tenant_id, comunidad_id, {"espacio_id": espacio_id, "unidad_id": unidad_id,
+                                  "fecha": dia.isoformat(), "turno": turno}, origen="canal")
+                except ComunidadError as exc:
+                    if exc.code != "reserva_turno_ocupado":
+                        raise
+                    # Someone took it while the form was open: say what is still free that day.
+                    tomados = {r["turno"] for r in vida.reservas(session, tenant_id, comunidad_id, desde=dia)
+                               if r["fecha"] == dia.isoformat() and r.get("espacio_id") == espacio_id and r.get("estado") != "cancelada"}
+                    libres = [texto.lower() for clave, texto in vida.TURNOS.items() if clave not in tomados]
+                    return fin(f"Justo se ocupó {lugar or 'ese espacio'} {cuando} a la {vida.TURNOS.get(turno, turno).lower()}. "
+                               + (f"Ese día queda libre: {', '.join(libres)}. Abrí la agenda de nuevo y elegilo." if libres
+                                  else "Ese día ya no quedan turnos; probá con otro."))
+            return fin(f"Reserva confirmada: {lugar or 'tu espacio'}, {cuando}, turno {vida.TURNOS.get(turno, turno).lower()}. ✅{nota}")
         if accion == "reclamo":
             detalle = " ".join(str(datos.get("detalle") or "").split())
             if not detalle:

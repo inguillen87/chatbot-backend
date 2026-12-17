@@ -63,7 +63,7 @@ class MetaReplyContent:
     body: str
     rows: tuple[Mapping[str, str], ...] = ()
     media: MetaMediaReference | None = None
-    # interactive_flow: flow_id, cta, token, screen, draft · interactive_cta: label, url.
+    # interactive_flow: flow_id, cta, token, screen, draft, data (optional initial screen data) · interactive_cta: label, url.
     # interactive_buttons uses rows as [{"id", "title"}].
     params: Mapping[str, object] | None = None
 
@@ -230,7 +230,8 @@ def _reply_payload(reply: MetaReplyContent, recipient: str):
     if reply.kind == "interactive_flow" and reply.media is None and not reply.rows and isinstance(reply.params, Mapping):
         p = reply.params
         return cloud.flow_payload(recipient=recipient, body=reply.body, flow_id=p.get("flow_id"), cta=p.get("cta"),
-                                  token=p.get("token"), screen=p.get("screen"), draft=p.get("draft") is True)
+                                  token=p.get("token"), screen=p.get("screen"), draft=p.get("draft") is True,
+                                  data=p.get("data") if isinstance(p.get("data"), dict) else None)
     if reply.kind == "interactive_cta" and reply.media is None and not reply.rows and isinstance(reply.params, Mapping):
         return cloud.cta_url_payload(recipient=recipient, body=reply.body, label=reply.params.get("label"),
                                      url=reply.params.get("url"))

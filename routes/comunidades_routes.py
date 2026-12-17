@@ -542,7 +542,27 @@ def catalogo_whatsapp(current_user, actor_principal=None):
     tenant_id, denied = _context(current_user, actor_principal, write=False)
     if denied:
         return denied
-    return jsonify({"ok": True, **catalogo()})
+    from models import TenantProfile
+    from services.comunidades_meta import FLOWS_KEY
+    tenant = db.session.get(TenantProfile, tenant_id)
+    cfg = tenant.configuracion if tenant is not None and isinstance(tenant.configuracion, dict) else {}
+    agenda = (cfg.get(FLOWS_KEY) or {}).get("agenda") if isinstance(cfg.get(FLOWS_KEY), dict) else None
+    return jsonify({"ok": True, **catalogo(), "agenda": agenda or {"enabled": False, "flow_id": "", "draft": False}})
+
+
+@comunidades_bp.post("/whatsapp/flows/agenda")
+@token_requerido
+def flow_agenda_guardar(current_user, actor_principal=None):
+    """The organization's administrator stores the id Meta gave the published agenda Flow."""
+    from models import TenantProfile
+    from services.comunidades_meta import guardar_flow_agenda
+    tenant_id, denied = _context(current_user, actor_principal, write=True)
+    if denied:
+        return denied
+    if getattr(g, "comunidades_permitidas", None) is not None:
+        return _error("comunidades_no_autorizado", 403)
+    data = _body()
+    return _run(lambda: guardar_flow_agenda(db.session, db.session.get(TenantProfile, tenant_id), data), commit=True)
 
 
 @comunidades_bp.get("/<int:comunidad_id>/datos")

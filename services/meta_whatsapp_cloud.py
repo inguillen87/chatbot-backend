@@ -169,9 +169,37 @@ _FLOW_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 _FLOW_SCREEN = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
 
 
+_FLOW_DATA_MAX_BYTES = 12 * 1024
+
+
+def _flow_data_ok(data) -> bool:
+    """Initial screen data: a small JSON object of strings and lists of strings or flat string objects."""
+    if not isinstance(data, dict) or not data or len(data) > 20:
+        return False
+
+    def simple(value) -> bool:
+        return isinstance(value, str) and len(value) <= 1024 and not any(ord(c) < 32 for c in value)
+
+    for key, value in data.items():
+        if not isinstance(key, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,39}", key):
+            return False
+        if simple(value):
+            continue
+        if not isinstance(value, list) or len(value) > 100:
+            return False
+        for item in value:
+            if simple(item):
+                continue
+            if (not isinstance(item, dict) or not item or len(item) > 6
+                    or any(not isinstance(k, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,39}", k) or not simple(v) for k, v in item.items())):
+                return False
+    return len(json.dumps(data, ensure_ascii=False).encode()) <= _FLOW_DATA_MAX_BYTES
+
+
 def flow_payload(*, recipient: str, body: str, flow_id: str, cta: str, token: str,
-                 screen: str, draft: bool = False) -> dict:
-    """A static WhatsApp Flow opened on its first screen. No data endpoint, no URLs."""
+                 screen: str, draft: bool = False, data: dict | None = None) -> dict:
+    """A static WhatsApp Flow opened on one of its screens, optionally with that screen's initial data
+    (lists of options, date limits). No data endpoint, no URLs."""
     if (not isinstance(recipient, str) or not _RECIPIENT.fullmatch(recipient)
             or not isinstance(body, str) or not body.strip() or len(body) > 1024
             or not isinstance(flow_id, str) or not _FLOW_ID.fullmatch(flow_id)
@@ -180,9 +208,11 @@ def flow_payload(*, recipient: str, body: str, flow_id: str, cta: str, token: st
             or not isinstance(screen, str) or not _FLOW_SCREEN.fullmatch(screen)
             or type(draft) is not bool):
         raise MetaContractError("meta_flow_payload_invalid")
+    if data is not None and not _flow_data_ok(data):
+        raise MetaContractError("meta_flow_payload_invalid")
     parameters = {"flow_message_version": "3", "flow_token": token, "flow_id": flow_id,
                   "flow_cta": cta, "flow_action": "navigate",
-                  "flow_action_payload": {"screen": screen}}
+                  "flow_action_payload": {"screen": screen, **({"data": data} if data is not None else {})}}
     if draft:
         parameters["mode"] = "draft"
     return dict(messaging_product="whatsapp", recipient_type="individual", to=recipient,
@@ -247,7 +277,8 @@ def rebuild_interactive(item: dict, recipient: str) -> dict:
         params = item["action"]["parameters"]
         return flow_payload(recipient=recipient, body=item["body"]["text"],
             flow_id=params["flow_id"], cta=params["flow_cta"], token=params["flow_token"],
-            screen=params["flow_action_payload"]["screen"], draft=params.get("mode") == "draft")
+            screen=params["flow_action_payload"]["screen"], draft=params.get("mode") == "draft",
+            data=params["flow_action_payload"].get("data"))
     if kind == "cta_url":
         params = item["action"]["parameters"]
         return cta_url_payload(recipient=recipient, body=item["body"]["text"],
