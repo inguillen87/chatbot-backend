@@ -73,6 +73,42 @@ class KnowledgeHTTPTests(ExistingResponderCases, QuestionMetricsCases, unittest.
         with self.app.app_context():
             self.assertEqual(TenantConfig.query.filter_by(tenant_id=self.accounts['acceptance-a']['tenant_id'],key='institutional_assistant').one().json_value,before)
             self.assertEqual(AuditEvent.query.count(),audit_before)
+    def revise(self,client,revision,changes):
+        return client.put(self.url(),json={'operation':'revise','expected_revision':revision,'changes':changes},headers={'X-Chatboc-Knowledge':'1'})
+    def test_revise_corrects_wording_in_place_and_keeps_sources_and_visibility(self):
+        from models import TenantConfig,AuditEvent
+        client=self.login();state=self.seed(client)
+        state=self.put(client,'publish',state['revision']).get_json()
+        with self.app.app_context():
+            before=deepcopy(TenantConfig.query.filter_by(tenant_id=self.accounts['acceptance-a']['tenant_id'],key='institutional_assistant').one().json_value)
+        # Refused, and nothing changes: an unknown topic, an option to nowhere, a topic left unreachable, no change, a stale revision.
+        for changes in ({'nodes':{'nope':{'text':'x'}}},{'nodes':{'start':{'actions':[{'code':'1','label':'A','target':'nope'}]}}},
+                        {'nodes':{'start':{'actions':[]}}},{'nodes':{'requirements':{'text':'Respuesta institucional de prueba.'}}},
+                        {'nodes':{'requirements':{'sources':[]}}},{'nodes':{}}):
+            self.assertEqual(self.revise(client,state['revision'],changes).status_code,422,changes)
+        self.assertEqual(self.revise(client,'0'*64,{'nodes':{'requirements':{'text':'Otro texto.'}}}).status_code,412)
+        self.assertEqual(client.put(self.url(),json={'operation':'publish','expected_revision':state['revision'],'changes':{}},headers={'X-Chatboc-Knowledge':'1'}).status_code,400)
+        with self.app.app_context():
+            self.assertEqual(TenantConfig.query.filter_by(tenant_id=self.accounts['acceptance-a']['tenant_id'],key='institutional_assistant').one().json_value,before)
+        done=self.revise(client,state['revision'],{'version':'acceptance-2','nodes':{'requirements':{'text':'La fecha de vencimiento está impresa en el certificado.',
+            'actions':[{'code':'9','label':'Menú principal','target':'start'}]}}})
+        self.assertEqual(done.status_code,200,done.get_json())
+        revised=done.get_json()
+        # Still public, with a new revision: the published assistant was never offline.
+        self.assertEqual(revised['visibility'],'public');self.assertNotEqual(revised['revision'],state['revision'])
+        self.assertEqual(revised['knowledge']['version'],'acceptance-2')
+        public=client.get(self.node_url(revised['revision'],public=True)).get_json()
+        self.assertEqual(public['text'],'La fecha de vencimiento está impresa en el certificado.')
+        self.assertEqual(public['nodes'][0]['actions'][0]['label'],'Menú principal')
+        with self.app.app_context():
+            after=TenantConfig.query.filter_by(tenant_id=self.accounts['acceptance-a']['tenant_id'],key='institutional_assistant').one().json_value
+            # Sources and evidence are exactly the ones that were stored.
+            self.assertEqual(after['bundle']['sources'],before['bundle']['sources'])
+            self.assertEqual(after['bundle']['nodes']['requirements']['sources'],before['bundle']['nodes']['requirements']['sources'])
+            self.assertEqual(after['bundle']['nodes']['start'],before['bundle']['nodes']['start'])
+            self.assertEqual(after['generation'],before['generation']+1)
+            event=AuditEvent.query.filter_by(event_type='institutional_knowledge.revise').one()
+            self.assertEqual(event.details['revised_nodes'],['requirements']);self.assertEqual(event.details['version'],'acceptance-2')
     def test_whatsapp_flow_is_built_from_the_published_pack_for_its_own_admins_only(self):
         client=self.login();state=self.seed(client)
         self.assertEqual(client.get(self.url()+'/whatsapp-flow').status_code,404)

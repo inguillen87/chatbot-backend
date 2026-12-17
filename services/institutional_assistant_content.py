@@ -330,6 +330,60 @@ def _source_projection(source, *, public=False):
             value.pop('url', None)
     return value
 
+def revise_bundle(bundle, changes):
+    """A correction to what is already stored: the words of some answers and of their options.
+
+    Sources, evidence, links and every other topic stay exactly as they were, so a wording fix
+    asked by the organization does not need its whole pack again. Returns the new bundle and
+    the ids of the topics that changed."""
+    _require(isinstance(changes, dict) and not set(changes) - {'version', 'nodes'})
+    edits = changes.get('nodes')
+    _require(isinstance(edits, dict) and 1 <= len(edits) <= 50)
+    revised = deepcopy(bundle)
+    nodes, changed = revised['nodes'], []
+    for node_id, edit in edits.items():
+        _require(isinstance(node_id, str) and node_id in nodes, 'knowledge_node_unknown')
+        _require(isinstance(edit, dict) and edit and not set(edit) - {'title', 'text', 'actions'})
+        node, before = nodes[node_id], deepcopy(nodes[node_id])
+        if 'title' in edit: node['title'] = _text(edit['title'], 250)
+        if 'text' in edit: node['text'] = _text(edit['text'], 12000)
+        if 'actions' in edit:
+            choices = edit['actions']
+            _require(isinstance(choices, list) and len(choices) <= 30)
+            actions, codes = [], set()
+            for choice in choices:
+                _require(isinstance(choice, dict) and not set(choice) - {'code', 'label', 'target'})
+                code, target = choice.get('code'), choice.get('target')
+                _require(isinstance(code, str) and _ID.fullmatch(code) and code not in codes)
+                _require(isinstance(target, str) and target in nodes)
+                codes.add(code)
+                actions.append({'code': code, 'label': _text(choice.get('label'), 160), 'target': target})
+            node['actions'] = actions
+        if node != before: changed.append(node_id)
+    _require(bool(changed), 'knowledge_revision_unchanged')
+    visited, pending = set(), [revised['start']]
+    while pending:
+        key = pending.pop()
+        if key not in visited:
+            visited.add(key)
+            pending.extend(a['target'] for a in nodes[key]['actions'])
+    _require(visited == set(nodes), 'knowledge_unreachable_nodes')
+    if 'version' in changes:
+        revised['version'] = _text(changes['version'], 60)
+        _require(revised['version'] != bundle['version'])
+    _require(len(json.dumps(revised, ensure_ascii=False).encode()) <= MAX_BYTES * 4, 'knowledge_bundle_too_large')
+    # The same selector budget an import has to meet.
+    def node_cost(key):
+        part = {'current_node': key}
+        if key != revised['start']:
+            part['current_topic'] = current_topic(revised, key)
+        return len(json.dumps(part, ensure_ascii=False).encode())
+    largest_id = max(nodes, key=node_cost)
+    _require(len(_selection_request(revised, '\U0010ffff' * MAX_QUESTION_CHARS, largest_id).encode()) <= 120000,
+             'knowledge_context_too_large')
+    return revised, changed
+
+
 def overview(bundle, *, public=False):
     root = bundle['nodes'][bundle['start']]
     targets = {a['target'] for a in root['actions']}

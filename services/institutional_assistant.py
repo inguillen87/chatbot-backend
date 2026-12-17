@@ -107,9 +107,11 @@ def workspace(tenant, state, *, editable=False, public=False):
     return data
 
 def save_state(tenant, actor, command):
-    if not isinstance(command, dict) or set(command) - {'operation', 'expected_revision', 'bundle'}:
+    if not isinstance(command, dict) or set(command) - {'operation', 'expected_revision', 'bundle', 'changes'}:
         raise ContentError('knowledge_command_invalid', 400)
-    if 'expected_revision' not in command or command.get('operation') not in ('import', 'publish', 'retire'):
+    if 'expected_revision' not in command or command.get('operation') not in ('import', 'publish', 'retire', 'revise'):
+        raise ContentError('knowledge_command_invalid', 400)
+    if ('changes' in command) != (command.get('operation') == 'revise'):
         raise ContentError('knowledge_command_invalid', 400)
     operation = command['operation']
     try:
@@ -123,9 +125,18 @@ def save_state(tenant, actor, command):
         previous = read_state(current)
         if command['expected_revision'] != (previous['revision'] if previous else None):
             raise ContentError('knowledge_revision_conflict', 412)
+        revised_nodes = None
         if operation == 'import':
             bundle = normalize_bundle(command.get('bundle'), current.id, current.slug)
             visibility = 'private'
+        elif operation == 'revise':
+            # A wording correction on what is stored: it replaces the content in one step and
+            # keeps it as visible as it was, so a published assistant is never offline for it.
+            if previous is None or 'bundle' in command:
+                raise ContentError('knowledge_command_invalid', 400)
+            from services.institutional_assistant_content import revise_bundle
+            bundle, revised_nodes = revise_bundle(previous['bundle'], command['changes'])
+            visibility = previous['visibility']
         else:
             if previous is None or 'bundle' in command:
                 raise ContentError('knowledge_command_invalid', 400)
@@ -141,7 +152,8 @@ def save_state(tenant, actor, command):
             row.json_value = state
         db.session.add(AuditEvent(event_type='institutional_knowledge.' + operation, tenant_id=current.id,
             actor_user_id=fresh_actor.id, details={'revision': state['revision'], 'generation': generation,
-            'node_count': len(bundle['nodes']), 'source_hashes': [s['sha256'] for s in bundle['sources'].values()]}))
+            'node_count': len(bundle['nodes']), 'source_hashes': [s['sha256'] for s in bundle['sources'].values()],
+            **({'revised_nodes': revised_nodes, 'version': bundle['version']} if revised_nodes is not None else {})}))
         if cutover_writer_fence_enabled(current_app.config):
             raise ContentError('knowledge_maintenance', 503)
         db.session.commit()
