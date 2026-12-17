@@ -17,6 +17,55 @@ CONTEXT_KEY = "comunidades"
 PREFIJO = "com:"
 
 
+FLOWS_KEY = "comunidades_flows"
+_ABRIR_AGENDA = {"vecino_reservar": ("espacio", "Elegí el espacio, el día y el turno sin salir de WhatsApp. 👇"),
+                 "vecino_visita": ("visita", "Decime quién viene y qué día, y te mando su código de ingreso. 👇"),
+                 "vecino_agendar": ("agenda", "Reservá un espacio, anotate a una actividad o autorizá una visita. 👇")}
+_PALABRAS_AGENDA = ("agendar", "agendame", "quiero agendar", "anotarme", "anotar a", "inscrib", "actividades", "turno para")
+
+
+def flow_agenda(tenant) -> dict | None:
+    """The published agenda Flow of this organization, or None while it is not set up."""
+    cfg = getattr(tenant, "configuracion", None)
+    raw = (cfg.get(FLOWS_KEY) or {}).get("agenda") if isinstance(cfg, dict) and isinstance(cfg.get(FLOWS_KEY), dict) else None
+    if not isinstance(raw, dict) or raw.get("enabled") is not True:
+        return None
+    flow_id = str(raw.get("flow_id") or "")
+    return {"flow_id": flow_id, "draft": raw.get("draft") is True} if flow_id.isdigit() and 6 <= len(flow_id) <= 32 else None
+
+
+def guardar_flow_agenda(session, tenant, data) -> dict:
+    """The administrator pastes the id Meta gave the published Flow; an empty id turns it off."""
+    from services.comunidades import ComunidadError
+    if not isinstance(data, dict) or set(data) - {"flow_id", "draft"}:
+        raise ComunidadError("flow_campo_invalido")
+    flow_id = "".join(str(data.get("flow_id") or "").split())
+    if flow_id and not (flow_id.isdigit() and 6 <= len(flow_id) <= 32):
+        raise ComunidadError("flow_campo_invalido")
+    config = dict(tenant.configuracion) if isinstance(tenant.configuracion, dict) else {}
+    flows = dict(config.get(FLOWS_KEY)) if isinstance(config.get(FLOWS_KEY), dict) else {}
+    flows["agenda"] = {"enabled": bool(flow_id), "flow_id": flow_id, "draft": data.get("draft") is True}
+    config[FLOWS_KEY] = flows
+    tenant.configuracion = config
+    flag_modified(tenant, "configuracion")
+    session.flush()
+    return {"agenda": flows["agenda"]}
+
+
+def _agenda_pedida(entrada: str, estado: dict) -> str | None:
+    """Which agenda screen this message asks for, when it starts something new (never in the middle of a step)."""
+    if estado.get("paso") or not entrada:
+        return None
+    from services.comunidades_conversacion import _intencion
+    limpio = " ".join(entrada.casefold().split())
+    if limpio in _ABRIR_AGENDA:
+        return limpio
+    if any(p in limpio for p in _PALABRAS_AGENDA):
+        return "vecino_agendar"
+    intencion = _intencion(entrada)
+    return intencion if intencion in ("vecino_reservar", "vecino_visita") else None
+
+
 def a_canal(accion: str) -> str:
     """Engine action id → channel reply id («com:vecino_saldo»); «-» travels as «__»."""
     return PREFIJO + accion.replace("-", "__")[:40]
@@ -107,6 +156,15 @@ def execute_comunidades_meta_turn(turn, sink, *, kind: str, incoming: dict, voic
         else:
             resultado = {"mensajes": [_msg("Para eso escribime qué necesitás y te pregunto la unidad.")], "estado": {}, "derivar": False}
     else:
+        agenda = flow_agenda(tenant) if kind in ("text", "interactive", "audio") and foto is None else None
+        pedido = _agenda_pedida(entrada, estado) if agenda else None
+        if pedido:
+            # With the Flow published, anything that goes on a calendar opens as a form inside WhatsApp.
+            # Only for a number with exactly one unit; otherwise the chat asks which one first.
+            unidades = {(p["comunidad_id"], p["unidad_id"]) for p in personas_por_telefono(db.session, tenant.id, telefono) if p["unidad_id"] is not None}
+            if len(unidades) == 1 and _enviar_agenda(tenant, agenda, next(iter(unidades))[0], telefono, pedido, sink):
+                _guardar(turn, data, {"estado": {}})
+                return
         resultado = responder_por_telefono(db.session, tenant.id, telefono, entrada, estado, foto=foto)
     _guardar(turn, data, resultado)
     from services.meta_whatsapp_outbox import _reply_messages
@@ -117,6 +175,27 @@ def execute_comunidades_meta_turn(turn, sink, *, kind: str, incoming: dict, voic
             sink._extend((contenido,))
         except Exception:
             sink.emit_text(contenido.body[:4096])
+
+
+def _enviar_agenda(tenant, agenda: dict, comunidad_id: int, telefono: str, pedido: str, sink) -> bool:
+    """Sends the agenda Flow on the screen asked for. False (and the chat steps take over) if it cannot be sent."""
+    from services.comunidades_whatsapp_catalogo import FLOWS, PANTALLAS_AGENDA, datos_agenda
+    from services.meta_whatsapp_outbox import MetaReplyContent, _reply_messages
+    clave, texto = _ABRIR_AGENDA[pedido]
+    try:
+        todo = datos_agenda(db.session, tenant.id, comunidad_id)
+        necesita = {"agenda": tuple(todo), "espacio": ("espacios", "hoy", "hasta", "dias_completos"),
+                    "actividad": ("actividades",), "visita": ("hoy", "hasta_visita")}[clave]
+        # An empty list as initial data can be refused, so a day list with nothing in it carries a date that can never be picked.
+        datos = {k: (todo[k] or ["1970-01-01"]) if k == "dias_completos" else todo[k] for k in necesita}
+        contenido = MetaReplyContent("interactive_flow", texto, params={
+            "flow_id": agenda["flow_id"], "cta": FLOWS["com_flow_agenda"]["boton"][:20], "token": "comunidades-agenda",
+            "screen": PANTALLAS_AGENDA[clave], "draft": agenda["draft"], "data": datos})
+        _reply_messages(contenido, telefono[1:] if telefono.startswith("+") else telefono)
+        sink._extend((contenido,))
+        return True
+    except Exception:
+        return False
 
 
 VOLVER = ("menu", "menú", "volver", "asistente", "salir", "inicio")

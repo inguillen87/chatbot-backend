@@ -137,6 +137,80 @@ FLOWS: dict[str, dict] = {
                     "accion": "alta", "unidad": "${form.unidad}", "rol": "${form.rol}"}}}]}]}}]}},
 }
 
+_OPCION = {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "description": {"type": "string"}}}
+_DATOS_AGENDA = {
+    "espacios": {"type": "array", "items": _OPCION, "__example__": [
+        {"id": "1", "title": "SUM", "description": "Hasta 40 personas"}, {"id": "2", "title": "Parrilla", "description": "Hasta 12 personas"}]},
+    "actividades": {"type": "array", "items": _OPCION, "__example__": [
+        {"id": "7", "title": "Yoga en el SUM", "description": "Sábados 10 h · quedan 3 lugares"}]},
+    "hoy": {"type": "string", "__example__": "2026-12-17"},
+    "hasta": {"type": "string", "__example__": "2027-03-17"},
+    "hasta_visita": {"type": "string", "__example__": "2027-01-16"},
+    "dias_completos": {"type": "array", "items": {"type": "string"}, "__example__": ["2026-12-24", "2026-12-31"]},
+}
+
+
+def _datos(*claves):
+    return {k: deepcopy(_DATOS_AGENDA[k]) for k in claves}
+
+
+def _ir(pantalla, *claves):
+    return {"name": "navigate", "next": {"type": "screen", "name": pantalla}, "payload": {k: "${data.%s}" % k for k in claves}}
+
+
+# One Flow for everything that goes on a calendar: a common space, an activity, a visit.
+# It opens on AGENDA, or straight on the screen the neighbour asked for in the chat. All lists
+# arrive as initial data when it is sent, so it needs no data endpoint; the booking itself is
+# checked again when the form comes back (someone else may have taken the slot meanwhile).
+FLOW_AGENDA = {
+    "version": "7.3",
+    "screens": [
+        # A screen with a NavigationList holds nothing else: the question is the screen's title.
+        {"id": "AGENDA", "title": "¿Qué querés agendar?", "data": _datos(*_DATOS_AGENDA),
+         "layout": {"type": "SingleColumnLayout", "children": [
+             {"type": "NavigationList", "name": "que", "list-items": [
+                 {"id": "espacio", "main-content": {"title": "Reservar un espacio", "metadata": "SUM, parrilla, cancha: elegís día y turno"},
+                  "on-click-action": _ir("ESPACIO", "espacios", "hoy", "hasta", "dias_completos")},
+                 {"id": "actividad", "main-content": {"title": "Anotarme a una actividad", "metadata": "Clases y talleres, para vos o alguien de tu casa"},
+                  "on-click-action": _ir("ACTIVIDAD", "actividades")},
+                 {"id": "visita", "main-content": {"title": "Autorizar una visita", "metadata": "Recibís un código para que pase por la entrada"},
+                  "on-click-action": _ir("VISITA", "hoy", "hasta_visita")}]}]}},
+        {"id": "ESPACIO", "title": "Reservar un espacio", "terminal": True, "success": True,
+         "data": _datos("espacios", "hoy", "hasta", "dias_completos"),
+         "layout": {"type": "SingleColumnLayout", "children": [
+             {"type": "RadioButtonsGroup", "name": "espacio", "label": "Espacio", "required": True, "data-source": "${data.espacios}"},
+             {"type": "CalendarPicker", "name": "fecha", "label": "Día", "mode": "single", "required": True,
+              "min-date": "${data.hoy}", "max-date": "${data.hasta}", "unavailable-dates": "${data.dias_completos}",
+              "helper-text": "Los días tachados ya están completos"},
+             {"type": "RadioButtonsGroup", "name": "turno", "label": "Turno", "required": True, "data-source": [
+                 {"id": "manana", "title": "Mañana"}, {"id": "tarde", "title": "Tarde"}, {"id": "noche", "title": "Noche"}]},
+             {"type": "TextCaption", "text": "Al reservar te confirmo por el chat. Si justo se ocupó, te digo qué turnos quedan ese día."},
+             {"type": "Footer", "label": "Reservar", "on-click-action": {"name": "complete", "payload": {
+                 "espacio": "${form.espacio}", "fecha": "${form.fecha}", "turno": "${form.turno}"}}}]}},
+        {"id": "ACTIVIDAD", "title": "Actividades", "terminal": True, "success": True, "data": _datos("actividades"),
+         "layout": {"type": "SingleColumnLayout", "children": [
+             {"type": "RadioButtonsGroup", "name": "actividad", "label": "Actividad", "required": True, "data-source": "${data.actividades}"},
+             {"type": "TextInput", "name": "quien", "label": "¿Quién va?", "input-type": "text", "required": False,
+              "helper-text": "Dejalo vacío si vas vos. Ej.: Juli (mi hija)"},
+             {"type": "TextCaption", "text": "Si no quedan lugares, quedás en lista de espera y te aviso tu puesto."},
+             {"type": "Footer", "label": "Anotar", "on-click-action": {"name": "complete", "payload": {
+                 "actividad": "${form.actividad}", "quien": "${form.quien}"}}}]}},
+        {"id": "VISITA", "title": "Autorizar una visita", "terminal": True, "success": True, "data": _datos("hoy", "hasta_visita"),
+         "layout": {"type": "SingleColumnLayout", "children": [
+             {"type": "TextInput", "name": "visita_nombre", "label": "¿Quién viene?", "input-type": "text", "required": True},
+             {"type": "CalendarPicker", "name": "visita_fecha", "label": "¿Qué día?", "mode": "single", "required": True,
+              "min-date": "${data.hoy}", "max-date": "${data.hasta_visita}"},
+             {"type": "TextInput", "name": "visita_nota", "label": "Detalle (opcional)", "input-type": "text", "required": False,
+              "helper-text": "Ej.: viene en auto, trae una mascota"},
+             {"type": "TextCaption", "text": "Te mando por el chat un código de 6 cifras para que se lo pases."},
+             {"type": "Footer", "label": "Autorizar", "on-click-action": {"name": "complete", "payload": {
+                 "visita_nombre": "${form.visita_nombre}", "visita_fecha": "${form.visita_fecha}", "visita_nota": "${form.visita_nota}"}}}]}},
+    ],
+}
+FLOWS["com_flow_agenda"] = {"titulo": "Agenda: espacios, actividades y visitas", "boton": "Abrir la agenda", "flow": FLOW_AGENDA}
+PANTALLAS_AGENDA = {"agenda": "AGENDA", "espacio": "ESPACIO", "actividad": "ACTIVIDAD", "visita": "VISITA"}
+VERSIONES = (FLOW_JSON_VERSION, "7.3")
+
 _NOMBRE = re.compile(r"^[a-z0-9_]{1,512}$")
 _VARIABLE = re.compile(r"\{\{(\d+)\}\}")
 
@@ -166,7 +240,7 @@ def validar_plantilla(plantilla: dict) -> list[str]:
 
 def validar_flow(flow: dict) -> list[str]:
     problemas = []
-    if flow.get("version") != FLOW_JSON_VERSION or not flow.get("screens"):
+    if flow.get("version") not in VERSIONES or not flow.get("screens"):
         problemas.append("version y screens son obligatorios")
     for pantalla in flow.get("screens", []):
         if not re.fullmatch(r"[A-Z_]+", pantalla.get("id", "")):
@@ -232,9 +306,10 @@ def catalogo() -> dict:
         "plantillas": [{"nombre": p["nombre"], "titulo": p["titulo"], "momento": p["momento"], "categoria": "UTILITY",
                         "cuerpo": p["cuerpo"], "vista_previa": ejemplo_texto(p), "botones": [t for _, t in p["botones"]],
                         "problemas": validar_plantilla(p), "meta": meta_template_payload(p)} for p in PLANTILLAS],
-        "flows": [{"nombre": nombre, "titulo": f["titulo"], "boton": f["boton"], "version": FLOW_JSON_VERSION,
-                   "campos": [c.get("label") for s in f["flow"]["screens"] for h in s["layout"]["children"] if h.get("type") == "Form"
-                              for c in h["children"] if c.get("type") not in ("Footer",) and c.get("label")],
+        "flows": [{"nombre": nombre, "titulo": f["titulo"], "boton": f["boton"], "version": f["flow"]["version"],
+                   "pantallas": [s["title"] for s in f["flow"]["screens"]],
+                   "campos": [c.get("label") for s in f["flow"]["screens"] for h in s["layout"]["children"]
+                              for c in (h["children"] if h.get("type") == "Form" else [h]) if c.get("type") not in ("Footer",) and c.get("label")],
                    "problemas": validar_flow(f["flow"]), "flow_json": deepcopy(f["flow"])} for nombre, f in FLOWS.items()],
     }
 
@@ -263,7 +338,36 @@ def datos_iniciales_flow(session, tenant_id: int, comunidad_id: int, nombre: str
         return {"unidades": [{"id": f"u{u.id}", "title": u.codigo[:30]} for u in filas][:200]}
     if nombre == "com_flow_visita":
         return {"hoy": hoy.isoformat(), "hasta": (hoy + timedelta(days=vida.MAX_VISITA_DIAS)).isoformat()}
+    if nombre == "com_flow_agenda":
+        return datos_agenda(session, tenant_id, comunidad_id, hoy=hoy)
     return {}
+
+
+def datos_agenda(session, tenant_id: int, comunidad_id: int, *, hoy=None) -> dict:
+    """What the agenda Flow shows when it is sent: this community's spaces and activities, the date limits and
+    the days on which every space is taken in every slot. An empty list is never sent (a screen with no
+    options cannot be completed): it carries one line saying there is nothing yet."""
+    from collections import Counter
+    from datetime import timedelta
+    from services import comunidades_actividades as actividades
+    from services import comunidades_vida as vida
+    from services.comunidades import hoy_local
+    hoy = hoy or hoy_local()
+    lugares = vida.espacios(session, tenant_id, comunidad_id)[:20]
+    espacios = [{"id": str(e["id"]), "title": e["nombre"][:30],
+                 "description": "Turnos: mañana, tarde o noche"} for e in lugares]
+    completos: list[str] = []
+    if lugares:
+        tomados = Counter(r["fecha"] for r in vida.reservas(session, tenant_id, comunidad_id, desde=hoy) if r.get("estado") != "cancelada")
+        completos = sorted(dia for dia, n in tomados.items() if n >= len(lugares) * len(vida.TURNOS))[:60]
+    clases = []
+    for a in actividades.de_comunidad(session, tenant_id, comunidad_id)[:20]:
+        lugar = "sin cupo: lista de espera" if a["quedan"] == 0 else f"quedan {a['quedan']} lugares" if a["quedan"] is not None else "hay lugar"
+        clases.append({"id": str(a["id"]), "title": a["nombre"][:30], "description": " · ".join(x for x in (a["horario"], lugar) if x)[:300]})
+    return {"espacios": espacios or [{"id": "0", "title": "Todavía no hay espacios", "description": "La administración aún no cargó espacios para reservar."}],
+            "actividades": clases or [{"id": "0", "title": "Todavía no hay actividades", "description": "Cuando la administración publique una, aparece acá."}],
+            "hoy": hoy.isoformat(), "hasta": (hoy + timedelta(days=vida.MAX_ANTICIPACION)).isoformat(),
+            "hasta_visita": (hoy + timedelta(days=vida.MAX_VISITA_DIAS)).isoformat(), "dias_completos": completos}
 
 
 def mensaje_flow(nombre: str, telefono: str, flow_id: str, texto: str, datos: dict, *, token: str) -> dict:
