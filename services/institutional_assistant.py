@@ -23,6 +23,8 @@ UI = {
     'more_options': 'Más opciones', 'previous_options': 'Opciones anteriores',
     'options_page': 'Opciones: grupo {current} de {total}',
     'unknown': 'Esta información no está incluida en las fuentes disponibles. Podés elegir otro tema.',
+    'unknown_choice': 'No tengo la opción {code} acá. Estas son las opciones:',
+    'unknown_choice_menu': 'No tengo la opción {code} acá. Escribí MENÚ para ver los temas.',
     'unknown_in_topic': ('Esta información no está incluida en las fuentes disponibles. '
                          'Seguís en «{title}»: podés elegir una de estas opciones o escribir otra consulta.'),
     'remembered_locality': 'Te respondo para {place}. Si es otra ciudad, escribí su nombre.',
@@ -395,6 +397,7 @@ def maybe_handle_institutional_question(question, owner, session=None, *, audio_
             'message_type': 'text', 'fuente': 'audio_transcription_failed',
             'reason_code': 'tdf_audio_question_too_long', 'skip_audio_generation': True}
     command = {'revision': state['revision'], 'node_id': state['bundle']['start']}
+    unknown_choice = None
     previous = context.get('institutional_knowledge', {}) if isinstance(context, dict) else {}
     if not isinstance(previous, dict): previous = {}
     if text.startswith('knowledge:'):
@@ -415,17 +418,30 @@ def maybe_handle_institutional_question(question, owner, session=None, *, audio_
             if (not known_context or not isinstance(advertised, dict)
                     or (not merged and previous.get('reply_node_id') != previous['node_id'])):
                 return {'message_body': UI['error'], 'fuente': 'institutional_knowledge_stale'}
-            if merged:
-                # An answer made of several topics numbered its options 1..N itself;
-                # the number resolves against that list, same published revision.
-                target = advertised.get(reply_code)
-                selected = {'target': target} if target in state['bundle']['nodes'] else None
+            # The number is read against what was shown: the options of this message
+            # (numbered 1..N on screen, whatever their published codes) and, when it
+            # is not there, the menu shown just before (UX review, 16/12: «6» after an
+            # answer that only offered 0 and 9 meant the sixth option of the menu above).
+            target = advertised.get(reply_code)
+            offered = (set(state['bundle']['nodes']) if merged
+                       else {a['target'] for a in state['bundle']['nodes'][previous['node_id']]['actions']})
+            if target not in offered:
+                earlier, earlier_node = previous.get('reply_previous'), previous.get('reply_previous_node_id')
+                target = earlier.get(reply_code) if isinstance(earlier, dict) else None
+                node = state['bundle']['nodes'].get(earlier_node) if isinstance(earlier_node, str) else None
+                if node is None or target not in {a['target'] for a in node['actions']}:
+                    target = None
+            if target is None and merged:
+                # Options gathered from several topics cannot be shown again as one menu.
+                return {'message_body': UI['unknown_choice_menu'].format(code=reply_code),
+                        'fuente': 'institutional_knowledge_unknown_choice'}
+            if target is None:
+                # Never «that information is not in the sources» for a number: say the
+                # option is not here and show the ones that are.
+                unknown_choice = reply_code
+                command['node_id'] = previous['reply_node_id']
             else:
-                actions = state['bundle']['nodes'][previous['node_id']]['actions']
-                selected = next((a for a in actions if a['code'] == reply_code and a['target'] == advertised.get(reply_code)), None)
-            if selected is None:
-                return {'message_body': UI['unknown'], 'fuente': 'institutional_knowledge_unknown_choice'}
-            command['node_id'] = selected['target']
+                command['node_id'] = target
         else:
             command['question'] = text
         if known_context and not is_reply_code:
@@ -493,8 +509,22 @@ def maybe_handle_institutional_question(question, owner, session=None, *, audio_
             if label not in citations: citations.append(label)
         for choice in node['actions']:
             if not any(a['target'] == choice['target'] and a['label'] == choice['label'] for a in choices): choices.append(choice)
-    reply_choices = {c['code']: c['target'] for c in choices
-        if len(nodes) == 1 and len(c['code']) <= 3 and c['code'].isascii() and c['code'].isdecimal()}
+    numeric = lambda c: len(c['code']) <= 3 and c['code'].isascii() and c['code'].isdecimal()
+    shown_codes = {}
+    reserved = ('0', '9')  # contact and menu: the same number in every menu
+    if len(nodes) == 1:
+        # Numbers on screen run 1..N with no gaps; 0 and 9 keep their fixed meaning
+        # (contact and menu) and go last, in every menu (UX review, 16/12: a menu
+        # numbered 1, 2, 3, 5, 6, 9 read as if an option were missing).
+        ordinary = [c for c in choices if numeric(c) and c['code'] not in reserved]
+        fixed = sorted((c for c in choices if numeric(c) and c['code'] in reserved), key=lambda c: c['code'])
+        if len(ordinary) < 9:
+            choices = ordinary + [c for c in choices if not numeric(c)] + fixed
+            shown_codes = {id(c): str(position) for position, c in enumerate(ordinary, 1)}
+            shown_codes.update({id(c): c['code'] for c in fixed})
+        else:
+            shown_codes = {id(c): c['code'] for c in choices if numeric(c)}
+    reply_choices = {shown_codes[id(c)]: c['target'] for c in choices if id(c) in shown_codes}
     merged_codes = {}
     if len(nodes) > 1 and choices:
         # Options gathered from several topics share codes («1» in each); number
@@ -505,6 +535,15 @@ def maybe_handle_institutional_question(question, owner, session=None, *, audio_
         context = deepcopy(getattr(session, 'context_data', None) or {})
         context['institutional_knowledge'] = {'revision': state['revision'], 'node_id': nodes[-1]['id'],
             'reply_node_id': nodes[0]['id'] if len(nodes) == 1 else None, 'reply_choices': reply_choices}
+        # The menu shown just before stays readable by number for one more turn.
+        if (len(nodes) == 1 and previous.get('revision') == state['revision']
+                and isinstance(previous.get('reply_choices'), dict) and previous.get('reply_choices')):
+            if previous.get('reply_node_id') not in (None, nodes[0]['id']):
+                context['institutional_knowledge']['reply_previous'] = dict(previous['reply_choices'])
+                context['institutional_knowledge']['reply_previous_node_id'] = previous['reply_node_id']
+            elif previous.get('reply_node_id') == nodes[0]['id'] and isinstance(previous.get('reply_previous'), dict):
+                context['institutional_knowledge']['reply_previous'] = dict(previous['reply_previous'])
+                context['institutional_knowledge']['reply_previous_node_id'] = previous.get('reply_previous_node_id')
         if merged_codes:
             context['institutional_knowledge']['reply_merged'] = True
         if nodes[0]['id'] != nodes[-1]['id']:
@@ -516,7 +555,14 @@ def maybe_handle_institutional_question(question, owner, session=None, *, audio_
         session.context_data = context
     buttons = [{'texto': c['label'], 'action_id': 'knowledge:' + state['revision'][:16] + ':' + c['target'],
         **({'reply_code': merged_codes[index]} if merged_codes
-           else {'reply_code': c['code']} if c['code'] in reply_choices else {})} for index, c in enumerate(choices)]
+           else {'reply_code': shown_codes[id(c)]} if id(c) in shown_codes else {})} for index, c in enumerate(choices)]
+    if unknown_choice is not None:
+        return {'message_body': UI['unknown_choice'].format(code=unknown_choice),
+            'botones': buttons,
+            'message_type': 'interactive_buttons' if buttons else 'text',
+            'fuente': 'institutional_knowledge_unknown_choice',
+            'knowledge_tenant': {'id': tenant.id, 'slug': tenant.slug},
+            'context_revision': state['revision']}
     if unknown_question:
         notice = UI['unknown']
         if unknown_title:

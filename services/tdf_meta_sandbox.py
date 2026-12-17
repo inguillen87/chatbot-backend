@@ -336,8 +336,17 @@ def _previous_context(contact_key, sender_id):
     return (row.metadata_json or {}).get("knowledge_context", {}) if row else {}
 
 
-def _compose_menu_answer(parts, buttons):
-    """Reserve complete choices/notices before shortening explanatory text."""
+SOURCES_NOTICE = "Para consultar las referencias de esta orientación, escribí FUENTES."
+BRIEF_FOOTER = "Escribí MENÚ para volver o FUENTES para ver las referencias."
+BRIEF_FOOTER_NO_SOURCES = "Escribí MENÚ para volver."
+
+
+def _compose_menu_answer(parts, buttons, brief=False):
+    """Reserve complete choices/notices before shortening explanatory text.
+
+    `brief`: the welcome already explained FUENTES and MENÚ in full, so every later
+    message carries one short line instead of repeating both (UX review, 16/12:
+    with a screen reader the same block was heard in every message)."""
     choices = []
     for button in buttons:
         code = button.get("reply_code")
@@ -346,7 +355,12 @@ def _compose_menu_answer(parts, buttons):
     instructions = ("Podés responder con el número o tus palabras. Escribí MENÚ para volver."
                     if any(button.get("reply_code") for button in buttons) else
                     "Podés escribir tu consulta con tus palabras. Escribí MENÚ para volver.")
-    reserved = "\n\n".join(part for part in (parts["notices"], "\n".join(choices), instructions) if part)
+    notices = parts["notices"]
+    if brief:
+        kept = [line for line in notices.split("\n\n") if line and line != SOURCES_NOTICE]
+        instructions = BRIEF_FOOTER if SOURCES_NOTICE in notices else BRIEF_FOOTER_NO_SOURCES
+        notices = "\n\n".join(kept)
+    reserved = "\n\n".join(part for part in (notices, "\n".join(choices), instructions) if part)
     if len(reserved) > 4096:
         return None
     complete = "\n\n".join(part for part in (parts["text"], *parts["links"], reserved) if part)
@@ -405,6 +419,10 @@ def _flow_choice(tenant, selection, context):
 
 FEEDBACK_HINT = "¿Te sirvió esta respuesta? Respondé SÍ o NO."
 FEEDBACK_PENDING = "institutional_feedback_pending"
+# The same question as two options of the list: a tap instead of a typed word.
+FEEDBACK_ROWS = {"pref:helpful-yes": True, "pref:helpful-no": False}
+FEEDBACK_CHOICES = ({"action_id": "pref:helpful-yes", "texto": "Sí, me sirvió"},
+                    {"action_id": "pref:helpful-no", "texto": "No me sirvió"})
 
 
 def _answer_feedback(event, context, tenant):
@@ -412,10 +430,14 @@ def _answer_feedback(event, context, tenant):
 
     Only the topic, the knowledge revision and yes/no are kept (as on the web)."""
     pending = context.get(FEEDBACK_PENDING) if isinstance(context, dict) else None
-    if event.content_type != "text" or not isinstance(pending, dict):
+    tapped = FEEDBACK_ROWS.get(getattr(event, "selection", None)) if event.content_type == "interactive" else None
+    if tapped is not None and not isinstance(pending, dict):
+        # A row of an older message: thanked, counted only when the question is still open.
+        return "Gracias por avisarnos. Escribí MENÚ para ver otros temas.", clear_source_scope(context), None, ()
+    if (event.content_type != "text" and tapped is None) or not isinstance(pending, dict):
         return None
     word = " ".join(str(event.text or "").split()).casefold().strip(".!¡")
-    helpful = {"si": True, "sí": True, "no": False}.get(word)
+    helpful = tapped if tapped is not None else {"si": True, "sí": True, "no": False}.get(word)
     if helpful is None:
         return None
     from services.institutional_assistant_metrics import record_answer_feedback
@@ -562,7 +584,7 @@ PREF_ROWS = {"pref:accessible": "accesible", "pref:audio": "audio", "pref:audio-
              "pref:listen": "escuchar"}
 SIMPLE_ROW = "pref:simple"
 PREF_ACTIONS = {*PREF_ROWS, SIMPLE_ROW, "pref:style-text", "pref:style-audio", "pref:style-pictos",
-                "pref:style-reader"}
+                "pref:style-reader", *FEEDBACK_ROWS}
 
 
 _GREETING = re.compile(
@@ -764,9 +786,11 @@ def _keep_preferences(event, previous, context):
     if context.get(STYLE_JUST_CHOSEN):
         return {key: value for key, value in context.items() if key != STYLE_JUST_CHOSEN}
     words = _command_words(event.text) if event.content_type == "text" else ""
-    for key in (MENU_SEEN, PROFILE_ASKED):
+    for key in (MENU_SEEN, PROFILE_ASKED, HINTS_SEEN):
         if previous.get(key) is True and key not in context:
             context = {**context, key: True}
+    if isinstance(previous.get(ACRONYMS_SEEN), list) and ACRONYMS_SEEN not in context:
+        context = {**context, ACRONYMS_SEEN: list(previous[ACRONYMS_SEEN])}
     for key, off in ((ACCESSIBLE_KEY, ACCESSIBLE_OFF), (VOICE_KEY, VOICE_OFF), (PICTO_KEY, PICTO_OFF)):
         if previous.get(key) is True and key not in context and words not in off:
             context = {**context, key: True}
@@ -864,6 +888,77 @@ def _published_choice(tenant, action):
     return "knowledge:" + current + ":" + parts[2] if parts[2] in state["bundle"]["nodes"] else "menu"
 
 
+ACRONYMS_SEEN = "acronyms_seen"
+UI_ACRONYMS = "Siglas"
+HINTS_SEEN = "reading_hints_seen"
+FIXED_LABELS = {"0": ("contacto", "Contacto"), "9": ("menu", "Menú principal")}
+_CONTACT_WORDS = {"contacto", "contactos", "contacto de mi ciudad", "contacto de mi oficina", "mi oficina"}
+
+
+def option_label(text, code=None):
+    """An option as it is listed: the words first, at most one pictogram after them.
+
+    A screen reader says every emoji aloud, so «calendario Vigencia del CUD» was heard
+    before the words that matter (UX review, 16/12). 0 and 9 read the same in every
+    menu when they are the contact and the menu."""
+    from services.institutional_assistant_content import _plain
+    from services.institutional_assistant_whatsapp import _LEADING_PICTOGRAM
+    text = " ".join(str(text).split())
+    match = _LEADING_PICTOGRAM.match(text)
+    words = text[match.end():] if match else text
+    fixed = FIXED_LABELS.get(str(code)) if code is not None else None
+    if fixed and fixed[0] in _plain(words):
+        return fixed[1]
+    picture = _PICTOGRAMS.search(match.group()) if match else None
+    return words + " " + picture.group() if picture else words
+
+
+def _spell_acronyms(text, nodes, context):
+    """Each acronym is explained once per conversation, next to its first use.
+
+    Returns the text, the lines for acronyms that only appear in the options, and
+    the acronyms now known to this conversation."""
+    seen = [a for a in (context.get(ACRONYMS_SEEN) or []) if isinstance(a, str)] if isinstance(context, dict) else []
+    extra = []
+    for node in nodes if isinstance(nodes, list) else []:
+        for item in (node.get("acronyms") or []) if isinstance(node, dict) else []:
+            acronym, expansion = item.get("acronym"), item.get("expansion")
+            if (not isinstance(acronym, str) or not isinstance(expansion, str) or not acronym.strip()
+                    or not expansion.strip() or acronym in seen):
+                continue
+            acronym, expansion = acronym.strip(), " ".join(expansion.split())
+            seen.append(acronym)
+            if expansion.casefold() in text.casefold():
+                continue
+            found = re.search(r"(?<!\w)" + re.escape(acronym) + r"(?!\w)", text)
+            if found:
+                text = text[:found.end()] + " (" + expansion + ")" + text[found.end():]
+            else:
+                extra.append("• " + acronym + ": " + expansion)
+    return text, extra, seen[:40]
+
+
+def _locality(context):
+    knowledge = context.get("institutional_knowledge") if isinstance(context, dict) else None
+    place = knowledge.get("locality") if isinstance(knowledge, dict) else None
+    return place if isinstance(place, str) and place else None
+
+
+def _locality_contact(tenant, context):
+    """The published contact topic of the city this conversation is about, as a menu action."""
+    place = _locality(context)
+    if place is None:
+        return None
+    try:
+        state = read_state(tenant, public=True)
+    except ContentError:
+        return None
+    target = next((item["target"] for item in (state["bundle"].get("localities") or []) if item["label"] == place), None) if state else None
+    if target is None or target not in state["bundle"]["nodes"]:
+        return None
+    return {"action_id": "knowledge:" + state["revision"][:16] + ":" + target, "texto": "Contacto de " + place, "node_id": target}
+
+
 def _answer(event, context, *, audio_text=None):
     tenant = db.session.get(TenantProfile, TENANT_ID)
     if tenant is None or tenant.slug != TENANT_SLUG or tenant.is_active is not True:
@@ -918,6 +1013,12 @@ def _answer(event, context, *, audio_text=None):
         tracking = _claim_tracking(question)
         if tracking is not None:
             return tracking, clear_source_scope(context), None, ()
+    if event.content_type == "text" and isinstance(question, str) and _command_words(question) in _CONTACT_WORDS | (
+            {"contacto de " + _command_words(_locality(context))} if _locality(context) else set()):
+        # The city chosen earlier is used: «contacto» opens that office, not the list of cities.
+        mine = _locality_contact(tenant, context)
+        if mine is not None:
+            question = mine["action_id"]
     page = sources_page(question)
     if page is None and isinstance(question, str) and is_source_navigation(question):
         # Natural-language requests for the references use the pilot's own
@@ -948,8 +1049,29 @@ def _answer(event, context, *, audio_text=None):
     note = result.get("knowledge_locality_note")
     if isinstance(note, str) and note and isinstance(parts, dict):
         parts = {**parts, "text": note + "\n\n" + parts["text"]}
-    buttons = result.get("botones", [])
-    body = _compose_menu_answer(parts, buttons)
+    place = _locality(session.context_data)
+    shown_nodes = result.get("knowledge_nodes") if isinstance(result.get("knowledge_nodes"), list) else []
+    if isinstance(parts, dict):
+        text, extra, known = _spell_acronyms(parts["text"], shown_nodes, context)
+        if place:
+            # The city is known: name it instead of «tu ciudad» (UX review, 16/12).
+            text = re.sub(r"\bde tu ciudad\b", "de " + place, text)
+        parts = {**parts, "text": text, "acronyms": (UI_ACRONYMS + ":\n" + "\n".join(extra)) if extra else ""}
+        if known:
+            session.context_data[ACRONYMS_SEEN] = known
+    buttons = [{**choice, "texto": option_label(choice["texto"], choice.get("reply_code"))}
+               if isinstance(choice, dict) and isinstance(choice.get("texto"), str) else choice
+               for choice in result.get("botones", [])]
+    mine = _locality_contact(tenant, session.context_data) if place else None
+    if (mine is not None and buttons and len(buttons) < 10
+            and all(isinstance(choice, dict) and "action_id" in choice for choice in buttons)
+            and mine["node_id"] not in {node.get("id") for node in shown_nodes}
+            and all(choice["action_id"] != mine["action_id"] for choice in buttons)):
+        # One tap to the office of the chosen city, before the fixed 0 and 9.
+        fixed_at = next((i for i, choice in enumerate(buttons) if choice.get("reply_code") in FIXED_LABELS), len(buttons))
+        buttons.insert(fixed_at, {"action_id": mine["action_id"], "texto": mine["texto"]})
+    opening_turn = isinstance(question, str) and question.strip().casefold() in {"menu", "menú", "inicio"}
+    body = _compose_menu_answer(parts, buttons, brief=bool(context.get(MENU_SEEN)) and not opening_turn)
     if body is not None and result.get("knowledge_easy_read_error"):
         # Say it could not be simplified, instead of repeating the answer silently.
         notice = str(result["knowledge_easy_read_error"])
@@ -1000,21 +1122,33 @@ def _answer(event, context, *, audio_text=None):
     hints = ([] if context.get(VOICE_KEY) else [LISTEN_HINT]) + ([SIMPLE_HINT] if simpler else [])
     if answered and hints:
         hint = "\n".join(hints)
-        if len(body) + len(hint) + 2 <= (1024 if len(body) <= 1024 else 4096):
+        # Explained once per conversation; afterwards they stay as options of the list
+        # and as the words ESCUCHAR and MÁS SIMPLE (UX review, 16/12: repeated text).
+        if not context.get(HINTS_SEEN) and len(body) + len(hint) + 2 <= (1024 if len(body) <= 1024 else 4096):
             body += "\n\n" + hint
+            session.context_data[HINTS_SEEN] = True
         # Shown as options too, when the list has room (TDF, 9/12).
         extra = ([{"action_id": "pref:listen", "texto": "🔊 Escuchar"}] if not context.get(VOICE_KEY) else []) \
             + ([{"action_id": SIMPLE_ROW, "texto": "🧩 Más simple"}] if simpler else [])
         if buttons and all(isinstance(choice, dict) and "action_id" in choice for choice in buttons) \
                 and len(buttons) + len(extra) <= 10:
             buttons = [*buttons, *extra]
+    # Asked only after an answer with content: a topic that is a list of further
+    # options answers nothing yet (UX review, 16/12: asked at every step, it tires
+    # people and spoils the count).
+    is_submenu = any(isinstance(choice, dict) and choice.get("reply_code") and choice["reply_code"] not in FIXED_LABELS
+                     for choice in result.get("botones", []))
     if (isinstance(question, str) and question.strip().casefold() not in {"menu", "menú", "inicio"}
+            and not is_submenu and result.get("fuente") == "institutional_knowledge"
             and isinstance(scope, dict) and scope.get("node_ids") and result.get("context_revision")
             and scope.get("revision") == result.get("context_revision")
             and len(body) + len(FEEDBACK_HINT) + 2 <= (1024 if len(body) <= 1024 else 4096)):
         # The question goes last, and never at the cost of the list or the answer.
         body += "\n\n" + FEEDBACK_HINT
         session.context_data[FEEDBACK_PENDING] = {"revision": scope["revision"], "node_id": scope["node_ids"][0]}
+        if buttons and all(isinstance(choice, dict) and "action_id" in choice for choice in buttons) \
+                and len(buttons) + len(FEEDBACK_CHOICES) <= 10:
+            buttons = [*buttons, *FEEDBACK_CHOICES]
     if context.get(VOICE_KEY) or context.get(ACCESSIBLE_KEY):
         # Emoji are read aloud and confuse more than they help (TalkBack, 9/12).
         body = without_pictograms(body)
@@ -1500,6 +1634,8 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
                     # WhatsApp fetches and converts the audio after accepting it, so a text
                     # sent right behind overtakes it (Gonzalo, 11/12: text, then audio).
                     time.sleep(VOICE_HEAD_START_SECONDS)
+                    # The question about the answer is not asked after a voice note.
+                    buttons = tuple(b for b in buttons if not (isinstance(b, dict) and b.get("action_id") in FEEDBACK_ROWS))
                     options = [b for b in buttons if isinstance(b, dict) and b.get("texto")]
                     body = (numbered_options(options, plain=True) + "\n\n" + AFTER_VOICE_OPTIONS
                             if options else AFTER_VOICE_NO_OPTIONS)

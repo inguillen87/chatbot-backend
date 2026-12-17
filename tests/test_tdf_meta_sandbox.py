@@ -539,8 +539,12 @@ def test_acronyms_are_explained_without_costing_the_interactive_list(environment
     assert "Siglas:" not in sent_body(sent[-1])  # the menu already spells it out
     process(document(mid="wamid.acronym", content={"type": "text", "text": {"body": "1"}}), post=post)
     body = sent_body(sent[-1])
-    assert "Siglas:\n• CUD: Certificado Único de Discapacidad" in body
-    assert body.index("llevá el CUD") < body.index("Siglas:") < body.index("https://example.org/contact")
+    # Spelled out next to its first use, once per conversation (UX review, 16/12).
+    assert "llevá el CUD (Certificado Único de Discapacidad) vigente." in body and "Siglas:" not in body
+    process(document(mid="wamid.acronym2", content={"type": "text", "text": {"body": "9"}}), post=post)
+    process(document(mid="wamid.acronym3", content={"type": "text", "text": {"body": "1"}}), post=post)
+    again = sent_body(sent[-1])
+    assert "llevá el CUD vigente." in again and "Certificado Único" not in again
 
 
 def test_acronyms_give_way_before_the_interactive_list_or_the_answer():
@@ -1352,6 +1356,9 @@ def test_topic_continuity_uncovered_question_and_typed_menu_return_e2e(environme
         "node_id": "requirements",
         "reply_node_id": "requirements",
         "reply_choices": {"9": "start"},
+        # The menu shown just before stays readable by number (UX review, 16/12).
+        "reply_previous": {"1": "requirements"},
+        "reply_previous_node_id": "start",
     }
     assert topic_ledger.metadata_json["knowledge_context"]["institutional_knowledge"] == expected_topic_context
 
@@ -1387,6 +1394,8 @@ def test_topic_continuity_uncovered_question_and_typed_menu_return_e2e(environme
         "node_id": "start",
         "reply_node_id": "start",
         "reply_choices": {"1": "requirements"},
+        "reply_previous": {"9": "start"},
+        "reply_previous_node_id": "requirements",
     }
 
     # 4. Un código numérico mostrado en el paso 2 sigue funcionando.
@@ -1405,6 +1414,8 @@ def test_topic_continuity_uncovered_question_and_typed_menu_return_e2e(environme
         "node_id": "start",
         "reply_node_id": "start",
         "reply_choices": {"1": "requirements"},
+        "reply_previous": {"9": "start"},
+        "reply_previous_node_id": "requirements",
     }
 
 
@@ -2049,7 +2060,8 @@ def test_simpler_and_listen_are_offered_under_answers(environment, monkeypatch):
     assert pilot.LISTEN_HINT in body and pilot.SIMPLE_HINT in body
     if sent[-1]["type"] == "interactive":
         ids = [row["id"] for row in sent[-1]["interactive"]["action"]["sections"][0]["rows"]]
-        assert ids[-2:] == ["pref:listen", pilot.SIMPLE_ROW]
+        # «¿Te sirvió?» is two options of the same list, after an answer with content.
+        assert ids[-4:] == ["pref:listen", pilot.SIMPLE_ROW, "pref:helpful-yes", "pref:helpful-no"]
     process(document(mid="wamid.simple-row", content={"type": "interactive", "interactive": {
         "type": "list_reply", "list_reply": {"id": pilot.SIMPLE_ROW}}}), post=post)
     simple = sent_body(sent[-1])

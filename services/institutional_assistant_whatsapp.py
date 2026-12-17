@@ -89,7 +89,7 @@ def present_answer_parts(result, context, *, tenant_id, tenant_slug):
     # An uncovered question that kept the person in the same single topic keeps
     # that topic's reference scope, so FUENTES still lists its public sources.
     scope, current = context.get(SOURCE_SCOPE), context.get('institutional_knowledge')
-    if (result.get('fuente') == 'institutional_knowledge_unknown_question'
+    if (result.get('fuente') in ('institutional_knowledge_unknown_question', 'institutional_knowledge_unknown_choice')
             and isinstance(scope, dict) and isinstance(current, dict)
             and scope.get('tenant') == tenant and scope.get('revision') == revision
             and current.get('revision') == revision and isinstance(current.get('node_id'), str)
