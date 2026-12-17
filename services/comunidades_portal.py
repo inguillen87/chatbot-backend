@@ -65,6 +65,11 @@ def _raiz_api() -> str:
     return raiz if raiz.startswith("https://") else (raiz or "https://api.chatboc.ar")
 
 
+def _whatsapp(session, tenant_id: int, comunidad_id: int):
+    from services.comunidades_numeros import numero_de_comunidad
+    return numero_de_comunidad(session, tenant_id, comunidad_id)
+
+
 def _lugar(session, tenant_id: int, item: dict, hoy: date) -> dict:
     from services import comunidades_cuentas as cuentas
     from services.comunidades_planes import del_vecino
@@ -106,6 +111,7 @@ def _lugar(session, tenant_id: int, item: dict, hoy: date) -> dict:
     return {
         "comunidad_id": c, "unidad_id": u, "comunidad": comunidad.nombre, "tipo": comunidad.tipo, "moneda": comunidad.moneda,
         "unidad": item["unidad"], "rol": item["rol"],
+        "whatsapp": _whatsapp(session, tenant_id, c),
         "cuenta": {"saldo": v["saldo"], "texto": por_tipo.get("estado_de_cuenta", {}).get("texto"),
                    "explicada": por_tipo.get("expensa_explicada", {}).get("texto"),
                    "como_pagar": texto_como_pagar(datos["pago"]),

@@ -104,3 +104,11 @@ def asignar(session, tenant_id: int, sender_id: int, data) -> dict:
     flag_modified(sender, "metadata_json")
     session.flush()
     return {"numero": next(f for f in numeros(session, tenant_id)["numeros"] if f["id"] == sender.id)}
+
+
+def numero_de_comunidad(session, tenant_id: int, comunidad_id: int) -> str | None:
+    """The community's own WhatsApp line, as the neighbour dials it; None while it has none of its own."""
+    for sender in _senders(session, tenant_id):
+        if _asignada(sender) == comunidad_id and str(sender.phone_number or "").strip() and str(sender.phone_number_id or "").strip():
+            return sender.phone_number
+    return None
