@@ -131,3 +131,38 @@ def test_publicar_flow_agenda(panel, monkeypatch):
     db.session.refresh(t)
     assert meta.flow_agenda(t) == {"flow_id": "777000111", "draft": False}
     assert "problema" not in t.configuracion[meta.FLOWS_KEY]["agenda"]
+
+
+def test_publicar_los_otros_formularios(panel, monkeypatch):
+    """Payment, idea and vote are published like the agenda, each kept apart, and open from the chat once published."""
+    from models import ProviderSender
+    from services import meta_flow_management as gestion
+    t = TenantProfile.query.order_by(TenantProfile.id).first()
+    q = f"?tenant_slug={t.slug}"
+    db.session.add(ProviderSender(tenant_id=t.id, channel="whatsapp", waba_id="123456789012345"))
+    db.session.commit()
+    panel.app.config["META_GRAPH_ACCESS_TOKEN"] = "x" * 40
+    llamadas = []
+
+    def anda(self, **kw):
+        llamadas.append(kw)
+        return {"created": True, "published_now": True, "verification": {"verified": True, "meta_flow_id": "88800011" + str(len(llamadas))}}
+    monkeypatch.setattr(gestion.MetaFlowGraphClient, "provision_and_publish", anda)
+    assert panel.client.post(f"/api/v1/comunidades/whatsapp/flows/nada/publicar{q}", headers=panel.auth).status_code == 404
+    db.session.refresh(t)
+    assert meta._formulario_pedido(t, "ya pagué", {}) is None  # not published yet: the chat steps answer
+    for clave, categoria in (("pago", "OTHER"), ("idea", "OTHER"), ("voto", "SURVEY")):
+        r = panel.client.post(f"/api/v1/comunidades/whatsapp/flows/{clave}/publicar{q}", headers=panel.auth)
+        assert r.status_code == 201 and r.get_json()[clave]["enabled"] is True, clave
+        assert llamadas[-1]["category"] == categoria and llamadas[-1]["flow_name"] == meta.PUBLICABLES[clave][1]
+        assert validate_flow_document(llamadas[-1]["document"]).valid
+    visto = panel.client.get(f"/api/v1/comunidades/whatsapp/catalogo{q}", headers=panel.auth).get_json()
+    assert visto["formularios"]["com_flow_pago"] == {"clave": "pago", "enabled": True, "flow_id": "888000111", "problema": None}
+    assert visto["formularios"]["com_flow_agenda"]["enabled"] is False and visto["agenda"]["enabled"] is False
+    db.session.refresh(t)
+    assert meta.flow_publicado(t, "idea") == {"flow_id": "888000112", "draft": False} and meta.flow_agenda(t) is None
+    assert meta._formulario_pedido(t, "ya pagué", {}) == "pago"
+    assert meta._formulario_pedido(t, "tengo una idea para el edificio", {}) == "idea"
+    assert meta._formulario_pedido(t, "quiero votar", {}) == "voto"
+    assert meta._formulario_pedido(t, "ya pagué", {"paso": "reclamo_texto"}) is None  # never in the middle of a step
+    assert meta._formulario_pedido(t, "cuánto debo", {}) is None

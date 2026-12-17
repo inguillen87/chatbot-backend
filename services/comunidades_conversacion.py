@@ -45,6 +45,7 @@ def _intencion(entrada: str) -> str | None:
     texto = _plano(entrada)
     for palabras, intencion in ((("portal", "mi app", "la app", "pagina del vecino", "mi pagina", "link personal"), "vecino_portal"),
                                 (("plan de pago", "en cuotas", "cuotas", "financiar", "no puedo pagar", "no llego a pagar"), "vecino_plan"),
+                                (("tengo una idea", "una propuesta", "proponer", "propongo", "sugerencia", "sugiero"), "vecino_idea"),
                                 (("la obra", "las obras", "una obra", "obras del", "obras en", "como va la pintura", "cuando terminan", "trabajos en el"), "vecino_obras"),
                                 (("objetos perdidos", "perdidos y encontrados", "se me perdio", "se me cayo", "perdi mi", "perdi mis",
                                   "perdi el ", "perdi la ", "perdi las", "perdi los", "perdi un", "encontre un", "encontre el ",
@@ -314,6 +315,10 @@ def _responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entra
             lineas.append(f"{e['emoji']} {dia.day} de {MESES[dia.month - 1]}, {e['hora']} h: {e['titulo']}" + (f" ({e['lugar']})" if e["lugar"] else ""))
         return fin([_msg("Lo que viene en tu comunidad:\n" + "\n".join(lineas) + "\n\nDesde tu portal lo sumás a tu calendario.",
                          (("vecino_portal", "Mi portal"),) + MENU[:2])])
+    if intencion == "vecino_idea":
+        # Without the idea form published, ideas are proposed and supported in the portal.
+        return fin([_msg("¡Buenísimo! Las ideas se proponen desde tu portal: los vecinos las apoyan con un toque y, si juntan "
+                         "los apoyos, la administración tiene que responderlas.", (("vecino_portal", "Mi portal"),))])
     if intencion == "vecino_agendar":
         # Without the agenda form published, the same three things go step by step in the chat.
         return fin([_msg("¿Qué querés agendar? Las actividades con cupo están en tu portal.",
