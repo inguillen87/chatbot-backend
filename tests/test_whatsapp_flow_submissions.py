@@ -694,7 +694,7 @@ class WhatsAppFlowWebhookIntegrationTest(unittest.TestCase):
             call.kwargs.get("body", "")
             for call in self.twilio_client.messages.create.call_args_list
         ]
-        assert any("Pedido confirmado" in body for body in sent_bodies)
+        assert any("Recibimos tu pedido" in body for body in sent_bodies)
         assert not any("realtime_event" in body or '"entity"' in body for body in sent_bodies)
 
     @patch("routes.whatsapp_webhook.responder_chatboc")
