@@ -51,6 +51,10 @@ def test_un_numero_por_comunidad(panel):
     assert {n["telefono"]: n["comunidad"] for n in vista["numeros"]} == {"+5491100000001": "Edificio Mirador", "+5491100000002": "Barrio Los Ceibos"}
 
     assert numeros.comunidad_del_numero(db.session, t.id, linea_a.id) == mirador
+    # The neighbour's portal shows the line of each of their communities.
+    from services.comunidades_portal import token, vista_portal
+    lugares = {l["comunidad"]: l["whatsapp"] for l in vista_portal(db.session, token(t.id, "5491155550001"))["portal"]["lugares"]}
+    assert lugares == {"Edificio Mirador": "+5491100000001", "Barrio Los Ceibos": "+5491100000002"}
     assert numeros.comunidad_del_numero(db.session, t.id, linea_b.id) == ceibos
     assert numeros.comunidad_del_numero(db.session, t.id, None) is None and numeros.comunidad_del_numero(db.session, t.id + 999, linea_a.id) is None
 
