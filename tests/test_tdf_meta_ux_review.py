@@ -114,3 +114,27 @@ def test_emojis_despues_del_texto_y_uno_solo():
     # 9 that goes somewhere else keeps its own words.
     assert pilot.option_label("← Volver", "9") == "Volver ←"
 
+
+
+def test_ciudad_se_elige_con_un_toque_y_se_puede_cambiar(chat):
+    """CIUDAD: buttons on screen for up to three cities; the menu says which city is in use and how to change it."""
+    menu = chat("menu")
+    assert pilot.CITY_HINT in menu
+    ask = chat("ciudad")
+    assert ask.startswith("¿Desde qué ciudad consultás?") and "1. Ushuaia" in ask and "2. Río Grande" in ask
+    payload = chat.sent[-1]
+    assert payload["interactive"]["type"] == "button"
+    assert [(b["reply"]["id"], b["reply"]["title"]) for b in payload["interactive"]["action"]["buttons"]] == [("city:1", "Ushuaia"), ("city:2", "Río Grande")]
+    # By name, without accents or capitals.
+    chosen = chat("rio grande")
+    assert chosen.startswith("Listo: te muestro primero lo de Río Grande.") and "Consultando desde: Río Grande. Para cambiarla, escribí CIUDAD." in chosen
+    assert "con el equipo de Río Grande" in chat("1")
+    # Changed with a tap on the button of an earlier message.
+    process(document(mid="wamid.uxcity", content={"type": "interactive", "interactive": {
+        "type": "button_reply", "button_reply": {"id": "city:1", "title": "Ushuaia"}}}))
+    chat("menu")
+    assert "con el equipo de Ushuaia" in chat("1")
+    assert "Dirección de prueba 123." in chat("contacto")
+    # A number is a city only right after the question; later it is an option of the menu again.
+    chat("menu")
+    assert "Elegí qué necesitás" in chat("1")
