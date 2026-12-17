@@ -11,6 +11,8 @@ from datetime import datetime, timezone
 import hashlib
 import ipaddress
 import json
+import logging
+import math
 from pathlib import Path
 import re
 import socket
@@ -57,7 +59,7 @@ def fixture(*, counts=(4, 4, 3), text_length=30, label_length=18,
     content = definitions("services/institutional_assistant_content.py", {
         "deepcopy": deepcopy, "datetime": FixedDatetime, "timezone": timezone,
         "hashlib": hashlib, "ipaddress": ipaddress, "json": json, "re": re, "time": time,
-        "unicodedata": unicodedata,
+        "unicodedata": unicodedata, "logging": logging, "math": math,
         "urlsplit": urlsplit, "secure_filename": lambda name: "synthetic-document",
     })
     raw = {
@@ -135,6 +137,8 @@ def fixture(*, counts=(4, 4, 3), text_length=30, label_length=18,
                 "tenant": deepcopy(bundle["tenant"])}
 
     assistant = definitions("services/institutional_assistant.py", {
+        **{name: value for name, value in content.items() if callable(value)},
+        "easy_read_capability": lambda: None, "EASY_READ": {"error": "", "disclosure": ""}, "easy_read_node": None,
         "deepcopy": deepcopy, "db": db, "TenantProfile": tenant_model,
         "read_state": read_state, "ContentError": content["ContentError"], "answer": fake_answer,
         "_active_operational_context": lambda context: False,
@@ -152,11 +156,19 @@ def fixture(*, counts=(4, 4, 3), text_length=30, label_length=18,
     pilot = definitions("services/tdf_meta_sandbox.py", {
         "db": db, "TenantProfile": tenant_model, "User": owner_model, "SimpleNamespace": SimpleNamespace,
         "re": re, "TENANT_ID": 46, "TENANT_SLUG": "tierra-del-fuego", "read_state": read_state,
-        **{name: value for name, value in presentation.items() if callable(value)},
+        # What the answer reads around the menu, as inert stand-ins: no app, no optional features.
+        # Functions import what they need when they run; with imports removed, the same names are given here.
+        **{name: value for name, value in content.items() if callable(value)},
+        "_LEADING_PICTOGRAM": presentation["_LEADING_PICTOGRAM"], "record_answer_feedback": lambda *a, **k: None,
+        "json": json, "time": time, "hashlib": hashlib, "unicodedata": unicodedata, "ContentError": content["ContentError"],
+        "current_app": SimpleNamespace(config={}), "nearest_locality": content["nearest_locality"],
+        "market_store": SimpleNamespace(enabled=lambda: False, belongs_to=lambda slug: False, MENU_HINT="",
+                                        FLOW_MARKER=object(), MENU_KEY="synthetic_menu", LINK_KEY="synthetic_link"),
+        **{name: value for name, value in presentation.items() if callable(value) or name == "SOURCE_SCOPE"},
         "maybe_handle_institutional_question": assistant["maybe_handle_institutional_question"],
         "is_source_navigation": content["is_source_navigation"],
         "cloud": SimpleNamespace(**{name: cloud[name] for name in ("MetaContractError", "text_payload", "list_payload")}),
-    }, {"PilotError", "_answer", "_reply_payload", "_compose_menu_answer", "_knowledge_revision_current"})
+    })
     return SimpleNamespace(pilot=pilot, presentation=presentation, assistant=assistant, bundle=bundle,
                            state=state, tenant=tenant, owner=owner, labels=labels, targets=destinations,
                            selected=selected, selector_calls=selector_calls)
@@ -166,7 +178,10 @@ def reply(case, text=None, context=None):
     event = SimpleNamespace(content_type="text", text=text or ("MENU" if len(case.selected) == 1 else "Tres temas sintéticos"))
     body, context, revision, buttons = case.pilot["_answer"](event, context or {})
     payload = case.pilot["_reply_payload"]("5491112345678", body, buttons, revision)
-    return body, context, revision, buttons, payload
+    # The opening menu also offers reading and listening options («pref:…»). These contracts are about
+    # the published choices, so the options of the channel itself are left out of what they compare.
+    published = tuple(button for button in buttons if not str(button.get("action_id", "")).startswith("pref:"))
+    return body, context, revision, published, payload
 
 
 class TestMenuPresentation(unittest.TestCase):
@@ -184,13 +199,15 @@ class TestMenuPresentation(unittest.TestCase):
         self.assertEqual(revision, case.state["revision"])
         self.assertEqual(context["institutional_whatsapp_sources"]["tenant"], {"id": 46, "slug": "tierra-del-fuego"})
         self.assertEqual(context["institutional_whatsapp_sources"]["node_ids"], case.selected)
-        self.assertEqual(context["institutional_knowledge"]["reply_choices"], {})
-        self.assertTrue(all("reply_code" not in button for button in buttons))
+        # Options gathered from several topics are numbered 1..N once, so a text-only reader can answer by number.
+        self.assertEqual(context["institutional_knowledge"]["reply_choices"],
+                         {str(index): target for index, target in enumerate(case.targets, 1)})
+        self.assertEqual([button["reply_code"] for button in buttons], [str(index) for index in range(1, 12)])
         self.assertEqual([button["action_id"] for button in buttons],
                          ["knowledge:" + revision[:16] + ":" + target for target in case.targets])
-        for label in case.labels:
-            self.assertIn("- " + label, body)
-        self.assertNotIn("número", body)
+        for index, label in enumerate(case.labels, 1):
+            self.assertIn(str(index) + ". " + label, body)
+        self.assertIn("número", body)
         self.assertLessEqual(len(body), 4096)
 
     def test_long_single_node_retains_all_six_canonical_numeric_options(self):
@@ -233,7 +250,8 @@ class TestMenuPresentation(unittest.TestCase):
         body, _, revision, buttons, payload = reply(case)
         self.assertEqual(payload["type"], "interactive")
         rows = payload["interactive"]["action"]["sections"][0]["rows"]
-        self.assertEqual([row["id"] for row in rows], [button["action_id"] for button in buttons])
+        self.assertEqual([row["id"] for row in rows if not row["id"].startswith("pref:")], [button["action_id"] for button in buttons])
+        rows = [row for row in rows if not row["id"].startswith("pref:")]
         self.assertEqual([button["reply_code"] for button in buttons], [str(index) for index in range(1, 7)])
         self.assertTrue(all(row["id"].startswith("knowledge:" + revision[:16] + ":") for row in rows))
         self.assertLessEqual(len(body), 1024)

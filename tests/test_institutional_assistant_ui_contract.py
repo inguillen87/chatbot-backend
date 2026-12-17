@@ -114,7 +114,8 @@ class InstitutionalAssistantUIContractTests(unittest.TestCase):
         before = deepcopy(nodes)
         result = self.respond(nodes, question='consulta de varios temas')
         self.assertEqual(len(result['botones']), 18)
-        self.assertTrue(all('reply_code' not in choice for choice in result['botones']))
+        # Options gathered from several topics share codes («1» in each): they are numbered 1..N once.
+        self.assertEqual([choice['reply_code'] for choice in result['botones']], [str(position) for position in range(1, 19)])
         self.assertEqual([choice['texto'] for choice in result['botones']], [choice['label'] for node in nodes for choice in node['actions']])
         self.assertEqual(result['knowledge_nodes'], before)
         self.assertEqual(result['knowledge_sources'], [source for node in before for source in node['sources']])
