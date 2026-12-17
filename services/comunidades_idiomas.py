@@ -14,6 +14,7 @@ _ETIQUETAS = {
     # Marketplace
     "Vendo": ("Vendo", "Selling"), "Busco": ("Procuro", "Looking for"), "Regalo": ("Doo", "Giving away"),
     "Canjeo": ("Troco", "Swap"), "Presto": ("Empresto", "Lending"),
+    "Perdí": ("Perdi", "Lost"), "Encontré": ("Achei", "Found"), "Llaves y documentos": ("Chaves e documentos", "Keys & documents"),
     "Hogar y muebles": ("Casa e móveis", "Home & furniture"), "Tecnología": ("Tecnologia", "Tech"),
     "Ropa y calzado": ("Roupas e calçados", "Clothes & shoes"), "Chicos": ("Crianças", "Kids"),
     "Deportes": ("Esportes", "Sports"), "Plantas y jardín": ("Plantas e jardim", "Plants & garden"),

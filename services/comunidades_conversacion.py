@@ -46,6 +46,9 @@ def _intencion(entrada: str) -> str | None:
     for palabras, intencion in ((("portal", "mi app", "la app", "pagina del vecino", "mi pagina", "link personal"), "vecino_portal"),
                                 (("plan de pago", "en cuotas", "cuotas", "financiar", "no puedo pagar", "no llego a pagar"), "vecino_plan"),
                                 (("la obra", "las obras", "una obra", "obras del", "obras en", "como va la pintura", "cuando terminan", "trabajos en el"), "vecino_obras"),
+                                (("objetos perdidos", "perdidos y encontrados", "se me perdio", "se me cayo", "perdi mi", "perdi mis",
+                                  "perdi el ", "perdi la ", "perdi las", "perdi los", "perdi un", "encontre un", "encontre el ",
+                                  "encontre la ", "encontre las", "encontre los", "alguien encontro", "alguien vio"), "vecino_perdidos"),
                                 (("novedades", "resumen del mes", "que paso este mes", "noticias del edificio", "noticias del barrio"), "vecino_novedades"),
                                 (("reglamento", "el acta", "las actas", "acta de", "documento", "seguro del", "poliza", "planos", "papeles del"), "vecino_documentos"),
                                 (("agenda", "calendario", "cuando es la asamblea", "proxima asamblea", "fumig",
@@ -310,6 +313,11 @@ def _responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entra
             dia = date.fromisoformat(e["fecha"])
             lineas.append(f"{e['emoji']} {dia.day} de {MESES[dia.month - 1]}, {e['hora']} h: {e['titulo']}" + (f" ({e['lugar']})" if e["lugar"] else ""))
         return fin([_msg("Lo que viene en tu comunidad:\n" + "\n".join(lineas) + "\n\nDesde tu portal lo sumás a tu calendario.",
+                         (("vecino_portal", "Mi portal"),) + MENU[:2])])
+    if intencion == "vecino_perdidos":
+        return fin([_msg("En tu portal, en el mercado vecinal, publicás lo que perdiste o lo que encontraste: con foto, "
+                         "dónde y cuándo. Lo ven tus vecinos y te escriben por WhatsApp si lo tienen. 🔎\n"
+                         "Si encontraste un documento, no muestres los números en la foto.",
                          (("vecino_portal", "Mi portal"),) + MENU[:2])])
     if intencion == "vecino_mercado":
         return fin([_msg("En el mercado vecinal de tu portal podés vender, comprar, regalar, canjear o prestar cosas entre vecinos, "
