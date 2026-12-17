@@ -553,7 +553,13 @@ def catalogo_whatsapp(current_user, actor_principal=None):
     except Exception:
         publicacion = {"puede_publicar": False, "motivo": None}
     visible = {k: (agenda or {}).get(k, v) for k, v in (("enabled", False), ("flow_id", ""), ("draft", False), ("problema", None))}
-    return jsonify({"ok": True, **catalogo(), "agenda": visible, "publicacion": publicacion})
+    from services.comunidades_meta import PUBLICABLES
+    guardados = cfg.get(FLOWS_KEY) if isinstance(cfg.get(FLOWS_KEY), dict) else {}
+    # Each form of the catalogue that can be published from here, with where it stands.
+    formularios = {nombre: {"clave": clave, **{k: (guardados.get(clave) if isinstance(guardados.get(clave), dict) else {}).get(k, v)
+                                               for k, v in (("enabled", False), ("flow_id", ""), ("problema", None))}}
+                   for clave, (nombre, _meta, _categoria) in PUBLICABLES.items()}
+    return jsonify({"ok": True, **catalogo(), "agenda": visible, "publicacion": publicacion, "formularios": formularios})
 
 
 @comunidades_bp.get("/whatsapp/numeros")
@@ -594,6 +600,20 @@ def flow_agenda_publicar(current_user, actor_principal=None):
     if getattr(g, "comunidades_permitidas", None) is not None:
         return _error("comunidades_no_autorizado", 403)
     return _run(lambda: publicar_flow_agenda(db.session, db.session.get(TenantProfile, tenant_id), current_app.config), commit=True)
+
+
+@comunidades_bp.post("/whatsapp/flows/<clave>/publicar")
+@token_requerido
+def flow_publicar(current_user, clave, actor_principal=None):
+    """Publishes one of the other forms (payment, idea, vote) in the organization's WhatsApp account and turns it on."""
+    from models import TenantProfile
+    from services.comunidades_meta import publicar_flow
+    tenant_id, denied = _context(current_user, actor_principal, write=True)
+    if denied:
+        return denied
+    if getattr(g, "comunidades_permitidas", None) is not None:
+        return _error("comunidades_no_autorizado", 403)
+    return _run(lambda: publicar_flow(db.session, db.session.get(TenantProfile, tenant_id), current_app.config, clave), commit=True)
 
 
 @comunidades_bp.post("/whatsapp/flows/agenda")

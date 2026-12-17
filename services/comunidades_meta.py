@@ -24,10 +24,25 @@ _ABRIR_AGENDA = {"vecino_reservar": ("espacio", "Elegí el espacio, el día y el
 _PALABRAS_AGENDA = ("agendar", "agendame", "quiero agendar", "anotarme", "anotar a", "inscrib", "actividades", "turno para")
 
 
+# Every form the organization can publish in its WhatsApp account: the catalogue entry, the name Meta
+# shows for it and Meta's category.
+PUBLICABLES = {
+    "agenda": ("com_flow_agenda", "chatboc_comunidades_agenda_v1", "APPOINTMENT_BOOKING"),
+    "pago": ("com_flow_pago", "chatboc_comunidades_pago_v1", "OTHER"),
+    "idea": ("com_flow_idea", "chatboc_comunidades_idea_v1", "OTHER"),
+    "voto": ("com_flow_votacion", "chatboc_comunidades_voto_v1", "SURVEY"),
+}
+
+
 def flow_agenda(tenant) -> dict | None:
     """The published agenda Flow of this organization, or None while it is not set up."""
+    return flow_publicado(tenant, "agenda")
+
+
+def flow_publicado(tenant, clave: str) -> dict | None:
+    """One published form of this organization («agenda», «pago», «idea», «voto»), or None while it is not set up."""
     cfg = getattr(tenant, "configuracion", None)
-    raw = (cfg.get(FLOWS_KEY) or {}).get("agenda") if isinstance(cfg, dict) and isinstance(cfg.get(FLOWS_KEY), dict) else None
+    raw = (cfg.get(FLOWS_KEY) or {}).get(clave) if isinstance(cfg, dict) and isinstance(cfg.get(FLOWS_KEY), dict) else None
     if not isinstance(raw, dict) or raw.get("enabled") is not True:
         return None
     flow_id = str(raw.get("flow_id") or "")
@@ -78,11 +93,19 @@ def estado_publicacion(tenant, app_config) -> dict:
 
 
 def publicar_flow_agenda(session, tenant, app_config) -> dict:
-    """Creates, uploads and publishes the agenda Flow in the organization's WhatsApp account, checks what Meta kept
+    return publicar_flow(session, tenant, app_config, "agenda")
+
+
+def publicar_flow(session, tenant, app_config, clave: str) -> dict:
+    """Creates, uploads and publishes one form in the organization's WhatsApp account, checks what Meta kept
     is byte-for-byte ours, and turns it on. Running it again reuses the same Flow instead of creating another."""
     import hashlib
     from services.comunidades import ComunidadError
-    from services.comunidades_whatsapp_catalogo import FLOW_AGENDA
+    from services.comunidades_whatsapp_catalogo import FLOWS
+    if clave not in PUBLICABLES:
+        raise ComunidadError("flow_no_encontrado", 404)
+    catalogo, nombre_meta, categoria = PUBLICABLES[clave]
+    FLOW_AGENDA = FLOWS[catalogo]["flow"]  # the document of the form being published
     from services.meta_flow_json import canonical_flow_json
     from services.meta_flow_management import MetaFlowGraphClient, MetaFlowManagementError, resolve_meta_graph_credentials
     waba = _waba(tenant.id)
@@ -93,13 +116,13 @@ def publicar_flow_agenda(session, tenant, app_config) -> dict:
         raise ComunidadError("flow_sin_permiso_meta", 409)
     config = dict(tenant.configuracion) if isinstance(tenant.configuracion, dict) else {}
     flows = dict(config.get(FLOWS_KEY)) if isinstance(config.get(FLOWS_KEY), dict) else {}
-    previo = flows.get("agenda") if isinstance(flows.get("agenda"), dict) else {}
+    previo = flows.get(clave) if isinstance(flows.get(clave), dict) else {}
     huella = hashlib.sha256(canonical_flow_json(FLOW_AGENDA).encode("utf-8")).hexdigest()
     # A Flow already created for this exact form (published, or left half-way by a failed attempt) is reused.
     conocido = str(previo.get("flow_id") or "") if previo.get("huella") == huella and previo.get("waba") == waba else ""
 
     def guardar(flow_id: str, publicado: bool, problema: str | None = None):
-        flows["agenda"] = {"enabled": publicado, "flow_id": flow_id, "draft": False, "huella": huella, "waba": waba,
+        flows[clave] = {"enabled": publicado, "flow_id": flow_id, "draft": False, "huella": huella, "waba": waba,
                            "publicado": publicado, **({"problema": problema[:300]} if problema else {})}
         config[FLOWS_KEY] = flows
         tenant.configuracion = config
@@ -108,7 +131,7 @@ def publicar_flow_agenda(session, tenant, app_config) -> dict:
 
     try:
         hecho = MetaFlowGraphClient(credenciales).provision_and_publish(
-            flow_name=NOMBRE_FLOW_AGENDA, category="APPOINTMENT_BOOKING", document=FLOW_AGENDA, expected_sha256=huella,
+            flow_name=nombre_meta, category=categoria, document=FLOW_AGENDA, expected_sha256=huella,
             endpoint_uri=None, meta_flow_id=conocido or None, publish=True)
     except MetaFlowManagementError as exc:
         creado = str(exc.details.get("meta_flow_id") or "") if isinstance(exc.details, dict) else ""
@@ -123,7 +146,7 @@ def publicar_flow_agenda(session, tenant, app_config) -> dict:
     if not flow_id.isdigit():
         raise ComunidadError("flow_meta_error", 502)
     guardar(flow_id, True)
-    return {"agenda": {k: flows["agenda"][k] for k in ("enabled", "flow_id", "draft")}, "creado": bool(hecho.get("created")),
+    return {clave: {k: flows[clave][k] for k in ("enabled", "flow_id", "draft")}, "creado": bool(hecho.get("created")),
             "publicado_ahora": bool(hecho.get("published_now"))}
 
 
@@ -139,6 +162,45 @@ def _agenda_pedida(entrada: str, estado: dict) -> str | None:
         return "vecino_agendar"
     intencion = _intencion(entrada)
     return intencion if intencion in ("vecino_reservar", "vecino_visita") else None
+
+
+_PALABRAS_IDEA = ("tengo una idea", "una propuesta", "proponer", "propongo", "sugerencia", "sugiero", "vecino_idea")
+
+
+def _formulario_pedido(tenant, entrada: str, estado: dict) -> str | None:
+    """Which of the other published forms this message opens («pago», «idea», «voto»), never in the middle of a step."""
+    if estado.get("paso") or not entrada:
+        return None
+    from services.comunidades_conversacion import _intencion
+    limpio = " ".join(entrada.casefold().split())
+    clave = ("idea" if any(p in limpio for p in _PALABRAS_IDEA)
+             else {"vecino_ya_pague": "pago", "vecino_votar": "voto"}.get(_intencion(entrada) or ""))
+    return clave if clave and flow_publicado(tenant, clave) else None
+
+
+_TEXTO_FORMULARIO = {"pago": "Contame cómo pagaste y se lo paso a la administración. 👇",
+                     "idea": "Contá tu idea: los vecinos la apoyan con un toque. 👇",
+                     "voto": "Hay una votación abierta. Votá desde acá. 👇"}
+
+
+def _enviar_formulario(tenant, clave: str, comunidad_id: int, telefono: str, sink) -> bool:
+    """Sends one published form with its initial data. False (and the chat steps take over) if it cannot be sent."""
+    from services.comunidades_whatsapp_catalogo import FLOWS, datos_iniciales_flow
+    from services.meta_whatsapp_outbox import MetaReplyContent, _reply_messages
+    publicado = flow_publicado(tenant, clave)
+    catalogo = PUBLICABLES[clave][0]
+    try:
+        datos = datos_iniciales_flow(db.session, tenant.id, comunidad_id, catalogo)
+        if clave == "voto" and not datos:
+            return False  # no open vote: the chat says so
+        contenido = MetaReplyContent("interactive_flow", _TEXTO_FORMULARIO[clave], params={
+            "flow_id": publicado["flow_id"], "cta": FLOWS[catalogo]["boton"][:20], "token": "comunidades-" + clave,
+            "screen": FLOWS[catalogo]["flow"]["screens"][0]["id"], "draft": publicado["draft"], **({"data": datos} if datos else {})})
+        _reply_messages(contenido, telefono[1:] if telefono.startswith("+") else telefono)
+        sink._extend((contenido,))
+        return True
+    except Exception:
+        return False
 
 
 def a_canal(accion: str) -> str:
@@ -243,6 +305,15 @@ def execute_comunidades_meta_turn(turn, sink, *, kind: str, incoming: dict, voic
             unidades = {(p["comunidad_id"], p["unidad_id"]) for p in personas_por_telefono(db.session, tenant.id, telefono, comunidad_id=solo)
                         if p["unidad_id"] is not None}
             if len(unidades) == 1 and _enviar_agenda(tenant, agenda, next(iter(unidades))[0], telefono, pedido, sink):
+                _guardar(turn, data, {"estado": {}})
+                return
+        formulario = (_formulario_pedido(tenant, entrada, estado)
+                      if not pedido and kind in ("text", "interactive", "audio") and foto is None else None)
+        if formulario:
+            # Paying, proposing and voting open as a form too, once the organization published them.
+            unidades = {(p["comunidad_id"], p["unidad_id"]) for p in personas_por_telefono(db.session, tenant.id, telefono, comunidad_id=solo)
+                        if p["unidad_id"] is not None}
+            if len(unidades) == 1 and _enviar_formulario(tenant, formulario, next(iter(unidades))[0], telefono, sink):
                 _guardar(turn, data, {"estado": {}})
                 return
         resultado = responder_por_telefono(db.session, tenant.id, telefono, entrada, estado, foto=foto, solo_comunidad=solo)
