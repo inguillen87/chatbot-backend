@@ -212,6 +212,10 @@ def execute_comunidades_meta_turn(turn, sink, *, kind: str, incoming: dict, voic
     data = deepcopy(original) if isinstance(original, dict) else {}
     estado = data.get(CONTEXT_KEY) if isinstance(data.get(CONTEXT_KEY), dict) else {}
     telefono = str(unit.contact_identity or "")
+    # One number per community: a message that arrives at a community's own line is answered by that
+    # community only. A number with no community assigned answers for the whole organization.
+    from services.comunidades_numeros import comunidad_del_numero
+    solo = comunidad_del_numero(db.session, tenant.id, getattr(getattr(turn, "durable_claim", None), "provider_sender_id", None))
     derivado = estado.get("derivado")
     if type(derivado) is int and flow is None:
         resultado = _con_la_administracion(tenant.id, derivado, estado, entrada, kind, foto=foto)
@@ -225,7 +229,7 @@ def execute_comunidades_meta_turn(turn, sink, *, kind: str, incoming: dict, voic
         from services.comunidades_altas import desde_flow
         resultado = desde_flow(db.session, tenant.id, telefono, flow)
     elif flow is not None:
-        unidades = [p for p in personas_por_telefono(db.session, tenant.id, telefono) if p["unidad_id"] is not None]
+        unidades = [p for p in personas_por_telefono(db.session, tenant.id, telefono, comunidad_id=solo) if p["unidad_id"] is not None]
         if len({(p["comunidad_id"], p["unidad_id"]) for p in unidades}) == 1:
             resultado = responder_flow(db.session, tenant.id, unidades[0]["comunidad_id"], unidades[0]["unidad_id"], flow)
         else:
@@ -236,11 +240,12 @@ def execute_comunidades_meta_turn(turn, sink, *, kind: str, incoming: dict, voic
         if pedido:
             # With the Flow published, anything that goes on a calendar opens as a form inside WhatsApp.
             # Only for a number with exactly one unit; otherwise the chat asks which one first.
-            unidades = {(p["comunidad_id"], p["unidad_id"]) for p in personas_por_telefono(db.session, tenant.id, telefono) if p["unidad_id"] is not None}
+            unidades = {(p["comunidad_id"], p["unidad_id"]) for p in personas_por_telefono(db.session, tenant.id, telefono, comunidad_id=solo)
+                        if p["unidad_id"] is not None}
             if len(unidades) == 1 and _enviar_agenda(tenant, agenda, next(iter(unidades))[0], telefono, pedido, sink):
                 _guardar(turn, data, {"estado": {}})
                 return
-        resultado = responder_por_telefono(db.session, tenant.id, telefono, entrada, estado, foto=foto)
+        resultado = responder_por_telefono(db.session, tenant.id, telefono, entrada, estado, foto=foto, solo_comunidad=solo)
     _guardar(turn, data, resultado)
     from services.meta_whatsapp_outbox import _reply_messages
     destino = telefono[1:] if telefono.startswith("+") else telefono

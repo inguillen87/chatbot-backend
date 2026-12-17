@@ -472,24 +472,30 @@ def _cada_gasto(session, tenant_id: int, comunidad_id: int) -> str:
     return "\n".join(lineas)
 
 
-def responder_por_telefono(session, tenant_id: int, telefono: str, entrada, estado=None, *, foto=None, **kw) -> dict:
-    """Entry point for a channel, in the language of the neighbour's community (Spanish, Portuguese or English)."""
+def responder_por_telefono(session, tenant_id: int, telefono: str, entrada, estado=None, *, foto=None,
+                           solo_comunidad: int | None = None, **kw) -> dict:
+    """Entry point for a channel, in the language of the neighbour's community (Spanish, Portuguese or English).
+
+    `solo_comunidad`: the message arrived at the WhatsApp number of that community, so only it answers."""
     from services.comunidades import personas_por_telefono
     from services.comunidades_idiomas import PAIS_A_IDIOMA, a_castellano, mensajes_a
     from models_comunidades import Comunidad
     lengua = "es"
-    quien = personas_por_telefono(session, tenant_id, telefono)
-    if quien:
-        lengua = PAIS_A_IDIOMA.get(getattr(session.get(Comunidad, quien[0]["comunidad_id"]), "pais", None) or "", "es")
+    quien = personas_por_telefono(session, tenant_id, telefono, comunidad_id=solo_comunidad)
+    if quien or solo_comunidad is not None:
+        propia = quien[0]["comunidad_id"] if quien else solo_comunidad
+        lengua = PAIS_A_IDIOMA.get(getattr(session.get(Comunidad, propia), "pais", None) or "", "es")
     if lengua != "es" and isinstance(entrada, str):
         entrada = a_castellano(entrada, lengua)
-    resultado = _responder_por_telefono(session, tenant_id, telefono, entrada, estado, foto=foto, **kw)
+    resultado = _responder_por_telefono(session, tenant_id, telefono, entrada, estado, foto=foto,
+                                        solo_comunidad=solo_comunidad, **kw)
     if lengua != "es" and isinstance(resultado, dict) and isinstance(resultado.get("mensajes"), list):
         resultado = {**resultado, "mensajes": mensajes_a(resultado["mensajes"], lengua)}
     return resultado
 
 
-def _responder_por_telefono(session, tenant_id: int, telefono: str, entrada, estado=None, *, foto=None, **kw) -> dict:
+def _responder_por_telefono(session, tenant_id: int, telefono: str, entrada, estado=None, *, foto=None,
+                            solo_comunidad: int | None = None, **kw) -> dict:
     """Entry point for a channel. The phone number is the neighbour's identity.
 
     Nobody is asked who they are. With one unit the answer is direct. With several,
@@ -497,13 +503,15 @@ def _responder_por_telefono(session, tenant_id: int, telefono: str, entrada, est
     belongs to one unit (a booking, a vote).
     """
     from services.comunidades import personas_por_telefono
-    quien = [item for item in personas_por_telefono(session, tenant_id, telefono) if item["unidad_id"] is not None]
+    quien = [item for item in personas_por_telefono(session, tenant_id, telefono, comunidad_id=solo_comunidad)
+             if item["unidad_id"] is not None]
     unidades = {(item["comunidad_id"], item["unidad_id"]): item for item in quien}
     if not unidades:
         # Unknown number: sign-up in the same chat, left pending for the administration to approve.
+        # On a community's own number the sign-up is for that community: nobody picks from a list.
         from services.comunidades_altas import conversar
         return conversar(session, tenant_id, telefono, entrada if isinstance(entrada, str) else "", estado,
-                         simular=bool(kw.get("simular")))
+                         simular=bool(kw.get("simular")), comunidad_id=solo_comunidad)
     estado = dict(estado) if isinstance(estado, dict) else {}
     entrada = entrada if isinstance(entrada, str) else ""
     elegido = estado.get("unidad")

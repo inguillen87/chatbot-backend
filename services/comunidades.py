@@ -226,8 +226,10 @@ def dar_de_baja_persona(session, tenant_id: int, comunidad_id: int, persona_id: 
     return {"persona": _persona(row)}
 
 
-def personas_por_telefono(session, tenant_id: int, telefono: str) -> list[dict]:
-    """Who writes from this number, within one organization: every unit and role they hold."""
+def personas_por_telefono(session, tenant_id: int, telefono: str, *, comunidad_id: int | None = None) -> list[dict]:
+    """Who writes from this number, within one organization: every unit and role they hold.
+
+    `comunidad_id`: only what they hold in that community (a WhatsApp number of its own)."""
     try:
         digits = telefono_normalizado(telefono)
     except ComunidadError:
@@ -240,6 +242,8 @@ def personas_por_telefono(session, tenant_id: int, telefono: str) -> list[dict]:
         .where(ComunidadPersona.tenant_id == tenant_id, ComunidadPersona.telefono == digits,
                ComunidadPersona.estado == "activa", Comunidad.tenant_id == tenant_id)
         .order_by(Comunidad.nombre, ComunidadUnidad.codigo)).all()
+    if comunidad_id is not None:
+        rows = [row for row in rows if row[0].comunidad_id == comunidad_id]
     return [{"persona_id": p.id, "nombre": p.nombre, "rol": p.rol, "comunidad_id": p.comunidad_id,
              "comunidad": comunidad, "unidad_id": p.unidad_id, "unidad": unidad} for p, comunidad, unidad in rows]
 

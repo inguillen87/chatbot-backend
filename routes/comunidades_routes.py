@@ -556,6 +556,32 @@ def catalogo_whatsapp(current_user, actor_principal=None):
     return jsonify({"ok": True, **catalogo(), "agenda": visible, "publicacion": publicacion})
 
 
+@comunidades_bp.get("/whatsapp/numeros")
+@token_requerido
+def numeros_whatsapp(current_user, actor_principal=None):
+    """Every WhatsApp number of the organization with the community it answers for."""
+    from services.comunidades_numeros import numeros
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    permitidas = getattr(g, "comunidades_permitidas", None)
+    return _run(lambda: numeros(db.session, tenant_id, permitidas=permitidas), commit=False)
+
+
+@comunidades_bp.post("/whatsapp/numeros/<int:sender_id>")
+@token_requerido
+def numero_whatsapp_asignar(current_user, sender_id, actor_principal=None):
+    """Ties a number to one community, or frees it. Only who manages the whole organization."""
+    from services.comunidades_numeros import asignar
+    tenant_id, denied = _context(current_user, actor_principal, write=True)
+    if denied:
+        return denied
+    if getattr(g, "comunidades_permitidas", None) is not None:
+        return _error("comunidades_no_autorizado", 403)
+    data = _body()
+    return _run(lambda: asignar(db.session, tenant_id, sender_id, data), commit=True)
+
+
 @comunidades_bp.post("/whatsapp/flows/agenda/publicar")
 @token_requerido
 def flow_agenda_publicar(current_user, actor_principal=None):
