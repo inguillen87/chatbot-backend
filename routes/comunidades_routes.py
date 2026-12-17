@@ -1228,6 +1228,16 @@ def tablero_participacion(current_user, actor_principal=None):
                  write=False, commit=False)
 
 
+@comunidades_bp.get("/tablero/uso")
+@token_requerido
+def tablero_uso(current_user, actor_principal=None):
+    """Uso del portal, month by month: active units, paid on time, participation, notices read, claims and neighbourhood life."""
+    from services.comunidades import hoy_local
+    from services.comunidades_uso import uso
+    return _vida(current_user, actor_principal, lambda t: uso(db.session, t, getattr(g, "comunidades_permitidas", None),
+                 hoy=hoy_local(), comunidad_id=request.args.get("comunidad_id", type=int)), write=False, commit=False)
+
+
 @comunidades_bp.get("/oficios")
 @token_requerido
 def ver_oficios(current_user, actor_principal=None):
