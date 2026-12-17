@@ -82,6 +82,33 @@ PLANTILLAS: list[dict] = [
      "cuerpo": "Novedad de la obra «{{1}}» en {{2}}: {{3}} Avance: {{4}}. Las fotos de antes y después están en tu portal.",
      "ejemplo": ["Pintura del frente", "Edificio Mirador", "Terminaron de lijar; mañana empieza la pintura.", "40 %"],
      "botones": [("vecino_obras", "Ver la obra"), ("vecino_portal", "Mi portal")]},
+    {"nombre": "com_reserva_recordatorio", "titulo": "Recordatorio de reserva", "momento": "El día anterior a una reserva",
+     "cuerpo": "Hola {{1}}, te recordamos que mañana tenés reservado {{2}} en {{3}}, turno {{4}}. Si no vas a usarlo, liberalo para otro vecino.",
+     "ejemplo": ["Lucía", "el SUM", "Edificio Mirador", "noche"], "botones": [("vecino_cancelar_reserva", "Cancelar reserva")]},
+    {"nombre": "com_visita_pase", "titulo": "Pase de visita con código", "momento": "Al autorizar una visita",
+     "cuerpo": "Autorizaste a {{1}} para entrar a {{2}} el {{3}}. Su código de ingreso es {{4}} : pasáselo para que lo diga en la entrada.",
+     "ejemplo": ["Tomás Ruiz", "Edificio Mirador", "sábado 19/12", "482913"], "botones": [("vecino_visita", "Autorizar otra visita")]},
+    {"nombre": "com_actividad_nueva", "titulo": "Nueva actividad", "momento": "Cuando la administración publica una actividad",
+     "cuerpo": "Nueva actividad en {{1}}: «{{2}}», {{3}}. Hay {{4}} lugares; anotate desde este WhatsApp.",
+     "ejemplo": ["Club Los Aromos", "Yoga para todos", "martes y jueves a las 9", "12"], "botones": [("vecino_agendar", "Anotarme")]},
+    {"nombre": "com_actividad_lugar", "titulo": "Se liberó un lugar", "momento": "Cuando alguien de la lista de espera entra a una actividad",
+     "cuerpo": "Buenas noticias: se liberó un lugar y {{1}} ya está dentro de «{{2}}» en {{3}} ({{4}}). Si ya no puede ir, avisanos.",
+     "ejemplo": ["Juli", "Yoga para todos", "Club Los Aromos", "martes y jueves a las 9"], "botones": [("vecino_agendar", "Ver la agenda")]},
+    {"nombre": "com_propuesta_apoyada", "titulo": "Tu idea juntó los apoyos", "momento": "Cuando una propuesta llega a la meta de apoyos",
+     "cuerpo": "Tu propuesta «{{1}}» en {{2}} llegó a los {{3}} apoyos que hacían falta. La administración tiene que responderla.",
+     "ejemplo": ["Más bicicleteros", "Edificio Mirador", "8"], "botones": [("vecino_portal", "Ver mi propuesta")]},
+    {"nombre": "com_propuesta_respondida", "titulo": "Respondieron tu idea", "momento": "Cuando la administración responde una propuesta",
+     "cuerpo": "La administración de {{1}} respondió la propuesta «{{2}}»: {{3}}. Estado: {{4}}.",
+     "ejemplo": ["Edificio Mirador", "Más bicicleteros", "Se instalan en febrero, junto a la cochera", "aceptada"], "botones": [("vecino_portal", "Ver la respuesta")]},
+    {"nombre": "com_presupuestos_votar", "titulo": "Presupuestos para elegir", "momento": "Cuando una obra tiene presupuestos para comparar",
+     "cuerpo": "En {{1}} hay {{2}} presupuestos para la obra «{{3}}». Compará precio, plazo y garantía, y elegí el tuyo en tu portal.",
+     "ejemplo": ["Edificio Mirador", "3", "Pintura del frente"], "botones": [("vecino_obras", "Ver la obra"), ("vecino_portal", "Mi portal")]},
+    {"nombre": "com_beneficio_canjeado", "titulo": "Beneficio canjeado", "momento": "Cuando un vecino canjea puntos por un beneficio",
+     "cuerpo": "Canjeaste «{{1}}» en {{2}}. Mostrá el código {{3}} en el comercio; sirve una sola vez.",
+     "ejemplo": ["2x1 en la heladería", "Edificio Mirador", "730184"], "botones": [("vecino_portal", "Mis beneficios")]},
+    {"nombre": "com_objeto_encontrado", "titulo": "Apareció algo perdido", "momento": "Cuando alguien publica un objeto encontrado",
+     "cuerpo": "En {{1}} alguien encontró: {{2}}. Si es tuyo, respondé este mensaje y te contamos dónde retirarlo.",
+     "ejemplo": ["Edificio Mirador", "un llavero con tres llaves, en el palier del 2º"], "botones": [("vecino_perdidos", "Ver perdidos")]},
 ]
 
 FLOWS: dict[str, dict] = {
@@ -210,6 +237,44 @@ FLOW_AGENDA = {
 FLOWS["com_flow_agenda"] = {"titulo": "Agenda: espacios, actividades y visitas", "boton": "Abrir la agenda", "flow": FLOW_AGENDA}
 PANTALLAS_AGENDA = {"agenda": "AGENDA", "espacio": "ESPACIO", "actividad": "ACTIVIDAD", "visita": "VISITA"}
 VERSIONES = (FLOW_JSON_VERSION, "7.3")
+
+
+def _pantalla(pid, titulo, datos, hijos):
+    return {"id": pid, "title": titulo, "terminal": True, "success": True, "data": datos,
+            "layout": {"type": "SingleColumnLayout", "children": [{"type": "Form", "name": pid.lower(), "children": hijos}]}}
+
+
+_FECHA = lambda ejemplo: {"type": "string", "__example__": ejemplo}
+FLOW_PAGO = {"version": "7.3", "screens": [_pantalla("PAGO", "Avisar un pago", {"desde": _FECHA("2026-10-17"), "hoy": _FECHA("2026-12-17")}, [
+    {"type": "TextSubheading", "text": "Contanos cómo pagaste"},
+    {"type": "RadioButtonsGroup", "name": "medio", "label": "¿Cómo pagaste?", "required": True, "data-source": [
+        {"id": "transferencia", "title": "Transferencia"}, {"id": "efectivo", "title": "Efectivo"},
+        {"id": "debito", "title": "Débito o billetera"}, {"id": "otro", "title": "Otro medio"}]},
+    {"type": "TextInput", "name": "monto", "label": "Monto pagado", "input-type": "number", "required": True, "helper-text": "Solo números, sin puntos"},
+    {"type": "DatePicker", "name": "fecha", "label": "¿Qué día pagaste?", "required": True, "min-date": "${data.desde}", "max-date": "${data.hoy}"},
+    {"type": "TextInput", "name": "referencia", "label": "Número de operación", "input-type": "text", "required": False, "helper-text": "Si lo tenés a mano"},
+    {"type": "TextCaption", "text": "La administración lo imputa y te avisa por acá. Después podés mandar la foto del comprobante por el chat."},
+    {"type": "Footer", "label": "Avisar el pago", "on-click-action": {"name": "complete", "payload": {
+        "medio": "${form.medio}", "monto": "${form.monto}", "fecha": "${form.fecha}", "referencia": "${form.referencia}"}}}])]}
+FLOW_IDEA = {"version": "7.3", "screens": [_pantalla("IDEA", "Proponer una idea", {}, [
+    {"type": "TextSubheading", "text": "¿Qué mejorarías?"},
+    {"type": "TextInput", "name": "titulo", "label": "Tu idea en una frase", "input-type": "text", "required": True, "max-chars": 120},
+    {"type": "TextArea", "name": "detalle", "label": "Contá un poco más", "required": False, "max-length": 1000},
+    {"type": "TextCaption", "text": "Los vecinos la apoyan con un toque. Si junta los apoyos, la administración tiene que responderla. Nadie ve quién propuso ni quién apoyó."},
+    {"type": "Footer", "label": "Publicar la idea", "on-click-action": {"name": "complete", "payload": {
+        "titulo": "${form.titulo}", "detalle": "${form.detalle}"}}}])]}
+FLOW_VOTO = {"version": "7.3", "screens": [_pantalla("VOTO", "Votación", {
+    "pregunta": {"type": "string", "__example__": "¿Pintamos el frente en marzo?"},
+    "cierre": {"type": "string", "__example__": "Tu voto pesa según el coeficiente de tu unidad."},
+    "opciones": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"}}},
+                 "__example__": [{"id": "12-0", "title": "Sí"}, {"id": "12-1", "title": "No"}]}}, [
+    {"type": "TextSubheading", "text": "${data.pregunta}"},
+    {"type": "RadioButtonsGroup", "name": "opcion", "label": "Tu voto", "required": True, "data-source": "${data.opciones}"},
+    {"type": "TextCaption", "text": "${data.cierre}"},
+    {"type": "Footer", "label": "Votar", "on-click-action": {"name": "complete", "payload": {"opcion": "${form.opcion}"}}}])]}
+FLOWS["com_flow_pago"] = {"titulo": "Avisar un pago", "boton": "Avisar un pago", "flow": FLOW_PAGO}
+FLOWS["com_flow_idea"] = {"titulo": "Proponer una idea", "boton": "Proponer una idea", "flow": FLOW_IDEA}
+FLOWS["com_flow_votacion"] = {"titulo": "Votar", "boton": "Votar ahora", "flow": FLOW_VOTO}
 
 _NOMBRE = re.compile(r"^[a-z0-9_]{1,512}$")
 _VARIABLE = re.compile(r"\{\{(\d+)\}\}")
@@ -340,7 +405,25 @@ def datos_iniciales_flow(session, tenant_id: int, comunidad_id: int, nombre: str
         return {"hoy": hoy.isoformat(), "hasta": (hoy + timedelta(days=vida.MAX_VISITA_DIAS)).isoformat()}
     if nombre == "com_flow_agenda":
         return datos_agenda(session, tenant_id, comunidad_id, hoy=hoy)
+    if nombre == "com_flow_pago":
+        return {"desde": (hoy - timedelta(days=60)).isoformat(), "hoy": hoy.isoformat()}
+    if nombre == "com_flow_votacion":
+        return datos_votacion(session, tenant_id, comunidad_id) or {}
     return {}
+
+
+def datos_votacion(session, tenant_id: int, comunidad_id: int) -> dict | None:
+    """The newest open vote as the Flow shows it. Each option id carries the vote it belongs to («12-0»), so an
+    answer that arrives after that vote closed can never land on another one."""
+    from services import comunidades_vida as vida
+    abiertas = vida.votaciones(session, tenant_id, comunidad_id, solo_abiertas=True)
+    if not abiertas:
+        return None
+    v = abiertas[0]
+    textos = [o.get("texto") if isinstance(o, dict) else o for o in v.get("opciones") or []]
+    return {"pregunta": str(v.get("pregunta") or "Votación")[:80],
+            "cierre": "Tu voto pesa según el coeficiente de tu unidad. Podés cambiarlo mientras la votación siga abierta.",
+            "opciones": [{"id": f"{v['id']}-{i}", "title": str(t)[:30]} for i, t in enumerate(textos)][:20]}
 
 
 def datos_agenda(session, tenant_id: int, comunidad_id: int, *, hoy=None) -> dict:
