@@ -113,8 +113,11 @@ def _msg(texto, botones=()):
     return {"texto": texto, "botones": [{"id": key, "titulo": titulo} for key, titulo in botones]}
 
 
-def conversar(session, tenant_id: int, telefono: str, entrada: str, estado: dict | None, *, simular=False) -> dict:
-    """The sign-up chat for a number the organization does not know yet."""
+def conversar(session, tenant_id: int, telefono: str, entrada: str, estado: dict | None, *, simular=False,
+              comunidad_id: int | None = None) -> dict:
+    """The sign-up chat for a number the organization does not know yet.
+
+    `comunidad_id`: the message came to that community's own WhatsApp number, so the sign-up is for it."""
     estado = dict(estado or {})
     entrada = " ".join(str(entrada or "").split())
     fin = lambda texto, nuevo=None, botones=(): {"mensajes": [_msg(texto, botones)], "estado": nuevo or {}, "derivar": False}
@@ -124,6 +127,10 @@ def conversar(session, tenant_id: int, telefono: str, entrada: str, estado: dict
                    "Apenas lo confirmen, escribime y te respondo con tus expensas, reclamos y reservas.")
     paso = estado.get("paso")
     comunidades = comunidades_activas(session, tenant_id)
+    if comunidad_id is not None:
+        comunidades = [item for item in comunidades if item[0] == comunidad_id]
+        if estado.get("comunidad_id") not in (None, comunidad_id):
+            estado, paso = {}, None  # a step started on another community's number does not carry over
     if not comunidades:
         return {"mensajes": [_msg("Todavía no hay comunidades cargadas. Te paso con la administración.")], "estado": {}, "derivar": True}
 
@@ -148,7 +155,7 @@ def conversar(session, tenant_id: int, telefono: str, entrada: str, estado: dict
             return fin("¿Me escribís tu nombre y apellido?", estado)
         if estado.get("rol") in dict(ROLES):
             return conversar(session, tenant_id, telefono, f"alta_{estado['rol']}",
-                             {**estado, "paso": "alta_rol", "nombre": entrada[:200]}, simular=simular)
+                             {**estado, "paso": "alta_rol", "nombre": entrada[:200]}, simular=simular, comunidad_id=comunidad_id)
         return fin(f"Gracias, {entrada.split(' ')[0]}. ¿Sos propietario/a o inquilino/a?",
                    {**estado, "paso": "alta_rol", "nombre": entrada[:200]},
                    tuple((f"alta_{key}", titulo) for key, titulo in ROLES))
