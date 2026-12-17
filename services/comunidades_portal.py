@@ -71,6 +71,7 @@ def _lugar(session, tenant_id: int, item: dict, hoy: date) -> dict:
     from services.comunidades_porteria import datos as datos_comunidad, texto_como_pagar
     from services.comunidades_operacion import CERRADOS
     from services.comunidades_vecino import vista
+    from services import comunidades_beneficios as beneficios
     from services.comunidades_propuestas import de_comunidad as propuestas_de
     from services.comunidades_vida import reservas, visitas_de_unidad as visitas_de, votaciones
     c, u = item["comunidad_id"], item["unidad_id"]
@@ -125,6 +126,8 @@ def _lugar(session, tenant_id: int, item: dict, hoy: date) -> dict:
         "registros": registros_de(session, tenant_id, u),
         "visitas": visitas_de(session, tenant_id, u, hoy=hoy),
         "propuestas": propuestas_de(session, tenant_id, c, unidad_id=u),
+        "beneficios": beneficios.de_comunidad(session, tenant_id, c, hoy=hoy),
+        "canjes": beneficios.canjes_de_unidad(session, tenant_id, u),
         "documentos": documentos_de(session, tenant_id, c, solo_vecinos=True)[:20],
         "eventos": eventos_de(session, tenant_id, c, limite=8),
         "calendario": _raiz_api() + f"/api/v1/comunidades/calendario/{cuentas.token(tenant_id, c)}.ics",
@@ -248,6 +251,16 @@ def apoyar_propuesta(session, valor, propuesta_id: int, data) -> dict:
         raise ComunidadError("portal_campo_invalido")
     tenant_id, item = _mi_lugar(session, valor, data)
     return {"propuesta": propuestas.apoyar(session, tenant_id, item["comunidad_id"], item["unidad_id"], propuesta_id)}
+
+
+def canjear(session, valor, beneficio_id: int, data) -> dict:
+    """A neighbour exchanges their unit's points for a benefit and gets the code for the shop."""
+    from services import comunidades_beneficios as beneficios
+    if not isinstance(data, dict) or set(data) - {"comunidad_id"}:
+        raise ComunidadError("portal_campo_invalido")
+    tenant_id, item = _mi_lugar(session, valor, data)
+    hecho = beneficios.canjear(session, tenant_id, item["comunidad_id"], item["unidad_id"], beneficio_id)
+    return {"canje": hecho, "lugar": _lugar(session, tenant_id, item, hoy_local())}
 
 
 MAX_VISITAS_PENDIENTES = 15
