@@ -93,3 +93,42 @@ def test_mercado_vecinal(panel, monkeypatch):
     monkeypatch.setattr("services.comunidades_cuentas.abrir_archivo", lambda ref: "https://firmado.example/f")
     r = panel.client.get(f"{url}/{beto}/mercado/{bici}/fotos/0?comunidad_id={torre}")
     assert r.status_code == 200 and r.get_json()["url"].startswith("https://")
+
+
+def test_perdidos_y_encontrados(panel):
+    from services import comunidades_conversacion as conversacion
+    from services.comunidades_conversacion import _intencion
+    t = TenantProfile.query.order_by(TenantProfile.id).first()
+    torre = service.crear_comunidad(db.session, t.id, {"nombre": "Torre Perdidos"}).id
+    service.cargar_unidades(db.session, t.id, torre, [{"codigo": "P1"}, {"codigo": "P2"}])
+    service.cargar_personas(db.session, t.id, torre, [{"nombre": "Ana Ejemplo", "unidad": "P1", "telefono": "5491155551501"},
+                                                      {"nombre": "Beto Ejemplo", "unidad": "P2", "telefono": "5491155551502"}])
+    db.session.commit()
+    ana, beto = portal.token(t.id, "5491155551501"), portal.token(t.id, "5491155551502")
+    url = "/api/v1/comunidades/vecino"
+
+    r = panel.client.post(f"{url}/{ana}/mercado", json={"comunidad_id": torre, "tipo": "perdido", "categoria": "llaves",
+        "titulo": "Llavero rojo con 3 llaves", "descripcion": "Entre la cochera y el hall, el martes.", "precio": "500",
+        "acepto_mostrar_whatsapp": True})
+    assert r.status_code == 201
+    llaves = r.get_json()["publicacion"]["id"]
+    r = panel.client.post(f"{url}/{beto}/mercado", json={"comunidad_id": torre, "tipo": "encontrado", "titulo": "Anteojos de sol",
+        "acepto_mostrar_whatsapp": True})
+    assert r.status_code == 201
+
+    vista = panel.client.get(f"{url}/{beto}/mercado?comunidad_id={torre}").get_json()
+    p = next(x for x in vista["publicaciones"] if x["id"] == llaves)
+    assert p["tipo_texto"] == "Perdí" and p["categoria_texto"] == "Llaves y documentos" and p["precio"] is None
+    assert p["whatsapp"].startswith("https://wa.me/") and vista["tipos"]["encontrado"] == "Encontré"
+    en = panel.client.get(f"{url}/{beto}/mercado?comunidad_id={torre}&idioma=en").get_json()
+    assert next(x for x in en["publicaciones"] if x["id"] == llaves)["tipo_texto"] == "Lost"
+
+    # The owner closes it when it is back.
+    r = panel.client.post(f"{url}/{ana}/mercado/{llaves}", json={"comunidad_id": torre, "accion": "cerrada"})
+    assert r.status_code in (200, 201)
+
+    assert _intencion("Perdí mis llaves en la cochera") == "vecino_perdidos"
+    assert _intencion("encontré un documento en el ascensor") == "vecino_perdidos"
+    assert _intencion("hay una pérdida de agua en el baño") != "vecino_perdidos"
+    texto = conversacion.responder_por_telefono(db.session, t.id, "5491155551501", "se me perdió el llavero")["mensajes"][0]["texto"]
+    assert "perdiste" in texto and "documento" in texto

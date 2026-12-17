@@ -1,4 +1,4 @@
-"""Marketplace vecinal: buy, sell, give away, swap and lend between neighbours.
+"""Marketplace vecinal: buy, sell, give away, swap and lend between neighbours, and lost and found.
 
 Rules of the house, enforced here and not left to good will:
 - Only people registered in a community can post, from their personal portal link.
@@ -20,10 +20,13 @@ from sqlalchemy import or_, select
 from models_comunidades import Comunidad, ComunidadPersona, ComunidadPublicacion
 from services.comunidades import ComunidadError, hoy_local
 
-TIPOS = {"vendo": "Vendo", "compro": "Busco", "regalo": "Regalo", "canje": "Canjeo", "presto": "Presto"}
+TIPOS = {"vendo": "Vendo", "compro": "Busco", "regalo": "Regalo", "canje": "Canjeo", "presto": "Presto",
+         "perdido": "Perdí", "encontrado": "Encontré"}
+# Lost and found: no price, and the post is closed when the thing is back with its owner.
+SIN_PRECIO = ("regalo", "presto", "canje", "perdido", "encontrado")
 CATEGORIAS = {"hogar": "Hogar y muebles", "tecnologia": "Tecnología", "ropa": "Ropa y calzado", "chicos": "Chicos",
               "deportes": "Deportes", "plantas": "Plantas y jardín", "herramientas": "Herramientas", "comida": "Comida casera",
-              "mascotas": "Mascotas", "otros": "Otros"}
+              "mascotas": "Mascotas", "llaves": "Llaves y documentos", "otros": "Otros"}
 ALCANCES = {"comunidad": "Solo mi comunidad", "administracion": "Todas las comunidades de mi administración"}
 DIAS, MAX_ABIERTAS, MAX_FOTOS, DENUNCIAS_PARA_OCULTAR = 30, 5, 4, 3
 ABIERTAS = ("publicada", "reservada")
@@ -107,7 +110,7 @@ def publicar(session, tenant_id: int, item: dict, data: dict, *, hoy: date | Non
     if tipo not in TIPOS or categoria not in CATEGORIAS or alcance not in ALCANCES:
         raise ComunidadError("mercado_campo_invalido")
     precio = data.get("precio")
-    if precio in (None, "") or tipo in ("regalo", "presto", "canje"):
+    if precio in (None, "") or tipo in SIN_PRECIO:
         precio = None
     else:
         try:
