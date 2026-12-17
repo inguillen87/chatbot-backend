@@ -675,6 +675,9 @@ class WhatsAppFlowWebhookIntegrationTest(unittest.TestCase):
         assert order.delivery_address == {
             "address": "Ruta 7 km 260, Junin",
             "source": "whatsapp_flow",
+            # The order also keeps how it is delivered and paid, as chosen in the form.
+            "method": "envio",
+            "payment_method": None,
         }
         assert float(order.total) == 78000
         assert order.status == "confirmed"
