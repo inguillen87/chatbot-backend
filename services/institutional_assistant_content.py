@@ -385,7 +385,8 @@ def revise_bundle(bundle, changes):
 
 
 def source_topics(bundle, topic_ids, menu=None):
-    """Which topics cite each document: {source_id: [topic_id, ...]}, in topic order.
+    """Which topics cite each document: {source_id: [topic_id, ...]}, the topic that cites
+    it in most answers first (ties keep menu order).
 
     A topic owns the nodes reached from it without passing through the start or another
     topic, so «volver al menú» and «contactos» never make every topic cite everything.
@@ -400,15 +401,14 @@ def source_topics(bundle, topic_ids, menu=None):
             if node is None:
                 continue
             for source in node.get('sources', ()):
-                owners = cited.setdefault(source['id'], [])
-                if topic not in owners:
-                    owners.append(topic)
+                owners = cited.setdefault(source['id'], {})
+                owners[topic] = owners.get(topic, 0) + 1
             for action in node.get('actions', ()):
                 target = action['target']
                 if target not in seen and target not in fences:
                     seen.add(target)
                     queue.append(target)
-    return cited
+    return {source: sorted(owners, key=lambda topic: -owners[topic]) for source, owners in cited.items()}
 
 
 def overview(bundle, *, public=False):
