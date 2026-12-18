@@ -384,12 +384,41 @@ def revise_bundle(bundle, changes):
     return revised, changed
 
 
+def source_topics(bundle, topic_ids, menu=None):
+    """Which topics cite each document: {source_id: [topic_id, ...]}, in topic order.
+
+    A topic owns the nodes reached from it without passing through the start or another
+    topic, so «volver al menú» and «contactos» never make every topic cite everything.
+    Lets «Documentos y fuentes» be grouped the way people look for things (screen-reader
+    review, TDF): by subject, not by kind of paper."""
+    nodes, fences = bundle['nodes'], {bundle['start'], menu or bundle['start'], *topic_ids}
+    cited = {}
+    for topic in topic_ids:
+        seen, queue = {topic}, [topic]
+        while queue:
+            node = nodes.get(queue.pop())
+            if node is None:
+                continue
+            for source in node.get('sources', ()):
+                owners = cited.setdefault(source['id'], [])
+                if topic not in owners:
+                    owners.append(topic)
+            for action in node.get('actions', ()):
+                target = action['target']
+                if target not in seen and target not in fences:
+                    seen.add(target)
+                    queue.append(target)
+    return cited
+
+
 def overview(bundle, *, public=False):
     root = bundle['nodes'][bundle['start']]
     targets = {a['target'] for a in root['actions']}
     topic_root = bundle['nodes'][next(iter(targets))] if len(targets) == 1 else root
+    topic_ids = [a['target'] for a in topic_root['actions']]
     return {'start': bundle['start'], 'node_count': len(bundle['nodes']),
         'topics': [{'id': a['target'], 'label': a['label']} for a in topic_root['actions']],
+        'source_topics': source_topics(bundle, list(dict.fromkeys(topic_ids)), topic_root['id']),
         'localities': deepcopy(bundle.get('localities', [])),
         'sources': [_source_projection(source, public=public) for source in bundle['sources'].values()]}
 
