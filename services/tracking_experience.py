@@ -1071,12 +1071,37 @@ def claim_satisfaction_state(ticket: Any) -> dict[str, Any]:
     if rated is not None and isinstance(rated.puntuacion, int) and 0 <= rated.puntuacion <= 10:
         rating = max(1, min(CLAIM_SATISFACTION_SCALE, round(rated.puntuacion / 2)))
     return {
-        "available": claim_is_finished(ticket) and rated is None,
+        # A claim the person cancelled themselves was not "resolved": nothing to rate.
+        "available": claim_is_finished(ticket) and rated is None and not claim_cancellation_state(ticket)["cancelled"],
         "submitted": rated is not None,
         "rating": rating,
         "scale": CLAIM_SATISFACTION_SCALE,
         "endpoint": CLAIM_SATISFACTION_ENDPOINT.format(ticket_id=getattr(ticket, "id", 0)),
         "requires": ["pin", "rating"],
+    }
+
+
+CLAIM_CANCEL_ENDPOINT = "/api/public/tracking/claims/{ticket_id}/cancel"
+CLAIM_CANCEL_ORIGIN = "tracking_cancel"
+CLAIM_CANCEL_NOTE = "La persona canceló este reclamo desde el seguimiento."
+
+
+def claim_cancellation_state(ticket: Any) -> dict[str, Any]:
+    """Whether whoever holds the PIN can still cancel the claim, and whether they did.
+
+    Asked for in the screen-reader review (TDF, 2/12): a claim sent by mistake had no way back."""
+    from models import TicketComentario
+
+    cancelled = False
+    if has_app_context() and isinstance(ticket, MunicipioTicket) and ticket.id is not None:
+        last = (TicketComentario.query.filter_by(municipio_ticket_id=ticket.id, es_admin=False)
+                .order_by(TicketComentario.id.desc()).first())
+        cancelled = bool(last is not None and last.origen == CLAIM_CANCEL_ORIGIN and claim_is_finished(ticket))
+    return {
+        "available": not claim_is_finished(ticket),
+        "cancelled": cancelled,
+        "endpoint": CLAIM_CANCEL_ENDPOINT.format(ticket_id=getattr(ticket, "id", 0)),
+        "requires": ["pin"],
     }
 
 
@@ -1123,6 +1148,7 @@ def build_claim_tracking_experience(ticket: MunicipioTicket, tenant: TenantProfi
         "contract_version": TRACKING_EXPERIENCE_CONTRACT_VERSION,
         "kind": "claim",
         "satisfaction": claim_satisfaction_state(ticket),
+        "cancellation": claim_cancellation_state(ticket),
         "tenant": _tenant_ref(tenant),
         "resource": {
             "id": ticket.id,
