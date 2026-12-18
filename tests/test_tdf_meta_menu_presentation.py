@@ -151,8 +151,8 @@ def fixture(*, counts=(4, 4, 3), text_length=30, label_length=18,
         "answer": fake_answer, "read_state": read_state,
     })
     cloud = definitions("services/meta_whatsapp_cloud.py", {
-        "re": re, "_RECIPIENT": re.compile(r"^[1-9][0-9]{6,14}$"),
-    }, {"MetaContractError", "text_payload", "list_payload"})
+        "re": re, "_RECIPIENT": re.compile(r"^[1-9][0-9]{6,14}$"), "_REPLY_ID": re.compile(r"[a-z][a-z0-9_]{0,23}:[A-Za-z0-9_:.\-]{1,200}"),
+    }, {"MetaContractError", "text_payload", "list_payload", "reply_buttons_payload"})
     pilot = definitions("services/tdf_meta_sandbox.py", {
         "db": db, "TenantProfile": tenant_model, "User": owner_model, "SimpleNamespace": SimpleNamespace,
         "re": re, "TENANT_ID": 46, "TENANT_SLUG": "tierra-del-fuego", "read_state": read_state,
@@ -167,7 +167,7 @@ def fixture(*, counts=(4, 4, 3), text_length=30, label_length=18,
         **{name: value for name, value in presentation.items() if callable(value) or name == "SOURCE_SCOPE"},
         "maybe_handle_institutional_question": assistant["maybe_handle_institutional_question"],
         "is_source_navigation": content["is_source_navigation"],
-        "cloud": SimpleNamespace(**{name: cloud[name] for name in ("MetaContractError", "text_payload", "list_payload")}),
+        "cloud": SimpleNamespace(**{name: cloud[name] for name in ("MetaContractError", "text_payload", "list_payload", "reply_buttons_payload")}),
     })
     return SimpleNamespace(pilot=pilot, presentation=presentation, assistant=assistant, bundle=bundle,
                            state=state, tenant=tenant, owner=owner, labels=labels, targets=destinations,

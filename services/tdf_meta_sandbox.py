@@ -1292,6 +1292,15 @@ def _reply_payload(recipient, body, buttons, revision):
             if len(title) > 24:
                 row["description"] = short_label(label, 72)
             rows.append(row)
+        if len(rows) <= 3:
+            # Two or three choices (a leaf answer, the Sí/No survey): buttons on screen, one tap,
+            # instead of a list that has to be opened first (UX review, 12/2026). The numbered
+            # text stays in the body for voice and screen-reader users.
+            try:
+                return cloud.reply_buttons_payload(recipient=recipient, body=body, buttons=tuple(
+                    (row["id"], short_label(row["title"], 20)) for row in rows))
+            except cloud.MetaContractError:
+                pass  # ids or shortened titles that buttons cannot carry: the list below
         try:
             if only_preferences:
                 return cloud.list_payload(recipient=recipient, body=body, rows=tuple(rows), button="Elegir")
