@@ -1,0 +1,208 @@
+"""Avisos automáticos: when something happens in a community, the matching WhatsApp template
+is queued for the people it concerns, and goes out from the community's own number.
+
+Nothing is sent from here by surprise. Queuing never breaks the operation that caused it (a
+payment is registered even if the notice cannot be queued) and never stores a phone number:
+the row points at the person. Sending needs three things the panel shows plainly — the
+community has its own number, Meta approved the template, and the notice is under a day old
+(an old «llegó tu visita» helps nobody).
+"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import func, select
+
+from models_comunidades import Comunidad, ComunidadEnvio, ComunidadPersona, ComunidadUnidad
+
+VIGENCIA = timedelta(hours=24)
+ESTADOS = ("pendiente", "enviado", "fallido", "vencido")
+# What each event sends. «a» says who gets it: the people of one unit, or everybody.
+REGLAS = {
+    "pago_registrado": {"plantilla": "com_pago_registrado", "a": "unidad"},
+    "encomienda_recibida": {"plantilla": "com_encomienda_recibida", "a": "unidad"},
+    "visita_ingreso": {"plantilla": "com_visita_ingreso", "a": "unidad"},
+    "aviso_publicado": {"plantilla": "com_aviso_administracion", "a": "comunidad"},
+}
+
+
+def _pesos(valor) -> str:
+    entero, _, decimales = f"{float(valor or 0):,.2f}".partition(".")
+    return "$ " + entero.replace(",", ".") + "," + decimales
+
+
+def _dia(valor) -> str:
+    texto = str(valor or "")[:10]
+    return f"{texto[8:10]}/{texto[5:7]}" if len(texto) == 10 else texto
+
+
+def _valores(evento: str, comunidad: Comunidad, datos: dict) -> tuple[list[str], int | None, str] | None:
+    """Template values, the unit concerned (if any) and what makes this notice unique."""
+    nombre = comunidad.nombre
+    if evento == "pago_registrado":
+        pago = datos["pago"]
+        saldo = datos.get("saldo")
+        return ([_pesos(pago["importe"]), pago["unidad"], nombre, _pesos(saldo) if saldo is not None else "al día en el portal"],
+                pago.get("unidad_id"), f"pago:{pago['id']}")
+    if evento == "encomienda_recibida":
+        paquete = datos["encomienda"]
+        return [paquete["unidad"], nombre, paquete["descripcion"], "portería"], paquete.get("unidad_id"), f"encomienda:{paquete['id']}"
+    if evento == "visita_ingreso":
+        visita = datos["visita"]
+        return [visita["nombre"], nombre, visita["unidad"]], visita.get("unidad_id"), f"visita:{visita['id']}"
+    if evento == "aviso_publicado":
+        aviso = datos["aviso"]
+        return [nombre, aviso["titulo"], aviso.get("texto") or aviso.get("cuerpo") or ""], None, f"aviso:{aviso['id']}"
+    return None
+
+
+def por_evento(session, evento: str, tenant_id: int, comunidad_id: int, datos: dict) -> int:
+    """Queues the notice an event calls for. Returns how many were queued; never raises."""
+    regla = REGLAS.get(evento)
+    if regla is None or not isinstance(datos, dict):
+        return 0
+    try:
+        with session.begin_nested():
+            comunidad = session.get(Comunidad, comunidad_id)
+            if comunidad is None or comunidad.tenant_id != tenant_id:
+                return 0
+            armado = _valores(evento, comunidad, datos)
+            if armado is None:
+                return 0
+            valores, unidad_id, clave = armado
+            valores = [" ".join(str(v).split())[:300] or "—" for v in valores]
+            personas = select(ComunidadPersona).where(ComunidadPersona.tenant_id == tenant_id,
+                ComunidadPersona.comunidad_id == comunidad_id, ComunidadPersona.estado == "activa",
+                ComunidadPersona.telefono.isnot(None), ComunidadPersona.telefono != "")
+            if regla["a"] == "unidad":
+                if unidad_id is None:
+                    unidad_id = session.scalar(select(ComunidadUnidad.id).where(ComunidadUnidad.tenant_id == tenant_id,
+                        ComunidadUnidad.comunidad_id == comunidad_id, ComunidadUnidad.codigo == valores_unidad(evento, datos)))
+                if unidad_id is None:
+                    return 0
+                personas = personas.where(ComunidadPersona.unidad_id == unidad_id)
+            ya = set(session.scalars(select(ComunidadEnvio.clave).where(ComunidadEnvio.tenant_id == tenant_id,
+                ComunidadEnvio.clave.like(clave + ":%"))).all())
+            nuevos = 0
+            for persona in session.scalars(personas.order_by(ComunidadPersona.id).limit(2000)).all():
+                propia = f"{clave}:{persona.id}"
+                if propia in ya:
+                    continue
+                session.add(ComunidadEnvio(tenant_id=tenant_id, comunidad_id=comunidad_id, persona_id=persona.id,
+                                           plantilla=regla["plantilla"], valores=valores, clave=propia))
+                nuevos += 1
+            session.flush()
+            return nuevos
+    except Exception:
+        return 0
+
+
+def valores_unidad(evento: str, datos: dict) -> str:
+    clave = {"pago_registrado": "pago", "encomienda_recibida": "encomienda", "visita_ingreso": "visita"}[evento]
+    return str(datos[clave].get("unidad") or "")
+
+
+def _vencer(session, tenant_id: int, ahora: datetime) -> None:
+    viejos = session.scalars(select(ComunidadEnvio).where(ComunidadEnvio.tenant_id == tenant_id,
+        ComunidadEnvio.estado == "pendiente", ComunidadEnvio.created_at < ahora - VIGENCIA)).all()
+    for envio in viejos:
+        envio.estado, envio.motivo = "vencido", "paso_un_dia"
+
+
+def cola(session, tenant_id: int, *, permitidas=None, limite: int = 60, ahora: datetime | None = None) -> dict:
+    """What is waiting, what went out and why something is held, for the panel."""
+    from services import comunidades_numeros as numeros
+    from services.comunidades_whatsapp_catalogo import plantilla_por_nombre
+    ahora = ahora or datetime.now(timezone.utc)
+    _vencer(session, tenant_id, ahora)
+    session.flush()
+    filtro = [ComunidadEnvio.tenant_id == tenant_id]
+    if permitidas is not None:
+        filtro.append(ComunidadEnvio.comunidad_id.in_(list(permitidas) or [0]))
+    cuentas = dict(session.execute(select(ComunidadEnvio.estado, func.count()).where(*filtro).group_by(ComunidadEnvio.estado)).all())
+    filas = session.execute(select(ComunidadEnvio, ComunidadPersona.nombre, Comunidad.nombre)
+        .join(ComunidadPersona, ComunidadPersona.id == ComunidadEnvio.persona_id)
+        .join(Comunidad, Comunidad.id == ComunidadEnvio.comunidad_id)
+        .where(*filtro).order_by(ComunidadEnvio.id.desc()).limit(max(1, min(int(limite), 200)))).all()
+    sin_numero = sorted({comunidad for envio, _, comunidad in filas
+                         if envio.estado == "pendiente" and not numeros.numero_de_comunidad(session, tenant_id, envio.comunidad_id)})
+    return {"resumen": {estado: int(cuentas.get(estado, 0)) for estado in ESTADOS},
+            "sin_numero": sin_numero,
+            "reglas": [{"evento": evento, "plantilla": regla["plantilla"], "titulo": plantilla_por_nombre(regla["plantilla"])["titulo"],
+                        "a": regla["a"]} for evento, regla in REGLAS.items()],
+            "envios": [{"id": envio.id, "plantilla": envio.plantilla, "titulo": plantilla_por_nombre(envio.plantilla)["titulo"],
+                        "persona": persona, "comunidad": comunidad, "estado": envio.estado, "motivo": envio.motivo,
+                        "creado": envio.created_at.isoformat() if envio.created_at else None,
+                        "enviado": envio.enviado_en.isoformat() if envio.enviado_en else None}
+                       for envio, persona, comunidad in filas]}
+
+
+def _sender(session, tenant_id: int, comunidad_id: int):
+    from services.comunidades_numeros import _asignada, _senders
+    for sender in _senders(session, tenant_id):
+        if _asignada(sender) == comunidad_id and str(sender.phone_number_id or "").strip():
+            return sender
+    return None
+
+
+def despachar(session, tenant_id: int, app_config, *, post=None, permitidas=None, limite: int = 40,
+              ahora: datetime | None = None) -> dict:
+    """Sends what is waiting, one POST per notice, from each community's own number.
+
+    `post(url, json=, headers=, timeout=)` is the only I/O, injected in tests. A notice that Meta
+    rejects is marked «fallido» with a short reason and is not retried by itself."""
+    from services.comunidades_whatsapp_catalogo import mensaje_plantilla
+    from services.meta_flow_management import resolve_meta_graph_credentials
+    ahora = ahora or datetime.now(timezone.utc)
+    _vencer(session, tenant_id, ahora)
+    filtro = [ComunidadEnvio.tenant_id == tenant_id, ComunidadEnvio.estado == "pendiente"]
+    if permitidas is not None:
+        filtro.append(ComunidadEnvio.comunidad_id.in_(list(permitidas) or [0]))
+    pendientes = session.scalars(select(ComunidadEnvio).where(*filtro).order_by(ComunidadEnvio.id)
+                                 .limit(max(1, min(int(limite), 100))).with_for_update(skip_locked=True)).all()
+    hecho = {"enviados": 0, "fallidos": 0, "en_espera": 0}
+    if post is None:
+        import requests
+        post = requests.post
+    credenciales = {}
+    for envio in pendientes:
+        sender = _sender(session, tenant_id, envio.comunidad_id)
+        if sender is None:
+            envio.motivo = "sin_numero"
+            hecho["en_espera"] += 1
+            continue
+        waba = str(sender.waba_id or "").strip()
+        if waba not in credenciales:
+            credenciales[waba] = resolve_meta_graph_credentials(waba_id=waba, app_config=app_config) if waba else None
+        credencial = credenciales[waba]
+        if credencial is None or not credencial.ready or not credencial.access_token:
+            envio.motivo = "sin_permiso_meta"
+            hecho["en_espera"] += 1
+            continue
+        persona = session.get(ComunidadPersona, envio.persona_id)
+        if persona is None or persona.estado != "activa" or not str(persona.telefono or "").strip():
+            envio.estado, envio.motivo = "fallido", "sin_telefono"
+            hecho["fallidos"] += 1
+            continue
+        # Marked before the POST: if the process dies mid-call the notice is not sent twice.
+        envio.estado, envio.motivo, envio.enviado_en = "fallido", "sin_confirmar", ahora
+        session.flush()
+        try:
+            respuesta = post(f"{credencial.graph_base_url}/{str(sender.phone_number_id).strip()}/messages",
+                             json=mensaje_plantilla(envio.plantilla, persona.telefono, list(envio.valores)),
+                             headers={"Authorization": f"Bearer {credencial.access_token}"}, timeout=10, allow_redirects=False)
+            cuerpo = respuesta.json() if respuesta.content else {}
+        except Exception:
+            hecho["fallidos"] += 1
+            continue
+        mensajes = cuerpo.get("messages") if isinstance(cuerpo, dict) else None
+        if respuesta.status_code == 200 and isinstance(mensajes, list) and mensajes and isinstance(mensajes[0], dict):
+            envio.estado, envio.motivo, envio.mensaje_id = "enviado", None, str(mensajes[0].get("id") or "")[:160]
+            hecho["enviados"] += 1
+        else:
+            codigo = cuerpo.get("error", {}).get("code") if isinstance(cuerpo, dict) and isinstance(cuerpo.get("error"), dict) else None
+            envio.motivo = "plantilla_no_aprobada" if codigo in (132000, 132001, 132005, 132007, 132012, 132015, 132016) \
+                else f"meta_{codigo}" if type(codigo) is int else f"http_{respuesta.status_code}"
+            hecho["fallidos"] += 1
+    session.flush()
+    return hecho

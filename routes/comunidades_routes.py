@@ -329,7 +329,8 @@ def crear_aviso(current_user, comunidad_id, actor_principal=None):
     if denied:
         return denied
     autor = getattr(actor_principal or current_user, "id", None)
-    return _run(lambda: operacion.publicar_aviso(db.session, tenant_id, comunidad_id, _body(), autor_id=autor),
+    return _run(lambda: _avisando("aviso_publicado", tenant_id, comunidad_id,
+                                  operacion.publicar_aviso(db.session, tenant_id, comunidad_id, _body(), autor_id=autor)),
                 commit=True)
 
 
@@ -349,6 +350,13 @@ def archivar_aviso(current_user, comunidad_id, aviso_id, actor_principal=None):
     if denied:
         return denied
     return _run(lambda: operacion.archivar_aviso(db.session, tenant_id, comunidad_id, aviso_id), commit=True)
+
+
+def _avisando(evento: str, tenant_id: int, comunidad_id: int, resultado):
+    """Queues the WhatsApp notice this event calls for; the operation's own result is untouched."""
+    from services.comunidades_envios import por_evento
+    por_evento(db.session, evento, tenant_id, comunidad_id, resultado)
+    return resultado
 
 
 def _dinero(current_user, actor_principal, event, work):
@@ -428,7 +436,8 @@ def emitir_liquidacion(current_user, comunidad_id, liquidacion_id, actor_princip
 @token_requerido
 def registrar_pago(current_user, comunidad_id, actor_principal=None):
     return _dinero(current_user, actor_principal, "comunidad_pago_registrado", lambda tenant_id, actor:
-                   expensas.registrar_pago(db.session, tenant_id, comunidad_id, _body(), autor_id=actor))
+                   _avisando("pago_registrado", tenant_id, comunidad_id,
+                             expensas.registrar_pago(db.session, tenant_id, comunidad_id, _body(), autor_id=actor)))
 
 
 @comunidades_bp.get("/<int:comunidad_id>/expensas/apertura")
@@ -562,6 +571,30 @@ def catalogo_whatsapp(current_user, actor_principal=None):
     return jsonify({"ok": True, **catalogo(), "agenda": visible, "publicacion": publicacion, "formularios": formularios})
 
 
+@comunidades_bp.get("/whatsapp/envios")
+@token_requerido
+def envios_whatsapp(current_user, actor_principal=None):
+    """Automatic notices: what is waiting, what went out, and why something is held."""
+    from services.comunidades_envios import cola
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    permitidas = getattr(g, "comunidades_permitidas", None)
+    return _run(lambda: cola(db.session, tenant_id, permitidas=permitidas), commit=True)
+
+
+@comunidades_bp.post("/whatsapp/envios/despachar")
+@token_requerido
+def envios_whatsapp_despachar(current_user, actor_principal=None):
+    """Sends the waiting notices from each community's own number."""
+    from services.comunidades_envios import despachar
+    tenant_id, denied = _context(current_user, actor_principal, write=True)
+    if denied:
+        return denied
+    permitidas = getattr(g, "comunidades_permitidas", None)
+    return _run(lambda: despachar(db.session, tenant_id, current_app.config, permitidas=permitidas), commit=True)
+
+
 @comunidades_bp.get("/whatsapp/numeros")
 @token_requerido
 def numeros_whatsapp(current_user, actor_principal=None):
@@ -662,7 +695,8 @@ def ver_encomiendas(current_user, comunidad_id, actor_principal=None):
 @token_requerido
 def recibir_encomienda(current_user, comunidad_id, actor_principal=None):
     from services import comunidades_porteria as porteria
-    return _vida(current_user, actor_principal, lambda t: porteria.recibir(db.session, t, comunidad_id, _body()))
+    return _vida(current_user, actor_principal, lambda t: _avisando(
+        "encomienda_recibida", t, comunidad_id, porteria.recibir(db.session, t, comunidad_id, _body())))
 
 
 @comunidades_bp.post("/<int:comunidad_id>/encomiendas/<int:encomienda_id>/entregar")
@@ -814,7 +848,8 @@ def autorizar_visita(current_user, comunidad_id, actor_principal=None):
 @token_requerido
 def marcar_ingreso_visita(current_user, comunidad_id, visita_id, actor_principal=None):
     from services import comunidades_vida as vida
-    return _vida(current_user, actor_principal, lambda t: vida.marcar_ingreso(db.session, t, comunidad_id, visita_id))
+    return _vida(current_user, actor_principal, lambda t: _avisando(
+        "visita_ingreso", t, comunidad_id, vida.marcar_ingreso(db.session, t, comunidad_id, visita_id)))
 
 
 @comunidades_bp.post("/<int:comunidad_id>/visitas/codigo")
