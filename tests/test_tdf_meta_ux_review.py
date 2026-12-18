@@ -153,3 +153,19 @@ def test_two_or_three_choices_are_buttons_and_more_stay_a_list():
             for i in range(1, 5)]
     assert pilot._reply_payload("5491100000001", "Elegí", many, revision)["interactive"]["type"] == "list"
     assert pilot._reply_payload("5491100000001", "Elegí", many[:3], revision)["interactive"]["type"] == "button"
+
+
+def test_documents_know_which_topics_cite_them():
+    from services.institutional_assistant_content import normalize_bundle, overview, source_topics
+    bundle = normalize_bundle(fixture(), 46, "tierra-del-fuego")
+    view = overview(bundle, public=True)
+    topic_ids = [topic["id"] for topic in view["topics"]]
+    assert set(view["source_topics"]) <= set(bundle["sources"])
+    assert all(owners and set(owners) <= set(topic_ids) for owners in view["source_topics"].values())
+    # «Volver al menú» does not make a topic cite what only another topic cites.
+    lone = {"start": "m", "sources": {}, "nodes": {
+        "m": {"id": "m", "actions": [{"target": "a"}, {"target": "b"}], "sources": []},
+        "a": {"id": "a", "actions": [{"target": "a1"}, {"target": "m"}], "sources": []},
+        "a1": {"id": "a1", "actions": [{"target": "m"}, {"target": "b"}], "sources": [{"id": "doc-a"}]},
+        "b": {"id": "b", "actions": [{"target": "m"}], "sources": [{"id": "doc-b"}]}}}
+    assert source_topics(lone, ["a", "b"]) == {"doc-a": ["a"], "doc-b": ["b"]}
