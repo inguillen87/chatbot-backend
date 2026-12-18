@@ -23,6 +23,7 @@ REGLAS = {
     "encomienda_recibida": {"plantilla": "com_encomienda_recibida", "a": "unidad"},
     "visita_ingreso": {"plantilla": "com_visita_ingreso", "a": "unidad"},
     "aviso_publicado": {"plantilla": "com_aviso_administracion", "a": "comunidad"},
+    "expensa_emitida": {"plantilla": "com_expensa_emitida", "a": "unidad"},
 }
 
 
@@ -56,11 +57,56 @@ def _valores(evento: str, comunidad: Comunidad, datos: dict) -> tuple[list[str],
     return None
 
 
+MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
+         "noviembre", "diciembre")
+
+
+def _por_expensa(session, tenant_id: int, comunidad: Comunidad, datos: dict) -> int:
+    """One notice per person with a phone, with their own unit's amount. A period with no due
+    date queues nothing: the template says «vence el…» and a date is never made up."""
+    liquidacion = datos["liquidacion"]
+    periodo, vence = str(liquidacion.get("periodo") or ""), str(liquidacion.get("vencimiento") or "")
+    if liquidacion.get("estado") != "emitida" or len(vence) < 10 or len(periodo) != 7 or not periodo[5:].isdigit() \
+            or not 1 <= int(periodo[5:]) <= 12:
+        return 0
+    mes = MESES[int(periodo[5:]) - 1]
+    cargos = {cargo["unidad_id"]: cargo for cargo in liquidacion.get("cargos", ())}
+    clave = f"expensa:{liquidacion['id']}"
+    ya = set(session.scalars(select(ComunidadEnvio.clave).where(ComunidadEnvio.tenant_id == tenant_id,
+        ComunidadEnvio.clave.like(clave + ":%"))).all())
+    personas = session.scalars(select(ComunidadPersona).where(ComunidadPersona.tenant_id == tenant_id,
+        ComunidadPersona.comunidad_id == comunidad.id, ComunidadPersona.estado == "activa",
+        ComunidadPersona.telefono.isnot(None), ComunidadPersona.telefono != "",
+        ComunidadPersona.unidad_id.in_(list(cargos) or [0])).order_by(ComunidadPersona.id).limit(5000)).all()
+    nuevos = 0
+    for persona in personas:
+        cargo, propia = cargos[persona.unidad_id], f"{clave}:{persona.id}"
+        if propia in ya:
+            continue
+        total = sum(float(cargo.get(parte) or 0) for parte in ("importe", "interes", "multas"))
+        nombre = (" ".join(str(persona.nombre or "").split()).split(" ") or [""])[0][:40] or "vecino"
+        session.add(ComunidadEnvio(tenant_id=tenant_id, comunidad_id=comunidad.id, persona_id=persona.id,
+            plantilla="com_expensa_emitida", clave=propia,
+            valores=[nombre, mes, str(cargo["unidad"]), comunidad.nombre, _pesos(total), _dia(vence)]))
+        nuevos += 1
+    session.flush()
+    return nuevos
+
+
 def por_evento(session, evento: str, tenant_id: int, comunidad_id: int, datos: dict) -> int:
     """Queues the notice an event calls for. Returns how many were queued; never raises."""
     regla = REGLAS.get(evento)
     if regla is None or not isinstance(datos, dict):
         return 0
+    if evento == "expensa_emitida":
+        try:
+            with session.begin_nested():
+                comunidad = session.get(Comunidad, comunidad_id)
+                if comunidad is None or comunidad.tenant_id != tenant_id:
+                    return 0
+                return _por_expensa(session, tenant_id, comunidad, datos)
+        except Exception:
+            return 0
     try:
         with session.begin_nested():
             comunidad = session.get(Comunidad, comunidad_id)
@@ -145,8 +191,14 @@ def _sender(session, tenant_id: int, comunidad_id: int):
     return None
 
 
+def hay_linea(session, tenant_id: int) -> bool:
+    """Cheap check before trying to send right after an event: does any community have a number?"""
+    from services.comunidades_numeros import _asignada, _senders
+    return any(_asignada(sender) is not None and str(sender.phone_number_id or "").strip() for sender in _senders(session, tenant_id))
+
+
 def despachar(session, tenant_id: int, app_config, *, post=None, permitidas=None, limite: int = 40,
-              ahora: datetime | None = None) -> dict:
+              ahora: datetime | None = None, espera: int = 10) -> dict:
     """Sends what is waiting, one POST per notice, from each community's own number.
 
     `post(url, json=, headers=, timeout=)` is the only I/O, injected in tests. A notice that Meta
@@ -190,7 +242,7 @@ def despachar(session, tenant_id: int, app_config, *, post=None, permitidas=None
         try:
             respuesta = post(f"{credencial.graph_base_url}/{str(sender.phone_number_id).strip()}/messages",
                              json=mensaje_plantilla(envio.plantilla, persona.telefono, list(envio.valores)),
-                             headers={"Authorization": f"Bearer {credencial.access_token}"}, timeout=10, allow_redirects=False)
+                             headers={"Authorization": f"Bearer {credencial.access_token}"}, timeout=espera, allow_redirects=False)
             cuerpo = respuesta.json() if respuesta.content else {}
         except Exception:
             hecho["fallidos"] += 1
