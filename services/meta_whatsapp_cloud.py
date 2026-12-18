@@ -241,7 +241,8 @@ def cta_url_payload(*, recipient: str, body: str, label: str, url: str) -> dict:
             "action": {"name": "cta_url", "parameters": {"display_text": label, "url": url}}})
 
 
-_REPLY_ID = re.compile(r"[a-z][a-z0-9_]{0,23}:[a-z0-9_]{1,40}")
+# Same ids a list row carries (knowledge:<rev>:<node>, pref:helpful-yes): Meta allows 256 characters.
+_REPLY_ID = re.compile(r"[a-z][a-z0-9_]{0,23}:[A-Za-z0-9_:.\-]{1,200}")
 
 
 def reply_buttons_payload(*, recipient: str, body: str, buttons: tuple[tuple[str, str], ...]) -> dict:

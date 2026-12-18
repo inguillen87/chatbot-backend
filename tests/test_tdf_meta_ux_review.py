@@ -138,3 +138,18 @@ def test_ciudad_se_elige_con_un_toque_y_se_puede_cambiar(chat):
     # A number is a city only right after the question; later it is an option of the menu again.
     chat("menu")
     assert "Elegí qué necesitás" in chat("1")
+
+
+def test_two_or_three_choices_are_buttons_and_more_stay_a_list():
+    from services import tdf_meta_sandbox as pilot
+    survey = [{"action_id": "pref:helpful-yes", "texto": "Sí, me sirvió"},
+              {"action_id": "pref:helpful-no", "texto": "No me sirvió"}]
+    payload = pilot._reply_payload("5491100000001", "¿Te sirvió esta respuesta?", survey, None)
+    assert payload["interactive"]["type"] == "button"
+    assert [b["reply"]["id"] for b in payload["interactive"]["action"]["buttons"]] == ["pref:helpful-yes", "pref:helpful-no"]
+    assert all(len(b["reply"]["title"]) <= 20 for b in payload["interactive"]["action"]["buttons"])
+    revision = "a" * 64
+    many = [{"action_id": "knowledge:" + revision[:16] + ":n%d" % i, "texto": "Tema %d" % i, "reply_code": str(i)}
+            for i in range(1, 5)]
+    assert pilot._reply_payload("5491100000001", "Elegí", many, revision)["interactive"]["type"] == "list"
+    assert pilot._reply_payload("5491100000001", "Elegí", many[:3], revision)["interactive"]["type"] == "button"

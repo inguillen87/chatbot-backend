@@ -383,9 +383,10 @@ def test_signed_bsuid_identity_survives_accessible_audio_and_selection(environme
         posts.append(kwargs["json"])
         return accepted_post(url, **kwargs)
     assert process(bsuid_document(), post=post)["accepted"] == 1
-    action = posts[0]["interactive"]["action"]["sections"][0]["rows"][0]["id"]
+    # Up to three choices arrive as buttons on screen (UX review, 12/2026), not as a list to open.
+    action = posts[0]["interactive"]["action"]["buttons"][0]["reply"]["id"]
     assert process(bsuid_document(mid="wamid.bsuidselection", content={"type": "interactive", "interactive": {
-        "type": "list_reply", "list_reply": {"id": action}}}), post=post)["accepted"] == 1
+        "type": "button_reply", "button_reply": {"id": action}}}), post=post)["accepted"] == 1
     seen = []
     def transcribe(event, **kwargs):
         seen.append(event.contact_identity.user_id)
@@ -982,9 +983,10 @@ def test_real_knowledge_menu_replay_and_numeric_choice(environment, monkeypatch)
     assert len(sent) == 1 and sent[0][0] == "https://graph.facebook.com/v25.0/" + pilot.TEST_PHONE + "/messages"
     assert "1. " in sent_body(sent[0][1]) and "MENÚ" in sent_body(sent[0][1])
     assert sent[0][1]["type"] == "interactive"
-    row = sent[0][1]["interactive"]["action"]["sections"][0]["rows"][0]
+    assert sent[0][1]["interactive"]["type"] == "button"
+    row = sent[0][1]["interactive"]["action"]["buttons"][0]["reply"]
     assert row["id"] == "knowledge:" + environment.state["revision"][:16] + ":requirements"
-    assert row["title"].startswith("1. ")
+    assert row["title"].startswith("1. ") and len(row["title"]) <= 20
     assert process(document(), post=post)["replayed"] == 1 and len(sent) == 1
     choice = document(mid="wamid.inbound2", content={"type": "text", "text": {"body": "1"}})
     assert process(choice, post=post)["accepted"] == 1
