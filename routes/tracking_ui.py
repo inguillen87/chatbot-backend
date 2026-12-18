@@ -715,6 +715,53 @@ def rate_public_claim(ticket_id):
     return _tracking_json({"satisfaction": claim_satisfaction_state(locked)}, 201 if exists is None else 200)
 
 
+@tracking_ui_bp.route('/api/public/tracking/claims/<int:ticket_id>/cancel', methods=['POST'])
+@limiter.limit(
+    _tracking_subject_failure_rate_limit,
+    key_func=_tracking_failure_subject_key,
+    deduct_when=_deduct_tracking_failure,
+    on_breach=_tracking_failure_rate_limited,
+)
+@limiter.limit(
+    _tracking_failure_rate_limit,
+    key_func=_tracking_failure_rate_key,
+    deduct_when=_deduct_tracking_failure,
+    on_breach=_tracking_failure_rate_limited,
+)
+def cancel_public_claim(ticket_id):
+    """Whoever holds the PIN cancels a claim that is still open. Only the PIN is accepted."""
+    import hmac
+    from services.tracking_experience import (
+        CLAIM_CANCEL_NOTE, CLAIM_CANCEL_ORIGIN, claim_cancellation_state, claim_is_finished)
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or set(data) - {"pin"}:
+        return _tracking_error("Solo se acepta el PIN.", 400, "cancel_invalid", "send_pin")
+    pin = _tracking_pin(data)
+    if not pin:
+        return _tracking_error("pin requerido.", 400, "tracking_pin_required", "send_pin")
+    ticket = db.session.get(MunicipioTicket, ticket_id)
+    stored_pin = str(getattr(ticket, "consulta_pin", "") or "") if ticket is not None else ""
+    if not stored_pin or not hmac.compare_digest(stored_pin, pin):
+        return _tracking_error("Reclamo no encontrado.", 404, "claim_not_found", "check_code_and_pin")
+    locked = db.session.get(MunicipioTicket, ticket_id, populate_existing=True, with_for_update={"of": MunicipioTicket})
+    if claim_is_finished(locked):
+        state = claim_cancellation_state(locked)
+        db.session.rollback()
+        if state["cancelled"]:
+            return _tracking_json({"cancellation": state}, 200)
+        return _tracking_error("El reclamo ya terminó.", 409, "cancel_not_available", "claim_already_finished")
+    now = get_local_now()
+    db.session.add(TicketComentario(
+        municipio_ticket_id=locked.id, comentario=CLAIM_CANCEL_NOTE, fecha=now, es_admin=False,
+        origen=CLAIM_CANCEL_ORIGIN, user_id=getattr(locked, "user_id", None)))
+    locked.estado = "cerrado"
+    if hasattr(locked, "ultima_actividad"):
+        locked.ultima_actividad = now
+    db.session.commit()
+    return _tracking_json({"cancellation": claim_cancellation_state(locked)}, 201)
+
+
 @tracking_ui_bp.route('/tracking/order/<nro_pedido>')
 def tracking_page(nro_pedido):
     response = make_response(
