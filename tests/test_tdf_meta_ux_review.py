@@ -169,3 +169,8 @@ def test_documents_know_which_topics_cite_them():
         "a1": {"id": "a1", "actions": [{"target": "m"}, {"target": "b"}], "sources": [{"id": "doc-a"}]},
         "b": {"id": "b", "actions": [{"target": "m"}], "sources": [{"id": "doc-b"}]}}}
     assert source_topics(lone, ["a", "b"]) == {"doc-a": ["a"], "doc-b": ["b"]}
+    # A document belongs first to the topic that cites it in most answers.
+    lone["nodes"]["a"]["sources"] = [{"id": "doc-b"}]
+    lone["nodes"]["b"]["actions"].append({"target": "b1"})
+    lone["nodes"]["b1"] = {"id": "b1", "actions": [], "sources": [{"id": "doc-b"}]}
+    assert source_topics(lone, ["a", "b"])["doc-b"] == ["b", "a"]
