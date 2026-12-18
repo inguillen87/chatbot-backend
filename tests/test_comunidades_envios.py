@@ -108,3 +108,37 @@ def test_un_aviso_de_la_administracion_va_a_toda_la_comunidad(panel):
     filas = ComunidadEnvio.query.order_by(ComunidadEnvio.id).all()
     assert len(filas) == 2 and filas[0].plantilla == "com_aviso_administracion"
     assert filas[0].valores == ["Edificio Mirador", "Corte de agua", "El martes de 9 a 13 se cambia la bomba."]
+
+
+def test_la_expensa_avisa_a_cada_persona_con_el_importe_de_su_unidad(panel):
+    from models_comunidades import ComunidadUnidad
+    ids = {u.codigo: u.id for u in ComunidadUnidad.query.filter_by(comunidad_id=panel.mirador)}
+    emitida = {"liquidacion": {"id": 9, "periodo": "2026-12", "estado": "emitida", "vencimiento": "2027-01-10", "cargos": [
+        {"unidad_id": ids["3B"], "unidad": "3B", "importe": "300000.00", "interes": "5595.04", "multas": "0.00"},
+        {"unidad_id": ids["1A"], "unidad": "1A", "importe": "120000.00", "interes": "0.00", "multas": "0.00"}]}}
+    assert envios.por_evento(db.session, "expensa_emitida", panel.t.id, panel.mirador, emitida) == 2
+    assert envios.por_evento(db.session, "expensa_emitida", panel.t.id, panel.mirador, emitida) == 0
+    filas = {f.valores[0]: f.valores for f in ComunidadEnvio.query.all()}
+    assert filas["Ana"] == ["Ana", "diciembre", "3B", "Edificio Mirador", "$ 305.595,04", "10/01"]
+    assert filas["Caro"][4] == "$ 120.000,00"
+    # No due date, no notice: the template says when it is due and a date is never made up.
+    sin_fecha = {"liquidacion": {**emitida["liquidacion"], "id": 10, "vencimiento": None}}
+    assert envios.por_evento(db.session, "expensa_emitida", panel.t.id, panel.mirador, sin_fecha) == 0
+
+
+def test_con_numero_el_aviso_sale_apenas_ocurre(panel, monkeypatch):
+    _linea(panel)
+    monkeypatch.setattr("services.meta_flow_management.resolve_meta_graph_credentials", lambda **k: SimpleNamespace(
+        ready=True, access_token="t" * 20, graph_base_url="https://graph.facebook.com/v23.0"))
+    enviados = []
+    import requests
+    monkeypatch.setattr(requests, "post", lambda url, **k: enviados.append(k["json"]["template"]["name"]) or SimpleNamespace(
+        status_code=200, content=b"1", json=lambda: {"messages": [{"id": "wamid.Y"}]}))
+    r = panel.client.post(f"/api/v1/comunidades/{panel.mirador}/encomiendas{panel.q}", json={"unidad": "3B", "descripcion": "sobre"}, headers=panel.auth)
+    assert r.status_code in (200, 201)
+    assert enviados == ["com_encomienda_recibida"] and ComunidadEnvio.query.one().estado == "enviado"
+    # If Meta is down the parcel is still registered.
+    monkeypatch.setattr(requests, "post", lambda url, **k: (_ for _ in ()).throw(RuntimeError("sin red")))
+    r = panel.client.post(f"/api/v1/comunidades/{panel.mirador}/encomiendas{panel.q}", json={"unidad": "3B", "descripcion": "caja"}, headers=panel.auth)
+    assert r.status_code in (200, 201)
+    assert sorted(f.estado for f in ComunidadEnvio.query.all()) == ["enviado", "fallido"]

@@ -355,8 +355,27 @@ def archivar_aviso(current_user, comunidad_id, aviso_id, actor_principal=None):
 def _avisando(evento: str, tenant_id: int, comunidad_id: int, resultado):
     """Queues the WhatsApp notice this event calls for; the operation's own result is untouched."""
     from services.comunidades_envios import por_evento
-    por_evento(db.session, evento, tenant_id, comunidad_id, resultado)
+    if por_evento(db.session, evento, tenant_id, comunidad_id, resultado):
+        g.comunidades_avisos = tenant_id
     return resultado
+
+
+@comunidades_bp.after_request
+def _enviar_avisos_recientes(response):
+    """Right after an event queued notices, the first few leave at once (the rest go with the
+    panel's button). Only when some community has its own number; a failure here never changes
+    the answer the operation already gave."""
+    tenant_id = getattr(g, "comunidades_avisos", None)
+    if tenant_id is None or response.status_code >= 400:
+        return response
+    try:
+        from services.comunidades_envios import despachar, hay_linea
+        if hay_linea(db.session, tenant_id):
+            despachar(db.session, tenant_id, current_app.config, limite=3, espera=4)
+            db.session.commit()
+    except Exception:
+        db.session.rollback()
+    return response
 
 
 def _dinero(current_user, actor_principal, event, work):
@@ -429,7 +448,8 @@ def quitar_gasto(current_user, comunidad_id, liquidacion_id, gasto_id, actor_pri
 @token_requerido
 def emitir_liquidacion(current_user, comunidad_id, liquidacion_id, actor_principal=None):
     return _dinero(current_user, actor_principal, "comunidad_liquidacion_emitida", lambda tenant_id, actor:
-                   expensas.emitir(db.session, tenant_id, comunidad_id, liquidacion_id, autor_id=actor))
+                   _avisando("expensa_emitida", tenant_id, comunidad_id,
+                             expensas.emitir(db.session, tenant_id, comunidad_id, liquidacion_id, autor_id=actor)))
 
 
 @comunidades_bp.post("/<int:comunidad_id>/expensas/pagos")
