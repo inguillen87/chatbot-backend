@@ -1,0 +1,110 @@
+"""Avisos automáticos: an event queues the matching template for the people it concerns, and
+it goes out from the community's own number."""
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import pytest
+
+from models import ProviderSender, TenantProfile, db
+from models_comunidades import ComunidadEnvio
+from routes.comunidades_routes import comunidades_bp
+from services import comunidades as service
+from services import comunidades_envios as envios
+from services import comunidades_numeros as numeros
+from tests.test_meta_credential_admin import http, environment  # noqa: F401  (fixtures)
+
+
+@pytest.fixture
+def panel(http):
+    http.app.register_blueprint(comunidades_bp)
+    http.auth = {"Authorization": "Bearer " + http.bearer}
+    service.ensure_schema(db.engine)
+    t = TenantProfile.query.order_by(TenantProfile.id).first()
+    http.t = t
+    http.mirador = service.crear_comunidad(db.session, t.id, {"nombre": "Edificio Mirador", "tipo": "consorcio"}).id
+    service.cargar_unidades(db.session, t.id, http.mirador, [{"codigo": "3B"}, {"codigo": "1A"}])
+    service.cargar_personas(db.session, t.id, http.mirador, [
+        {"nombre": "Ana Ejemplo", "unidad": "3B", "telefono": "5491155550001"},
+        {"nombre": "Beto Ejemplo", "unidad": "3B"},
+        {"nombre": "Caro Ejemplo", "unidad": "1A", "telefono": "5491155550003"}])
+    db.session.commit()
+    http.q = f"?tenant_slug={t.slug}"
+    return http
+
+
+def _linea(panel):
+    linea = ProviderSender(tenant_id=panel.t.id, channel="whatsapp", phone_number="+5491100000001", phone_number_id="111",
+                           waba_id="900", display_name="GESINT Mirador", status="active")
+    db.session.add(linea)
+    db.session.commit()
+    numeros.asignar(db.session, panel.t.id, linea.id, {"comunidad_id": panel.mirador})
+    db.session.commit()
+
+
+def test_un_paquete_avisa_a_quien_vive_en_la_unidad_y_no_guarda_telefonos(panel):
+    base = f"/api/v1/comunidades/{panel.mirador}"
+    r = panel.client.post(f"{base}/encomiendas{panel.q}", json={"unidad": "3B", "descripcion": "caja de Mercado Libre"}, headers=panel.auth)
+    assert r.status_code in (200, 201), r.get_json()
+    filas = ComunidadEnvio.query.all()
+    # Only Ana: Beto has no phone and Caro lives in another unit.
+    assert [(f.plantilla, f.estado, f.valores) for f in filas] == [
+        ("com_encomienda_recibida", "pendiente", ["3B", "Edificio Mirador", "caja de Mercado Libre", "portería"])]
+    assert "549115555" not in str([(f.clave, f.valores) for f in filas])
+    vista = panel.client.get(f"/api/v1/comunidades/whatsapp/envios{panel.q}", headers=panel.auth).get_json()
+    assert vista["resumen"] == {"pendiente": 1, "enviado": 0, "fallido": 0, "vencido": 0}
+    assert vista["sin_numero"] == ["Edificio Mirador"]
+    assert vista["envios"][0]["persona"] == "Ana Ejemplo" and vista["envios"][0]["titulo"] == "Llegó un paquete"
+    assert {regla["evento"] for regla in vista["reglas"]} == set(envios.REGLAS)
+    # Without a number nothing leaves; the notice keeps waiting with its reason.
+    hecho = envios.despachar(db.session, panel.t.id, panel.app.config, post=lambda *a, **k: pytest.fail("no debía salir"))
+    assert hecho == {"enviados": 0, "fallidos": 0, "en_espera": 1} and ComunidadEnvio.query.one().motivo == "sin_numero"
+
+
+def test_sale_una_vez_desde_el_numero_de_la_comunidad(panel, monkeypatch):
+    _linea(panel)
+    datos = {"encomienda": {"id": 7, "unidad": "3B", "descripcion": "sobre"}}
+    assert envios.por_evento(db.session, "encomienda_recibida", panel.t.id, panel.mirador, datos) == 1
+    assert envios.por_evento(db.session, "encomienda_recibida", panel.t.id, panel.mirador, datos) == 0  # same event, once
+    assert envios.por_evento(db.session, "no_existe", panel.t.id, panel.mirador, datos) == 0
+    assert envios.por_evento(db.session, "encomienda_recibida", panel.t.id, panel.mirador, {"roto": 1}) == 0  # never raises
+    db.session.commit()
+    monkeypatch.setattr("services.meta_flow_management.resolve_meta_graph_credentials", lambda **k: SimpleNamespace(
+        ready=True, access_token="t" * 20, graph_base_url="https://graph.facebook.com/v23.0"))
+    llamadas = []
+
+    def post(url, **kwargs):
+        llamadas.append((url, kwargs["json"]))
+        return SimpleNamespace(status_code=200, content=b"1", json=lambda: {"messages": [{"id": "wamid.X"}]})
+    assert envios.despachar(db.session, panel.t.id, panel.app.config, post=post) == {"enviados": 1, "fallidos": 0, "en_espera": 0}
+    url, cuerpo = llamadas[0]
+    assert url == "https://graph.facebook.com/v23.0/111/messages"
+    assert cuerpo["to"] == "5491155550001" and cuerpo["template"]["name"] == "com_encomienda_recibida"
+    fila = ComunidadEnvio.query.one()
+    assert (fila.estado, fila.mensaje_id, fila.motivo) == ("enviado", "wamid.X", None)
+    assert envios.despachar(db.session, panel.t.id, panel.app.config, post=post) == {"enviados": 0, "fallidos": 0, "en_espera": 0}
+    assert len(llamadas) == 1
+
+
+def test_meta_rechaza_o_pasa_un_dia(panel, monkeypatch):
+    _linea(panel)
+    monkeypatch.setattr("services.meta_flow_management.resolve_meta_graph_credentials", lambda **k: SimpleNamespace(
+        ready=True, access_token="t" * 20, graph_base_url="https://graph.facebook.com/v23.0"))
+    envios.por_evento(db.session, "visita_ingreso", panel.t.id, panel.mirador, {"visita": {"id": 3, "unidad": "1A", "nombre": "Tomás Ruiz"}})
+    db.session.commit()
+    rechazo = lambda url, **k: SimpleNamespace(status_code=404, content=b"1", json=lambda: {"error": {"code": 132001}})
+    assert envios.despachar(db.session, panel.t.id, panel.app.config, post=rechazo)["fallidos"] == 1
+    assert ComunidadEnvio.query.one().motivo == "plantilla_no_aprobada"
+    envios.por_evento(db.session, "visita_ingreso", panel.t.id, panel.mirador, {"visita": {"id": 4, "unidad": "1A", "nombre": "Otra Visita"}})
+    db.session.commit()
+    manana = datetime.now(timezone.utc) + timedelta(hours=25)
+    assert envios.despachar(db.session, panel.t.id, panel.app.config, post=rechazo, ahora=manana) == {"enviados": 0, "fallidos": 0, "en_espera": 0}
+    assert sorted(f.estado for f in ComunidadEnvio.query.all()) == ["fallido", "vencido"]
+
+
+def test_un_aviso_de_la_administracion_va_a_toda_la_comunidad(panel):
+    r = panel.client.post(f"/api/v1/comunidades/{panel.mirador}/avisos{panel.q}", headers=panel.auth,
+                          json={"titulo": "Corte de agua", "cuerpo": "El martes de 9 a 13 se cambia la bomba."})
+    assert r.status_code in (200, 201), r.get_json()
+    filas = ComunidadEnvio.query.order_by(ComunidadEnvio.id).all()
+    assert len(filas) == 2 and filas[0].plantilla == "com_aviso_administracion"
+    assert filas[0].valores == ["Edificio Mirador", "Corte de agua", "El martes de 9 a 13 se cambia la bomba."]

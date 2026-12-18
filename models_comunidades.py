@@ -715,3 +715,26 @@ TABLES = (Comunidad.__table__, ComunidadUnidad.__table__, ComunidadPersona.__tab
           ComunidadPropuesta.__table__, ComunidadApoyo.__table__, ComunidadPresupuesto.__table__,
           ComunidadBeneficio.__table__, ComunidadCanje.__table__,
           ComunidadActividad.__table__, ComunidadInscripcion.__table__)
+
+
+class ComunidadEnvio(db.Model):
+    """One WhatsApp template waiting to go (or gone) to one person because something happened:
+    a payment was registered, a parcel arrived. Holds the person, never the phone number."""
+    __tablename__ = "com_envios"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    persona_id = db.Column(db.Integer, db.ForeignKey("com_personas.id"), nullable=False)
+    plantilla = db.Column(db.String(64), nullable=False)
+    valores = db.Column(db.JSON, nullable=False)
+    clave = db.Column(db.String(120), nullable=False)
+    estado = db.Column(db.String(20), nullable=False, default="pendiente")
+    motivo = db.Column(db.String(60), nullable=True)
+    mensaje_id = db.Column(db.String(160), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+    enviado_en = db.Column(db.DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (UniqueConstraint("tenant_id", "clave", name="uq_com_envios_tenant_clave"),
+                      Index("ix_com_envios_tenant_estado", "tenant_id", "estado", "created_at"))
+TABLES = (*TABLES, ComunidadEnvio.__table__)
