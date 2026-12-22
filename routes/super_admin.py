@@ -1837,6 +1837,74 @@ def list_access_support_users(current_user, slug):
     return response
 
 
+_ACCESS_EMAIL = re.compile(r"[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9.\-]{1,180}\.[A-Za-z]{2,24}")
+
+
+def _access_support_user(slug, user_id):
+    tenant = TenantProfile.query.filter_by(slug=slug).first_or_404()
+    _owner, users = _tenant_support_users(tenant)
+    return tenant, next((candidate for candidate in users if candidate.id == user_id), None)
+
+
+@super_admin_bp.route('/tenants/<string:slug>/access-support/users/<int:user_id>/email', methods=['POST'])
+@token_requerido
+@super_admin_required
+def set_access_support_email(current_user, slug, user_id):
+    """Set the mailbox a person signs in with (an organization created with a placeholder
+    address gets its real one). The password is untouched; they choose it with a one-time link."""
+
+    tenant, user = _access_support_user(slug, user_id)
+    if user is None:
+        return jsonify({"error": "La cuenta no pertenece a esta organización.", "reason_code": "user_not_in_tenant"}), 404
+    reason = _support_reset_block_reason(user)
+    if reason:
+        return jsonify({"error": "Esta cuenta no admite el cambio.", "reason_code": reason}), 409
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or set(data) - {"email", "name"}:
+        return jsonify({"error": "Datos inválidos.", "reason_code": "access_email_invalid"}), 400
+    email = str(data.get("email") or "").strip().lower()
+    name = data.get("name")
+    if not _ACCESS_EMAIL.fullmatch(email) or len(email) > 254 or (name is not None and (not isinstance(name, str) or not name.strip() or len(name) > 120)):
+        return jsonify({"error": "Revisá el correo.", "reason_code": "access_email_invalid"}), 400
+    from sqlalchemy import select as _select
+    other = db.session.execute(_select(User.id).where(func.lower(User.email) == email, User.id != user.id).limit(1)).first()
+    if other is not None:
+        return jsonify({"error": "Ese correo ya lo usa otra cuenta.", "reason_code": "access_email_taken"}), 409
+    user.email = email
+    if isinstance(name, str):
+        user.name = " ".join(name.split())
+    _log_admin_action(current_user.id, "set_access_email", slug, {"target_user_id": user.id})
+    db.session.commit()
+    response = jsonify({"contract_version": "access_support.email.v1", "user_id": user.id, "email": user.email, "name": user.name})
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@super_admin_bp.route('/tenants/<string:slug>/access-support/users/<int:user_id>/send-link', methods=['POST'])
+@token_requerido
+@super_admin_required
+def send_access_support_link(current_user, slug, user_id):
+    """Email the one-time link straight to the person. Support never sees it."""
+
+    from services.auth_notification_service import send_access_link_email
+    tenant, user = _access_support_user(slug, user_id)
+    if user is None:
+        return jsonify({"error": "La cuenta no pertenece a esta organización.", "reason_code": "user_not_in_tenant"}), 404
+    reason = _support_reset_block_reason(user)
+    if reason:
+        return jsonify({"error": "Esta cuenta no admite un enlace de acceso.", "reason_code": reason}), 409
+    if str(user.email or "").endswith(".chatboc.local"):
+        return jsonify({"error": "Primero cargá el correo real de la persona.", "reason_code": "access_email_placeholder"}), 409
+    token = create_password_reset_request(user, commit=False)
+    _log_admin_action(current_user.id, "send_access_link", slug, {"target_user_id": user.id})
+    db.session.commit()
+    sent = send_access_link_email(user, token, organization=tenant.nombre, minutes=PASSWORD_RESET_TOKEN_TTL_SECONDS // 60)
+    response = jsonify({"contract_version": "access_support.send_link.v1", "user_id": user.id, "sent": bool(sent),
+                        "expires_in_minutes": PASSWORD_RESET_TOKEN_TTL_SECONDS // 60})
+    response.headers["Cache-Control"] = "private, no-store"
+    return response, (200 if sent else 503)
+
+
 @super_admin_bp.route('/tenants/<string:slug>/access-support/users/<int:user_id>/reset-link', methods=['POST'])
 @token_requerido
 @super_admin_required

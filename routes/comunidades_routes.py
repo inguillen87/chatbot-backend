@@ -63,6 +63,8 @@ def _context(current_user, actor_principal, *, write):
                 return None, _error("comunidades_permiso_requerido", 403)
         elif comunidad_id not in accesos or (write and accesos[comunidad_id] != "operar"):
             return None, _error("comunidades_permiso_requerido", 403)
+    if write:
+        g.comunidades_cambio = (int(tenant.id), actor.id if type(getattr(actor, "id", None)) is int else None)
     return int(tenant.id), None
 
 
@@ -360,6 +362,105 @@ def _avisando(evento: str, tenant_id: int, comunidad_id: int, resultado):
     return resultado
 
 
+_SIN_HISTORIAL = {"simular_conversacion", "analizar_extracto", "leer_factura", "envios_whatsapp_despachar"}
+
+
+@comunidades_bp.after_request
+def _dejar_historial(response):
+    """Every change made from the panel leaves who, what and when (the pilot administration's
+    first requirement: «que se pueda identificar quién cargó o modificó un dato y cuándo»).
+    Only successful writes; the record holds the action and the community, never the content."""
+    cambio = getattr(g, "comunidades_cambio", None)
+    accion = (request.endpoint or "").rsplit(".", 1)[-1]
+    if not cambio or request.method not in ("POST", "PUT", "PATCH", "DELETE") or response.status_code >= 400 \
+            or accion in _SIN_HISTORIAL:
+        return response
+    try:
+        from models import AuditEvent
+        comunidad_id = (request.view_args or {}).get("comunidad_id")
+        db.session.add(AuditEvent(tenant_id=cambio[0], actor_user_id=cambio[1], event_type=("comunidad_" + accion)[:80],
+                                  resource_type="comunidades",
+                                  details={"comunidad_id": comunidad_id if type(comunidad_id) is int else None}))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+    return response
+
+
+@comunidades_bp.get("/<int:comunidad_id>/cobranza/gestiones")
+@token_requerido
+def ver_gestiones(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_cobranza as cobranza
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    return _run(lambda: cobranza.gestiones(db.session, tenant_id, comunidad_id))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/cobranza/gestiones")
+@token_requerido
+def registrar_gestion(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_cobranza as cobranza
+    tenant_id, denied = _context(current_user, actor_principal, write=True)
+    if denied:
+        return denied
+    autor = getattr(actor_principal or current_user, "id", None)
+    return _run(lambda: cobranza.registrar(db.session, tenant_id, comunidad_id, _body(), autor_id=autor), commit=True)
+
+
+@comunidades_bp.get("/<int:comunidad_id>/preguntas")
+@token_requerido
+def ver_preguntas(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_preguntas as faq
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    return _run(lambda: faq.preguntas(db.session, tenant_id, comunidad_id))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/preguntas")
+@token_requerido
+def guardar_pregunta(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_preguntas as faq
+    tenant_id, denied = _context(current_user, actor_principal, write=True)
+    if denied:
+        return denied
+    return _run(lambda: faq.guardar(db.session, tenant_id, comunidad_id, _body()), commit=True)
+
+
+@comunidades_bp.put("/<int:comunidad_id>/preguntas/<int:pregunta_id>")
+@token_requerido
+def cambiar_pregunta(current_user, comunidad_id, pregunta_id, actor_principal=None):
+    from services import comunidades_preguntas as faq
+    tenant_id, denied = _context(current_user, actor_principal, write=True)
+    if denied:
+        return denied
+    return _run(lambda: faq.guardar(db.session, tenant_id, comunidad_id, _body(), pregunta_id), commit=True)
+
+
+@comunidades_bp.delete("/<int:comunidad_id>/preguntas/<int:pregunta_id>")
+@token_requerido
+def quitar_pregunta(current_user, comunidad_id, pregunta_id, actor_principal=None):
+    from services import comunidades_preguntas as faq
+    tenant_id, denied = _context(current_user, actor_principal, write=True)
+    if denied:
+        return denied
+    return _run(lambda: faq.quitar(db.session, tenant_id, comunidad_id, pregunta_id), commit=True)
+
+
+@comunidades_bp.get("/historial")
+@token_requerido
+def ver_historial(current_user, actor_principal=None):
+    """Who changed what, and when, across the communities this person may see."""
+    from services.comunidades_historial import historial
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    comunidad = request.args.get("comunidad_id", "")
+    return _run(lambda: historial(db.session, tenant_id, permitidas=getattr(g, "comunidades_permitidas", None),
+                                  comunidad_id=int(comunidad) if comunidad.isdigit() else None))
+
+
 @comunidades_bp.after_request
 def _enviar_avisos_recientes(response):
     """Right after an event queued notices, the first few leave at once (the rest go with the
@@ -388,6 +489,7 @@ def _dinero(current_user, actor_principal, event, work):
     def audited():
         result = work(tenant_id, actor)
         from models import AuditEvent
+        g.comunidades_cambio = None  # this one writes its own, more specific record
         db.session.add(AuditEvent(tenant_id=tenant_id, actor_user_id=actor if type(actor) is int else None,
                                   event_type=event, resource_type="comunidad_expensas",
                                   details={"comunidad_id": request.view_args.get("comunidad_id")}))

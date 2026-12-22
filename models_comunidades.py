@@ -737,4 +737,41 @@ class ComunidadEnvio(db.Model):
 
     __table_args__ = (UniqueConstraint("tenant_id", "clave", name="uq_com_envios_tenant_clave"),
                       Index("ix_com_envios_tenant_estado", "tenant_id", "estado", "created_at"))
-TABLES = (*TABLES, ComunidadEnvio.__table__)
+class ComunidadGestion(db.Model):
+    """One collection step on a unit in arrears: a call, a message, an agreement. What was done,
+    what the person committed to, and who did it — so chasing a debt leaves a trail."""
+    __tablename__ = "com_gestiones"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    unidad_id = db.Column(db.Integer, db.ForeignKey("com_unidades.id"), nullable=False)
+    tipo = db.Column(db.String(20), nullable=False)
+    resultado = db.Column(db.String(20), nullable=False)
+    nota = db.Column(db.String(300), nullable=True)
+    compromiso_fecha = db.Column(db.Date, nullable=True)
+    compromiso_importe = db.Column(db.Numeric(14, 2), nullable=True)
+    autor_id = db.Column(db.Integer, nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    __table_args__ = (Index("ix_com_gestiones_tenant_comunidad_unidad", "tenant_id", "comunidad_id", "unidad_id"),)
+
+
+class ComunidadPregunta(db.Model):
+    """A frequent question of one community and the answer the administration wrote for it.
+    The assistant answers with these words only; `consultas` counts how often it was asked."""
+    __tablename__ = "com_preguntas"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    pregunta = db.Column(db.String(200), nullable=False)
+    respuesta = db.Column(db.String(800), nullable=False)
+    estado = db.Column(db.String(20), nullable=False, default="activa")
+    consultas = db.Column(db.Integer, nullable=False, default=0)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    __table_args__ = (Index("ix_com_preguntas_tenant_comunidad", "tenant_id", "comunidad_id"),)
+
+
+TABLES = (*TABLES, ComunidadEnvio.__table__, ComunidadGestion.__table__, ComunidadPregunta.__table__)
