@@ -453,6 +453,16 @@ def _responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entra
     cuenta = por_tipo["estado_de_cuenta"]
     if intencion == "vecino_saldo":
         return fin([_msg(cuenta["texto"], (("vecino_detalle", "Ver el detalle"),) + MENU[1:])])
+    if entrada and intencion is None and _plano(entrada) not in ("hola", "buenas", "buen dia", "menu"):
+        # A frequent question the administration answered for this community: its words, not ours.
+        from services.comunidades_preguntas import responder as pregunta_frecuente
+        try:
+            with session.begin_nested():
+                cargada = pregunta_frecuente(session, tenant_id, comunidad_id, entrada, contar=not simular)
+        except Exception:
+            cargada = None
+        if cargada:
+            return fin([_msg(cargada, MENU)])
     saludo = f"Hola{', ' + nombre if nombre else ''}. Soy el asistente de {datos()['comunidad']}. " if not entrada or _plano(entrada) in ("hola", "buenas", "buen dia", "menu") \
         else "No llegué a entenderte, pero te puedo ayudar con esto. "
     return fin([_msg(saludo + "¿Qué necesitás?", MENU)])
