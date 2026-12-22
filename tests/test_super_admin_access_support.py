@@ -82,3 +82,47 @@ def test_refuses_other_organizations_and_platform_accounts(client):
     assert anonymous.post(f"/api/admin/tenants/soporte-limites/access-support/users/{foreign.id}/reset-link").status_code in (401, 403)
     db.session.refresh(foreign)
     assert foreign.password_reset_selector is None
+
+
+def test_real_mailbox_then_the_link_goes_by_email_and_support_never_sees_it(client, monkeypatch):
+    _sa, headers = _platform(client, "soporte-correo")
+    owner = User.query.filter_by(email="owner@soporte-correo.invalid").one()
+    base = f"/api/admin/tenants/soporte-correo/access-support/users/{owner.id}"
+
+    changed = client.post(f"{base}/email", json={"email": "  Persona.Real@Example.com ", "name": "Persona Real"}, headers=headers)
+    assert changed.status_code == 200, changed.json
+    assert changed.json["email"] == "persona.real@example.com" and changed.json["name"] == "Persona Real"
+    assert not {"password", "token"} & set(changed.json)
+    assert client.post(f"{base}/email", json={"email": "no-es-un-correo"}, headers=headers).status_code == 400
+    otra = User(name="Otra", email="ocupado@example.com", rol="admin")
+    otra.set_password("Synthetic123")
+    db.session.add(otra)
+    db.session.commit()
+    assert client.post(f"{base}/email", json={"email": "Ocupado@example.com"}, headers=headers).status_code == 409
+
+    sent = {}
+
+    def fake_send(user, token, *, organization, minutes):
+        sent.update(to=user.email, token=token, organization=organization, minutes=minutes)
+        return True
+    monkeypatch.setattr("services.auth_notification_service.send_access_link_email", fake_send)
+    mailed = client.post(f"{base}/send-link", headers=headers)
+    assert mailed.status_code == 200, mailed.json
+    assert mailed.json["sent"] is True and "token" not in mailed.json and sent["token"] not in str(mailed.json)
+    assert sent["to"] == "persona.real@example.com" and sent["minutes"] == 60
+    # The mailed link is the same one-time link: the person chooses the password.
+    assert client.post("/api/auth/password/reset/confirm", json={"token": sent["token"], "new_password": "ClaveElegida2026"}).status_code == 200
+    db.session.refresh(owner)
+    assert owner.check_password("ClaveElegida2026")
+    # Without a mail service the answer says so instead of pretending.
+    monkeypatch.setattr("services.auth_notification_service.send_access_link_email", lambda *a, **k: False)
+    assert client.post(f"{base}/send-link", headers=headers).status_code == 503
+
+
+def test_a_placeholder_address_is_not_mailed(client):
+    _sa, headers = _platform(client, "soporte-local")
+    owner = User.query.filter_by(email="owner@soporte-local.invalid").one()
+    owner.email = "admin@soporte-local.chatboc.local"
+    db.session.commit()
+    r = client.post(f"/api/admin/tenants/soporte-local/access-support/users/{owner.id}/send-link", headers=headers)
+    assert r.status_code == 409 and r.json["reason_code"] == "access_email_placeholder"
