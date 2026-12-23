@@ -19,6 +19,8 @@ ACCIONES = {
     "comunidad_factura_cargada": "Cargó una factura", "comunidad_factura_imputada": "Imputó una factura",
     "comunidad_interes_configurado": "Cambió los intereses por mora", "comunidad_plan_pago_creado": "Creó un plan de pago",
     "comunidad_plan_pago_anulado": "Anuló un plan de pago",
+    "comunidad_alta_personal": "Dio de alta a un empleado", "comunidad_baja_personal": "Dio de baja a un empleado",
+    "comunidad_novedad_personal": "Cargó una novedad de personal",
     "comunidad_crear": "Creó una comunidad", "comunidad_unidades": "Cargó unidades", "comunidad_personas": "Cargó personas",
     "comunidad_baja_persona": "Dio de baja a una persona", "comunidad_asignar_accesos": "Cambió los permisos de un empleado",
     "comunidad_resolver_alta": "Resolvió un pedido de alta", "comunidad_crear_reclamo": "Cargó un reclamo",

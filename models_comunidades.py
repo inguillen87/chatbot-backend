@@ -777,3 +777,41 @@ class ComunidadPregunta(db.Model):
 
 
 TABLES = (*TABLES, ComunidadEnvio.__table__, ComunidadGestion.__table__, ComunidadPregunta.__table__)
+
+
+class ComunidadEmpleado(db.Model):
+    """Someone who works for one community (caretaker, cleaning, security). A register, not a payroll."""
+    __tablename__ = "com_empleados"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    nombre = db.Column(db.String(200), nullable=False)
+    puesto = db.Column(db.String(30), nullable=False, default="encargado")
+    ingreso = db.Column(db.Date, nullable=True)
+    horario = db.Column(db.String(120), nullable=True)
+    estado = db.Column(db.String(20), nullable=False, default="activa")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    __table_args__ = (Index("ix_com_empleados_tenant_comunidad", "tenant_id", "comunidad_id"),)
+
+
+class ComunidadNovedadPersonal(db.Model):
+    """Something that happened with an employee: leave, holidays, an absence, extra hours, a signed payslip handed in."""
+    __tablename__ = "com_novedades_personal"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    empleado_id = db.Column(db.Integer, db.ForeignKey("com_empleados.id"), nullable=False)
+    tipo = db.Column(db.String(30), nullable=False)
+    desde = db.Column(db.Date, nullable=False)
+    hasta = db.Column(db.Date, nullable=True)
+    nota = db.Column(db.String(300), nullable=True)
+    autor_id = db.Column(db.Integer, nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    __table_args__ = (Index("ix_com_novedades_personal_tenant_empleado", "tenant_id", "empleado_id", "desde"),)
+
+
+TABLES = (*TABLES, ComunidadEmpleado.__table__, ComunidadNovedadPersonal.__table__)
