@@ -13,8 +13,8 @@ from sqlalchemy import func, inspect, select
 
 from models_comunidades import TABLES, Comunidad, ComunidadPersona, ComunidadUnidad
 
-TIPOS = {"consorcio": "departamento", "barrio_cerrado": "lote", "club": "socio"}
-TIPOS_UNIDAD = {"departamento", "local", "cochera", "baulera", "lote", "casa", "socio", "otro"}
+TIPOS = {"consorcio": "departamento", "barrio_cerrado": "lote", "complejo": "duplex", "club": "socio"}
+TIPOS_UNIDAD = {"departamento", "local", "cochera", "baulera", "lote", "casa", "duplex", "socio", "otro"}
 MAX_UNIDADES = 2000
 _CODIGO = re.compile(r"^[0-9A-Za-zÁÉÍÓÚÜÑáéíóúüñº°ª .\-/]{1,40}$")
 _PAIS, _MONEDA = re.compile(r"^[A-Z]{2}$"), re.compile(r"^[A-Z]{3}$")

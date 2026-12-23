@@ -408,6 +408,17 @@ def registrar_gestion(current_user, comunidad_id, actor_principal=None):
     return _run(lambda: cobranza.registrar(db.session, tenant_id, comunidad_id, _body(), autor_id=autor), commit=True)
 
 
+@comunidades_bp.get("/<int:comunidad_id>/libro")
+@token_requerido
+def ver_libro(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_libro
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    return _run(lambda: comunidades_libro.libro(db.session, tenant_id, comunidad_id,
+                                                desde=request.args.get("desde"), hasta=request.args.get("hasta")))
+
+
 @comunidades_bp.get("/<int:comunidad_id>/preguntas")
 @token_requerido
 def ver_preguntas(current_user, comunidad_id, actor_principal=None):
