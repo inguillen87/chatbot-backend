@@ -1895,12 +1895,32 @@ def send_access_support_link(current_user, slug, user_id):
         return jsonify({"error": "Esta cuenta no admite un enlace de acceso.", "reason_code": reason}), 409
     if str(user.email or "").endswith(".chatboc.local"):
         return jsonify({"error": "Primero cargá el correo real de la persona.", "reason_code": "access_email_placeholder"}), 409
-    token = create_password_reset_request(user, commit=False)
-    _log_admin_action(current_user.id, "send_access_link", slug, {"target_user_id": user.id})
-    db.session.commit()
-    sent = send_access_link_email(user, token, organization=tenant.nombre, minutes=PASSWORD_RESET_TOKEN_TTL_SECONDS // 60)
-    response = jsonify({"contract_version": "access_support.send_link.v1", "user_id": user.id, "sent": bool(sent),
-                        "expires_in_minutes": PASSWORD_RESET_TOKEN_TTL_SECONDS // 60})
+    from services import clerk_invitations
+    from services.auth_notification_service import access_link_mail_ready
+    minutes = PASSWORD_RESET_TOKEN_TTL_SECONDS // 60
+    via, sent = None, False
+    if access_link_mail_ready():
+        token = create_password_reset_request(user, commit=False)
+        _log_admin_action(current_user.id, "send_access_link", slug, {"target_user_id": user.id, "via": "mail"})
+        db.session.commit()
+        sent = bool(send_access_link_email(user, token, organization=tenant.nombre, minutes=minutes))
+        via = "mail" if sent else None
+    if not sent:
+        # No mail password on this server: the sign-in provider sends the invitation itself.
+        outcome = clerk_invitations.invite(user.email)
+        if outcome == clerk_invitations.SENT:
+            sent, via = True, "invitation"
+            _log_admin_action(current_user.id, "send_access_link", slug, {"target_user_id": user.id, "via": via})
+            db.session.commit()
+        elif outcome == clerk_invitations.ALREADY_REGISTERED:
+            response = jsonify({"contract_version": "access_support.send_link.v1", "user_id": user.id, "sent": False,
+                                "reason_code": "access_already_registered", "login_url": clerk_invitations.login_url(),
+                                "error": "Esta persona ya tiene su cuenta creada: entra con su correo desde la página de ingreso."})
+            response.headers["Cache-Control"] = "private, no-store"
+            return response, 409
+    response = jsonify({"contract_version": "access_support.send_link.v1", "user_id": user.id, "sent": sent, "via": via,
+                        "expires_in_minutes": minutes if via == "mail" else None,
+                        "expires_in_days": 7 if via == "invitation" else None})
     response.headers["Cache-Control"] = "private, no-store"
     return response, (200 if sent else 503)
 
