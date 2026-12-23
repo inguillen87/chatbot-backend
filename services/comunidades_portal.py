@@ -82,10 +82,11 @@ def _lugar(session, tenant_id: int, item: dict, hoy: date) -> dict:
     from services.comunidades_vida import reservas, visitas_de_unidad as visitas_de, votaciones
     c, u = item["comunidad_id"], item["unidad_id"]
     comunidad = session.get(Comunidad, c)
-    v = vista(session, tenant_id, c, u, hoy=hoy)
+    from services.comunidades_operacion import avisos_para
+    v = vista(session, tenant_id, c, u, hoy=hoy, rol=item.get("rol"))
     por_tipo = {m["tipo"]: m for m in v["mensajes"]}
     avisos = session.scalars(select(ComunidadAviso).where(ComunidadAviso.tenant_id == tenant_id,
-        ComunidadAviso.comunidad_id == c, ComunidadAviso.estado == "publicado")
+        ComunidadAviso.comunidad_id == c, ComunidadAviso.estado == "publicado", avisos_para(item.get("rol")))
         .order_by(ComunidadAviso.publicado_en.desc()).limit(5)).all()
     reclamos = session.execute(select(MunicipioTicket.asunto, MunicipioTicket.nro_ticket, MunicipioTicket.estado, MunicipioTicket.fecha)
         .join(ComunidadReclamo, ComunidadReclamo.ticket_id == MunicipioTicket.id)

@@ -37,7 +37,7 @@ def novedades(session, valor) -> dict:
     votos = [{"pregunta": r["pregunta"], "ganadora": r["ganadora"], "valida": r["resultado_valido"], "participacion_pct": r["participacion_pct"]}
              for r in (_resultado(session, t, v) for v in cerradas)]
     avisos = session.scalars(select(ComunidadAviso).where(ComunidadAviso.tenant_id == t, ComunidadAviso.comunidad_id == c,
-        ComunidadAviso.estado == "publicado", ComunidadAviso.publicado_en >= datetime.now(timezone.utc) - timedelta(days=31))
+        ComunidadAviso.estado == "publicado", ComunidadAviso.destinatarios == "todos", ComunidadAviso.publicado_en >= datetime.now(timezone.utc) - timedelta(days=31))
         .order_by(ComunidadAviso.publicado_en.desc()).limit(5)).all()
     fila = next((f for f in tablero(session, t, {c}, hoy=hoy)["comunidades"]), None)
     mercado = session.scalar(select(func.count(ComunidadPublicacion.id)).where(ComunidadPublicacion.tenant_id == t,

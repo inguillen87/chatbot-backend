@@ -139,7 +139,8 @@ def vista_consejo(session, token) -> dict:
     abiertos = [{"asunto": a, "categoria": c, "dias_abierto": dias(f)} for a, c, e, f in tickets
                 if str(e or "").strip().lower() not in CERRADOS]
     avisos = session.scalars(select(ComunidadAviso).where(ComunidadAviso.tenant_id == tenant_id,
-        ComunidadAviso.comunidad_id == comunidad_id, ComunidadAviso.estado == "publicado")
+        ComunidadAviso.comunidad_id == comunidad_id, ComunidadAviso.estado == "publicado",
+        ComunidadAviso.destinatarios == "todos")
         .order_by(ComunidadAviso.publicado_en.desc()).limit(5)).all()
     try:
         from services.comunidades_cuentas import token as cuentas_token

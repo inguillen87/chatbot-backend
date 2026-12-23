@@ -16,7 +16,7 @@ from models_comunidades import (Comunidad, ComunidadAviso, ComunidadCargo, Comun
                                 ComunidadReclamo, ComunidadUnidad)
 from services.comunidades import ComunidadError, hoy_local
 from services.comunidades_expensas import _comparacion, _m
-from services.comunidades_operacion import CERRADOS
+from services.comunidades_operacion import CERRADOS, avisos_para
 
 MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
          "noviembre", "diciembre")
@@ -47,7 +47,7 @@ def _fecha(value: date) -> str:
     return f"{value.day} de {MESES[value.month - 1]}"
 
 
-def vista(session, tenant_id: int, comunidad_id: int, unidad_id: int, *, hoy: date | None = None) -> dict:
+def vista(session, tenant_id: int, comunidad_id: int, unidad_id: int, *, hoy: date | None = None, rol: str | None = None) -> dict:
     """Everything one unit is told, as the messages it would receive."""
     hoy = hoy or hoy_local()
     fila = session.execute(select(ComunidadUnidad, Comunidad).join(Comunidad, Comunidad.id == ComunidadUnidad.comunidad_id)
@@ -111,7 +111,7 @@ def vista(session, tenant_id: int, comunidad_id: int, unidad_id: int, *, hoy: da
         mensajes.append({"tipo": "expensa_explicada", "texto": "\n".join(lineas), "botones": []})
 
     avisos = session.scalars(select(ComunidadAviso).where(ComunidadAviso.tenant_id == tenant_id,
-        ComunidadAviso.comunidad_id == comunidad.id, ComunidadAviso.estado == "publicado")
+        ComunidadAviso.comunidad_id == comunidad.id, ComunidadAviso.estado == "publicado", avisos_para(rol))
         .order_by(ComunidadAviso.publicado_en.desc()).limit(2)).all()
     for aviso in avisos:
         mensajes.append({"tipo": "aviso", "aviso_id": aviso.id, "texto": f"📣 {aviso.titulo}\n{aviso.cuerpo}", "botones": []})

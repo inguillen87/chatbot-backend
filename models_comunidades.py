@@ -101,6 +101,8 @@ class ComunidadAviso(db.Model):
     titulo = db.Column(db.String(200), nullable=False)
     cuerpo = db.Column(db.Text, nullable=False)
     estado = db.Column(db.String(20), nullable=False, default="publicado")
+    # Who it is for: todos, propietarios or inquilinos. A segmented notice is shown only to a person of that role.
+    destinatarios = db.Column(db.String(20), nullable=False, default="todos", server_default="todos")
     creado_por = db.Column(db.Integer, nullable=True)
     publicado_en = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
