@@ -484,4 +484,12 @@ def tenant_public_base_url(tenant, fallback=None, *, now=None):
             return 'https://' + record['host']
     except Exception:
         pass
+    try:
+        # Addresses requested since v2 live in their own record; same rule, same evidence.
+        from services import organization_addresses as addresses
+        row, source = addresses.slots(tenant)['custom']
+        if source == 'v2' and addresses.active(tenant, 'custom', row, source, _now(now)):
+            return 'https://' + row['host']
+    except Exception:
+        pass
     return fallback

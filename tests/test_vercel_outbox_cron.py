@@ -722,6 +722,10 @@ def test_vercel_config_declares_bounded_internal_crons():
             "path": "/api/internal/cron/public-voice-sweep",
             "schedule": "* * * * *",
         },
+        {
+            "path": "/api/internal/cron/address-renewal",
+            "schedule": "37 9 * * *",
+        },
     ]
 
 
