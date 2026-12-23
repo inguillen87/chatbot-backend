@@ -19,7 +19,7 @@ import unicodedata
 from types import SimpleNamespace
 from urllib.parse import urlencode, urlsplit
 
-from flask import current_app
+from flask import current_app, g
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
@@ -53,6 +53,60 @@ class PilotError(RuntimeError):
     def __init__(self, code, status=503):
         self.code, self.status = code, status
         super().__init__(code)
+
+
+class AnyPerson:
+    """Who may write to the organization's real number: any well-formed phone.
+
+    Stands where the test number has its closed list of testers; it holds nobody."""
+    def __contains__(self, contact):
+        return isinstance(contact, str) and _CONTACT.fullmatch(contact) is not None
+
+    def __eq__(self, other):
+        return isinstance(other, AnyPerson)
+
+    __hash__ = None
+
+    def __iter__(self):
+        return iter(())
+
+    def __len__(self):
+        return 0
+
+
+def live_number(config):
+    """(waba, phone) of the organization's real number, only when it is switched on and complete.
+
+    Same Meta app and same app secret as the test number: only the account and the number change.
+    It can never be the test number, nor a number of another organization: the stored sender must
+    belong to this tenant, in the production environment (see binding_loader)."""
+    if config.get("META_TDF_LIVE_ENABLED") is not True:
+        return None
+    waba, phone = config.get("META_TDF_LIVE_WABA_ID"), config.get("META_TDF_LIVE_PHONE_NUMBER_ID")
+    if any(not isinstance(value, str) or not re.fullmatch(r"[1-9][0-9]{5,24}", value) for value in (waba, phone)):
+        return None
+    return None if waba == TEST_WABA or phone == TEST_PHONE else (waba, phone)
+
+
+def live_settings(config):
+    live = live_number(config)
+    if live is None:
+        raise PilotError("tdf_live_number_disabled", 404)
+    values = {name: config.get("META_TDF_SANDBOX_" + name) for name in ("APP_ID", "APP_SECRET", "GRAPH_VERSION")}
+    if (values["APP_ID"] != TEST_APP or not isinstance(values["APP_SECRET"], str) or not 16 <= len(values["APP_SECRET"]) <= 4096
+            or not isinstance(values["GRAPH_VERSION"], str) or not _VERSION.fullmatch(values["GRAPH_VERSION"])):
+        raise PilotError("tdf_live_configuration_incomplete")
+    return {**values, "WABA_ID": live[0], "PHONE_NUMBER_ID": live[1], "ENVIRONMENT": "production",
+            "RECIPIENTS": AnyPerson(), "REPLY_RECIPIENTS": {}}
+
+
+def current_settings(cfg):
+    """The same number's settings as they are now: switching it off stops the next send."""
+    return live_settings(current_app.config) if cfg.get("ENVIRONMENT") == "production" else settings(current_app.config)
+
+
+def _on_live_number():
+    return getattr(g, "tdf_live_number", False) is True
 
 
 def settings(config):
@@ -107,7 +161,7 @@ def _reply_recipient(contact, cfg):
     if contact not in cfg["RECIPIENTS"]:
         raise PilotError("tdf_sandbox_recipient_not_allowed", 403)
     configured = cfg["REPLY_RECIPIENTS"].get(contact, contact)
-    learned = _LEARNED_RECIPIENT.get(contact)
+    learned = None if cfg.get("ENVIRONMENT") == "production" else _LEARNED_RECIPIENT.get(contact)
     # Only another spelling of the very same Argentine line can be learned.
     return learned if learned is not None and learned in argentine_spellings(configured) else configured
 
@@ -135,6 +189,11 @@ def argentine_spellings(number):
         if candidate != number and candidate not in found:
             found.append(candidate)
     return found
+
+
+def _spellings(number, cfg):
+    """Only the test number has an allowed list to match; on the real one a person is answered as they wrote."""
+    return [] if cfg.get("ENVIRONMENT") == "production" else argentine_spellings(number)
 
 
 def argentine_twin(number):
@@ -263,7 +322,7 @@ def binding_loader(cfg, now, authority):
     def load():
         current_now = now() if callable(now) else now
         return cloud.resolve_sender(phone_number_id=cfg["PHONE_NUMBER_ID"],
-            app_id=cfg["APP_ID"], waba_id=cfg["WABA_ID"], environment="sandbox", now=current_now,
+            app_id=cfg["APP_ID"], waba_id=cfg["WABA_ID"], environment=cfg.get("ENVIRONMENT", "sandbox"), now=current_now,
             app_config=current_app.config, authority_verifier=authority,
             expected_tenant_id=TENANT_ID)
     return load
@@ -336,6 +395,8 @@ def _previous_context(contact_key, sender_id):
     return (row.metadata_json or {}).get("knowledge_context", {}) if row else {}
 
 
+CANNOT_OPEN = ("Por este medio no puedo abrir fotos, videos ni documentos, y no los guardo.\n"
+               "Escribí tu consulta o mandá un audio. También podés escribir MENÚ para ver los temas.")
 SOURCES_NOTICE = "Para consultar las referencias de esta orientación, escribí FUENTES."
 BRIEF_FOOTER = "Escribí MENÚ para volver o FUENTES para ver las referencias."
 BRIEF_FOOTER_NO_SOURCES = "Escribí MENÚ para volver."
@@ -1028,6 +1089,8 @@ def _answer(event, context, *, audio_text=None):
     if owner is None:
         raise PilotError("tdf_sandbox_owner_unavailable")
     session = SimpleNamespace(tenant_id=TENANT_ID, context_data=context)
+    if event.content_type == "other_media":
+        return (CANNOT_OPEN, clear_source_scope(context), None, ())
     feedback = _answer_feedback(event, context, tenant)
     if feedback is not None:
         return feedback
@@ -1070,7 +1133,7 @@ def _answer(event, context, *, audio_text=None):
         session.context_data = context
     if event.content_type == "interactive" and not simple_row and not question.startswith("knowledge:") and question != "menu":
         # The pilot has no operational dispatch, ticket creation or flow submit.
-        return ("Esa opción no corresponde al menú de esta prueba. Escribí MENÚ para volver a empezar.", clear_source_scope(context), None, ())
+        return ("Esa opción no está en este menú. Escribí MENÚ para volver a empezar.", clear_source_scope(context), None, ())
     if event.content_type == "interactive" and not simple_row:
         question = _published_choice(tenant, question)
     if event.content_type == "text":
@@ -1097,7 +1160,7 @@ def _answer(event, context, *, audio_text=None):
     if result is None:
         # An operational command (for example "iniciar un reclamo") belongs to
         # flows this pilot does not run; answer instead of failing the delivery.
-        return ("Esa opción no corresponde al menú de esta prueba. Escribí MENÚ para volver a empezar.",
+        return ("Esa opción no está en este menú. Escribí MENÚ para volver a empezar.",
                 clear_source_scope(context), None, ())
     if not isinstance(result, dict) or not result.get("message_body"):
         raise PilotError("tdf_sandbox_knowledge_unavailable")
@@ -1170,7 +1233,7 @@ def _answer(event, context, *, audio_text=None):
             and len(body) + len(market_store.MENU_HINT) + 2 <= (1024 if len(body) <= 1024 else 4096)):
         body += "\n\n" + market_store.MENU_HINT
     knowledge = session.context_data.get("institutional_knowledge")
-    flow_id = current_app.config.get("META_TDF_SANDBOX_FLOW_ID") or ""
+    flow_id = _menu_flow_id()
     if (flow_id and isinstance(question, str) and question.strip().casefold() in {"menu", "menú", "inicio"}
             and not (isinstance(knowledge, dict) and knowledge.get("locality")) and len(body) <= 1024):
         # First contact: city and topic in one screen. The numbered text keeps working.
@@ -1224,6 +1287,11 @@ def _answer(event, context, *, audio_text=None):
     return body, session.context_data, result.get("context_revision"), tuple(buttons)
 
 
+def _menu_flow_id():
+    """A Flow belongs to one WhatsApp account: each number uses its own, or the list menu."""
+    return current_app.config.get("META_TDF_LIVE_FLOW_ID" if _on_live_number() else "META_TDF_SANDBOX_FLOW_ID") or ""
+
+
 def _reply_payload(recipient, body, buttons, revision):
     """Canonical choices only, with the same numbered text alternative.
 
@@ -1250,11 +1318,11 @@ def _reply_payload(recipient, body, buttons, revision):
         except cloud.MetaContractError:
             return cloud.text_payload(recipient=recipient, body=body)  # every link written out
     if tuple(buttons) == (FLOW_MENU,):
-        flow_id = current_app.config.get("META_TDF_SANDBOX_FLOW_ID") or ""
+        flow_id = _menu_flow_id()
         try:
             return cloud.flow_payload(recipient=recipient, body=body, flow_id=flow_id, cta=FLOW_CTA,
                 token="tdf-consulta", screen=FLOW_SCREEN,
-                draft=current_app.config.get("META_TDF_SANDBOX_FLOW_DRAFT") is True)
+                draft=not _on_live_number() and current_app.config.get("META_TDF_SANDBOX_FLOW_DRAFT") is True)
         except cloud.MetaContractError:
             return cloud.text_payload(recipient=recipient, body=body)
     cities = bool(buttons) and all(isinstance(choice, dict) and str(choice.get("action_id", "")).startswith("city:")
@@ -1376,7 +1444,7 @@ def _send_handout(event, context, revision, recipient, cfg, contact_key, load, c
     db.session.commit()
 
     def policy(sender, payload):
-        live_cfg = settings(current_app.config)
+        live_cfg = current_settings(cfg)
         return (sender == event.sender and payload == outbound
                 and live_cfg["REPLY_RECIPIENTS"] == cfg["REPLY_RECIPIENTS"]
                 and live_cfg["RECIPIENTS"] == cfg["RECIPIENTS"]
@@ -1467,7 +1535,7 @@ def _send_more_parts(event, parts, recipient, cfg, contact_key, load, clock, pos
         db.session.commit()
 
         def policy(sender, payload, outbound=outbound):
-            live_cfg = settings(current_app.config)
+            live_cfg = current_settings(cfg)
             configured = _reply_recipient(event.contact, live_cfg)
             return (sender == event.sender and payload == outbound
                     and event.contact in live_cfg["RECIPIENTS"]
@@ -1516,7 +1584,7 @@ def _send_board(event, context, revision, buttons, recipient, cfg, contact_key, 
     db.session.commit()
 
     def policy(sender, payload):
-        live_cfg = settings(current_app.config)
+        live_cfg = current_settings(cfg)
         return (sender == event.sender and payload == outbound
                 and live_cfg["REPLY_RECIPIENTS"] == cfg["REPLY_RECIPIENTS"]
                 and live_cfg["RECIPIENTS"] == cfg["RECIPIENTS"]
@@ -1551,13 +1619,13 @@ def _send_voice(event, context, revision, recipient, cfg, contact_key, load, clo
     db.session.add(receipt)
     db.session.commit()
     result = None
-    for target in [recipient, *argentine_spellings(recipient)]:
+    for target in [recipient, *_spellings(recipient, cfg)]:
         if result is not None and not (result.state == "rejected" and str(result.error_code) == NOT_IN_ALLOWED_LIST):
             break
         outbound = cloud.audio_link_payload(recipient=target, link=link)
 
         def policy(sender, payload, outbound=outbound, target=target):
-            live_cfg = settings(current_app.config)
+            live_cfg = current_settings(cfg)
             configured = _reply_recipient(event.contact, live_cfg)
             return (sender == event.sender and payload == outbound
                     and live_cfg["REPLY_RECIPIENTS"] == cfg["REPLY_RECIPIENTS"]
@@ -1608,7 +1676,7 @@ def _status(event, delivery, cfg):
         row = rows[0]
         if event.status == "failed":
             current_app.logger.info("TDF sandbox status failed tester=%d error_codes=%s",
-                (list(cfg["RECIPIENTS"]).index(event.contact) + 1) if event.contact in cfg["RECIPIENTS"] else 0,
+                (list(cfg["RECIPIENTS"]).index(event.contact) + 1) if event.contact in list(cfg["RECIPIENTS"]) else 0,
                 ",".join(str(code) for code in (event.error_codes or ())))
         ranks = {"accepted": 0, "sent": 1, "delivered": 2, "read": 3, "failed": -1}
         if row.external_status not in {"delivered", "read"} or event.status in {"delivered", "read"}:
@@ -1617,9 +1685,10 @@ def _status(event, delivery, cfg):
     _finish(delivery)
 
 
-def process(raw_body, signature, *, config=None, now=None, authority=None, post=None):
+def process(raw_body, signature, *, config=None, now=None, authority=None, post=None, live=False):
     config = config if config is not None else current_app.config
-    cfg = settings(config)
+    cfg = live_settings(config) if live else settings(config)
+    g.tdf_live_number = live is True
     clock = (lambda: int(time.time())) if now is None else (lambda: now)
     operation_now = clock()
     if cutover_writer_fence_enabled(config):
@@ -1641,15 +1710,18 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
     verifier = authority or GraphAuthority(cfg, operation_now)
     load = binding_loader(cfg, clock, verifier)
     def resolve(phone, app, waba):
-        if (phone, app, waba) != (TEST_PHONE, TEST_APP, TEST_WABA):
+        if (phone, app, waba) != (cfg["PHONE_NUMBER_ID"], cfg["APP_ID"], cfg["WABA_ID"]):
             raise PilotError("tdf_sandbox_resource_mismatch", 403)
         return load()
     events = webhook.parse_webhook(raw_body=raw_body, signature=signature,
         app_secret=cfg["APP_SECRET"], app_id=cfg["APP_ID"], now=operation_now,
-        binding_resolver=resolve, allow_sandbox_content=True,
+        binding_resolver=resolve, allow_sandbox_content=True, accept_other_types=True,
         contact_identity_resolver=lambda item, kind, contacts, sender:
-            owner_contact_resolver(sender_scope=sender, recipients=cfg["RECIPIENTS"])(item, kind, contacts, sender))
-    if len(events) > 10:
+            owner_contact_resolver(sender_scope=sender, recipients=cfg["RECIPIENTS"],
+                                   live_scope=(cfg["WABA_ID"], cfg["PHONE_NUMBER_ID"]) if live else None)(
+                item, kind, contacts, sender))
+    # The real number gets many people's delivery receipts in one batch; a refusal only makes Meta resend it.
+    if len(events) > (webhook.MAX_EVENTS if live else 10):
         raise PilotError("tdf_meta_batch_limit", 413)
     if any(event.contact not in cfg["RECIPIENTS"] for event in events):
         raise PilotError("tdf_sandbox_recipient_not_allowed", 403)
@@ -1663,6 +1735,9 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
             _status(event, delivery, cfg)
             statuses += 1
             continue
+        if event.content_type == "no_reply":
+            _finish(delivery)  # a reaction or a sticker is received, and nobody expects an answer
+            continue
         if not 0 <= clock() - event.timestamp < 24 * 3600:
             _finish(delivery, "failed", "tdf_sandbox_service_window_expired")
             continue
@@ -1672,14 +1747,15 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
             if event.content_type == "audio":
                 audio_revision = read_state(db.session.get(TenantProfile, TENANT_ID), public=True)["revision"]
                 def audio_binding():
-                    live_cfg = settings(current_app.config)
+                    live_cfg = current_settings(cfg)
                     if (event.contact not in live_cfg["RECIPIENTS"]
                             or cutover_writer_fence_enabled(current_app.config)):
                         raise TdfAudioError("tdf_audio_binding_invalid")
                     return load()
                 try:
                     transcript = transcribe_meta_voice_note(event, cfg=cfg, binding_loader=audio_binding, now=clock,
-                        metadata_request=_graph_request, metadata_parser=_json_response)
+                        metadata_request=_graph_request, metadata_parser=_json_response,
+                        expected_sender=load().sender if live else None)
                 except TdfAudioError as error:
                     body, context, revision, buttons = audio_error_message(str(error)), clear_source_scope(previous), None, ()
                 else:
@@ -1744,7 +1820,7 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
             db.session.add(receipt)
             db.session.commit()
             def policy(sender, payload):
-                live_cfg = settings(current_app.config)
+                live_cfg = current_settings(cfg)
                 return (sender == event.sender and payload == outbound
                         and live_cfg["REPLY_RECIPIENTS"] == cfg["REPLY_RECIPIENTS"]
                         and live_cfg["RECIPIENTS"] == cfg["RECIPIENTS"]
@@ -1760,14 +1836,14 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
             receipt.external_message_sid = result.message_id
             receipt.error_code = str(result.error_code) if result.error_code is not None else None
             _log_send(event, cfg, receipt, result)
-            for twin in argentine_spellings(outbound_recipient):
+            for twin in _spellings(outbound_recipient, cfg):
                 if not (result.state == "rejected" and str(result.error_code) == NOT_IN_ALLOWED_LIST):
                     break
                 # Another spelling of the same line (TDF testers, 9/12).
                 retry = build(twin)
 
                 def retry_policy(sender, payload):
-                    live_cfg = settings(current_app.config)
+                    live_cfg = current_settings(cfg)
                     return (sender == event.sender and payload == retry
                             and live_cfg["REPLY_RECIPIENTS"] == cfg["REPLY_RECIPIENTS"]
                             and live_cfg["RECIPIENTS"] == cfg["RECIPIENTS"]

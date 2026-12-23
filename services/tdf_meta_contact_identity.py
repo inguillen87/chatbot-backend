@@ -17,16 +17,23 @@ _PARENT = re.compile(r"^[A-Z]{2}\.ENT\.[A-Za-z0-9]{1,128}$")
 _FIELDS = {"from_user_id", "from_parent_user_id", "recipient_user_id", "recipient_parent_user_id", "user_id", "parent_user_id"}
 
 
-def owner_contact_resolver(*, sender_scope: MetaSenderSnapshot, recipients):
-    """Factory is trusted server configuration; only the signed callback invokes it."""
+def owner_contact_resolver(*, sender_scope: MetaSenderSnapshot, recipients, live_scope=None):
+    """Factory is trusted server configuration; only the signed callback invokes it.
+
+    ``live_scope`` (waba, phone) is the organization's real number: same checks on who the
+    message is from, without a closed list of people."""
     expected = (46, "1719510329487224", "2192778428137676", "1137550632773388", "sandbox")
-    if ((sender_scope.tenant_id, sender_scope.app_id, sender_scope.waba_id,
+    if live_scope is not None:
+        if ((sender_scope.tenant_id, sender_scope.app_id, sender_scope.waba_id, sender_scope.phone_number_id,
+                sender_scope.environment) != (46, expected[1], *live_scope, "production")):
+            raise MetaContractError("meta_webhook_contact_schema_invalid")
+    elif ((sender_scope.tenant_id, sender_scope.app_id, sender_scope.waba_id,
          sender_scope.phone_number_id, sender_scope.environment) != expected
             or not isinstance(recipients, (list, tuple)) or not 1 <= len(recipients) <= 5
             or any(not isinstance(phone, str) or not _PHONE.fullmatch(phone) for phone in recipients)
             or len(set(recipients)) != len(recipients)):
         raise MetaContractError("meta_webhook_contact_schema_invalid")
-    allowed = frozenset(recipients)
+    allowed = recipients if live_scope is not None else frozenset(recipients)
 
     def resolve(item, kind, contacts, sender):
         if sender != sender_scope or not isinstance(item, dict) or kind not in {"message", "status"}:

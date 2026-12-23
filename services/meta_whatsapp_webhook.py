@@ -124,7 +124,8 @@ def parse_webhook(*, raw_body: bytes, signature: str, app_secret: str,
                   contact_resolver: Callable | None = None,
                   contact_identity_resolver: Callable | None = None,
                   allow_sandbox_content: bool = False,
-                  allow_images: bool = False) -> tuple[MetaWebhookEvent, ...]:
+                  allow_images: bool = False,
+                  accept_other_types: bool = False) -> tuple[MetaWebhookEvent, ...]:
     """Resolver is trusted server code keyed by (phone ID, app ID, entry WABA ID).
 
     It must use resolve_sender with fresh trusted Meta authority, not caller IDs,
@@ -273,6 +274,11 @@ def parse_webhook(*, raw_body: bytes, signature: str, app_secret: str,
                                 if caption is not None and not isinstance(caption, str):
                                     raise ValueError
                                 text = " ".join(caption.split())[:1024] if isinstance(caption, str) and caption.strip() else None
+                            elif accept_other_types is True and isinstance(content_type, str):
+                                # Nothing of it is read or kept: only that it is something to answer
+                                # («no puedo abrir…») or something that asks for no answer.
+                                content_type = ("other_media" if content_type in {"image", "video", "document", "contacts"}
+                                                else "no_reply")
                             else:
                                 raise MetaContractError("meta_webhook_message_type_unsupported")
                         else:

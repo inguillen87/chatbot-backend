@@ -1607,6 +1607,12 @@ class Config:
     META_TDF_SANDBOX_APP_SECRET = os.getenv("META_TDF_SANDBOX_APP_SECRET", "")
     META_TDF_SANDBOX_VERIFY_TOKEN = os.getenv("META_TDF_SANDBOX_VERIFY_TOKEN", "")
     META_TDF_SANDBOX_GRAPH_VERSION = os.getenv("META_TDF_SANDBOX_GRAPH_VERSION", "v25.0")
+    # The organization's real number, answering any person with the same assistant. Off until its
+    # account, number and credential are loaded; the test number keeps working beside it.
+    META_TDF_LIVE_ENABLED = _env_strict_opt_in("META_TDF_LIVE_ENABLED")
+    META_TDF_LIVE_WABA_ID = (os.getenv("META_TDF_LIVE_WABA_ID") or "").strip()
+    META_TDF_LIVE_PHONE_NUMBER_ID = (os.getenv("META_TDF_LIVE_PHONE_NUMBER_ID") or "").strip()
+    META_TDF_LIVE_FLOW_ID = (os.getenv("META_TDF_LIVE_FLOW_ID") or "").strip()
     # News sign-up (ALTA/BAJA) in the assistant: the organization turns it on.
     META_TDF_SANDBOX_NEWS_OPT_IN_ENABLED = os.getenv("META_TDF_SANDBOX_NEWS_OPT_IN_ENABLED", "").lower() == "true"
     # Static WhatsApp Flow «Encontrá tu trámite» (city + topic). Empty = the list menu.
