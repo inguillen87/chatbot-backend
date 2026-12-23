@@ -28,6 +28,9 @@ def test_el_libro_muestra_cada_movimiento_con_su_comprobante_y_estado(panel):
     _periodo(t, c, "2026-10", [{"concepto": "Limpieza de tanques", "rubro": "mantenimiento", "importe": "80000", "comprobante": "FC-A 0001-00000042", "proveedor": "Aguas Claras"},
                                {"concepto": "Fondo de reserva", "rubro": "fondo_de_reserva", "importe": "20000"}])
     _periodo(t, c, "2026-11", [{"concepto": "Fondo de reserva", "rubro": "fondo_de_reserva", "importe": "25000"}])
+    from models_comunidades import ComunidadGasto
+    db.session.query(ComunidadGasto).filter_by(concepto="Fondo de reserva", importe=25000).one().comprobante_url = "r2-private://synthetic/key.pdf"
+    db.session.commit()
     _periodo(t, c, "2026-12", [{"concepto": "Pintura del hall", "rubro": "mantenimiento", "importe": "500000"}], emitir=False)
     bueno = expensas.registrar_pago(db.session, t, c, {"unidad": "3B", "importe": "100000", "fecha": "2026-11-05", "medio": "transferencia", "referencia": "TRF 7781"})
     malo = expensas.registrar_pago(db.session, t, c, {"unidad": "3B", "importe": "999", "fecha": "2026-11-06", "medio": "efectivo"})
@@ -44,7 +47,9 @@ def test_el_libro_muestra_cada_movimiento_con_su_comprobante_y_estado(panel):
     assert {(m["importe"], m["estado"], m["comprobante"]) for m in pagos} == {("100000.00", "registrado", "TRF 7781"), ("999.00", "anulado", None)}
     # A draft expense and a voided payment are shown and never added.
     assert vista["totales"]["ingresos"] == "100000.00" and vista["totales"]["egresos"] == "125000.00" and vista["totales"]["resultado"] == "-25000.00"
-    assert vista["totales"]["egresos_cantidad"] == 3 and vista["totales"]["egresos_con_comprobante"] == 1
+    assert vista["totales"]["egresos_cantidad"] == 3 and vista["totales"]["egresos_con_comprobante"] == 2
+    privado = next(m for m in vista["movimientos"] if m["importe"] == "25000.00")
+    assert privado["archivo"] is True and privado["comprobante_url"] is None and "r2-private" not in str(vista)
     assert vista["fondo_de_reserva"] == [{"periodo": "2026-10", "aporte": "20000.00", "acumulado": "20000.00"},
                                          {"periodo": "2026-11", "aporte": "25000.00", "acumulado": "45000.00"}]
     assert bueno["pago"]["id"]

@@ -47,7 +47,7 @@ def libro(session, tenant_id: int, comunidad_id: int, *, desde=None, hasta=None)
         ingresos += Decimal(str(pago.importe)) if cuenta else 0
         filas.append({"clave": f"p{pago.id}", "fecha": pago.fecha.isoformat(), "periodo": pago.fecha.isoformat()[:7], "tipo": "ingreso",
                       "concepto": f"Pago de expensas · {codigo}", "detalle": pago.medio, "rubro": None,
-                      "comprobante": pago.referencia, "comprobante_url": None,
+                      "comprobante": pago.referencia, "comprobante_url": None, "archivo": False,
                       "estado": "registrado" if cuenta else "anulado", "cuenta": cuenta, "importe": _m(pago.importe)})
 
     facturas = {f.gasto_id: (f, proveedor) for f, proveedor in session.execute(
@@ -67,12 +67,15 @@ def libro(session, tenant_id: int, comunidad_id: int, *, desde=None, hasta=None)
         if not dentro(liquidacion.periodo):
             continue
         factura, proveedor = facturas.get(gasto.id, (None, None))
+        # A private file is said to exist; its storage key never leaves the server.
+        enlace = str(gasto.comprobante_url or (factura.comprobante_url if factura else None) or "")
         egresos += Decimal(str(gasto.importe)) if emitida else 0
         filas.append({"clave": f"g{gasto.id}", "fecha": (factura.fecha if factura else gasto.created_at.date()).isoformat(),
                       "periodo": liquidacion.periodo, "tipo": "egreso", "concepto": gasto.concepto,
                       "detalle": proveedor or gasto.proveedor, "rubro": gasto.rubro,
                       "comprobante": (factura.numero if factura else None) or gasto.comprobante,
-                      "comprobante_url": gasto.comprobante_url or (factura.comprobante_url if factura else None),
+                      "comprobante_url": enlace if enlace.startswith("https://") else None,
+                      "archivo": enlace.startswith("r2-private://"),
                       "estado": "liquidado" if emitida else "en borrador", "cuenta": emitida, "importe": _m(gasto.importe)})
     filas.sort(key=lambda f: (f["fecha"], f["clave"]), reverse=True)
 
@@ -83,6 +86,6 @@ def libro(session, tenant_id: int, comunidad_id: int, *, desde=None, hasta=None)
     egresos_filas = [f for f in filas if f["tipo"] == "egreso" and f["cuenta"]]
     return {"moneda": comunidad.moneda, "desde": desde, "hasta": hasta, "movimientos": filas,
             "totales": {"ingresos": _m(ingresos), "egresos": _m(egresos), "resultado": _m(ingresos - egresos),
-                        "egresos_con_comprobante": sum(1 for f in egresos_filas if f["comprobante"] or f["comprobante_url"]),
+                        "egresos_con_comprobante": sum(1 for f in egresos_filas if f["comprobante"] or f["comprobante_url"] or f["archivo"]),
                         "egresos_cantidad": len(egresos_filas)},
             "fondo_de_reserva": evolucion}
