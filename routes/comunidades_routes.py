@@ -276,6 +276,17 @@ def tablero_analitica(current_user, actor_principal=None):
     return _run(lambda: analitica(db.session, tenant_id, getattr(g, "comunidades_permitidas", None)))
 
 
+@comunidades_bp.get("/tablero/cierre")
+@token_requerido
+def tablero_cierre(current_user, actor_principal=None):
+    """How every community closed a month (the last finished one unless `mes` says another)."""
+    from services.comunidades_cierre import cierre
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    return _run(lambda: {"cierre": cierre(db.session, tenant_id, getattr(g, "comunidades_permitidas", None), request.args.get("mes"))})
+
+
 def _tablero_permitido(tablero: dict, tenant_id: int) -> dict:
     """An employee's dashboard counts only their communities (totals recomputed, nothing else leaks)."""
     if getattr(g, "comunidades_permitidas", None) is None:
