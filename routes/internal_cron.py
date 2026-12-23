@@ -660,3 +660,31 @@ def public_voice_sweep():
                                "executed": False, "status": "error"}, 500)
     return _json_no_store({"contract_version": "internal.public_voice_sweep.v1",
                            "executed": True, "closed": closed, "status": "ok"}, 200)
+
+
+@internal_cron_bp.get("/address-renewal")
+@cutover_writer_view
+def address_renewal():
+    """Renew the organizations' own addresses before their term ends."""
+    gate_response = _maintenance_gate()
+    if gate_response is not None:
+        return gate_response
+    if request.method == "HEAD":
+        return _json_no_store({}, 204)
+    try:
+        from models import AuditEvent, TenantProfile, db
+        from services.organization_address_renewal import run_renewal
+
+        report = run_renewal(db.session, TenantProfile, AuditEvent, config=current_app.config)
+    except Exception as exc:
+        current_app.logger.error("address_renewal_failed error_type=%s", type(exc).__name__)
+        return _json_no_store({"contract_version": "internal.maintenance_cron.v1", "executed": True,
+                               "job": "address_renewal", "status": "failed"}, 503)
+    pending = [row for row in report if row["state"] != "renewed"]
+    for row in pending:
+        current_app.logger.error("address_not_renewed host=%s reason=%s days_left=%s",
+                                 row["host"], row["reason"], row["days_left"])
+    # A failed proof answers 503 so it shows up as a failed run while there is still time.
+    return _json_no_store({"contract_version": "internal.maintenance_cron.v1", "executed": True,
+                           "job": "address_renewal", "status": "attention" if pending else "completed",
+                           "addresses": report}, 503 if pending else 200)
