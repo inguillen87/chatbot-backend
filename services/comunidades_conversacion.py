@@ -120,7 +120,13 @@ def _responder(session, tenant_id: int, comunidad_id: int, unidad_id: int, entra
     entrada = entrada.strip()[:1000] if isinstance(entrada, str) else ""
     paso, nota = estado.get("paso"), (NOTA if simular else "")
     fin = lambda mensajes, nuevo=None, derivar=False: {"mensajes": mensajes, "estado": nuevo or {}, "derivar": derivar}
-    datos = lambda: vista(session, tenant_id, comunidad_id, unidad_id, hoy=hoy)
+    rol = None
+    if type(persona_id) is int:
+        from models_comunidades import ComunidadPersona
+        quien = session.get(ComunidadPersona, persona_id)
+        if quien is not None and quien.tenant_id == tenant_id and quien.comunidad_id == comunidad_id and quien.estado == "activa":
+            rol = quien.rol
+    datos = lambda: vista(session, tenant_id, comunidad_id, unidad_id, hoy=hoy, rol=rol)
 
     def a_la_administracion(asunto: str, texto: str, foto_ticket=None):
         """Leaves it in the organization's inbox (category Administración); the team answers from the ticket."""

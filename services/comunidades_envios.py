@@ -120,6 +120,11 @@ def por_evento(session, evento: str, tenant_id: int, comunidad_id: int, datos: d
             personas = select(ComunidadPersona).where(ComunidadPersona.tenant_id == tenant_id,
                 ComunidadPersona.comunidad_id == comunidad_id, ComunidadPersona.estado == "activa",
                 ComunidadPersona.telefono.isnot(None), ComunidadPersona.telefono != "")
+            if evento == "aviso_publicado":
+                from services.comunidades_operacion import ROLES_DE
+                roles = ROLES_DE.get((datos.get("aviso") or {}).get("destinatarios"))
+                if roles:
+                    personas = personas.where(ComunidadPersona.rol.in_(roles))
             if regla["a"] == "unidad":
                 if unidad_id is None:
                     unidad_id = session.scalar(select(ComunidadUnidad.id).where(ComunidadUnidad.tenant_id == tenant_id,

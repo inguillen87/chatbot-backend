@@ -167,9 +167,22 @@ def _reclamo(ticket, codigo) -> dict:
             "unidad": codigo, "fecha": ticket.fecha.isoformat() if ticket.fecha else None}
 
 
+DESTINATARIOS = {"todos": "Todos", "propietarios": "Solo propietarios", "inquilinos": "Solo inquilinos"}
+ROLES_DE = {"propietarios": ("propietario", "consejo"), "inquilinos": ("inquilino",)}
+
+
+def avisos_para(rol=None):
+    """The notices a person of this role may see. Without a known role, only the ones for everyone:
+    a notice for owners is never shown where we cannot tell who is reading."""
+    return ComunidadAviso.destinatarios.in_(["todos", *(g for g, roles in ROLES_DE.items() if rol in roles)])
+
+
 def publicar_aviso(session, tenant_id: int, comunidad_id: int, data: dict, *, autor_id=None) -> dict:
     comunidad = _comunidad(session, tenant_id, comunidad_id)
-    if not isinstance(data, dict) or set(data) - {"titulo", "cuerpo"}:
+    if not isinstance(data, dict) or set(data) - {"titulo", "cuerpo", "destinatarios"}:
+        raise ComunidadError("aviso_campo_invalido")
+    destinatarios = data.get("destinatarios", "todos")
+    if destinatarios not in DESTINATARIOS:
         raise ComunidadError("aviso_campo_invalido")
     cuerpo = data.get("cuerpo")
     if not isinstance(cuerpo, str) or not cuerpo.strip() or len(cuerpo) > MAX_CUERPO:
@@ -178,7 +191,7 @@ def publicar_aviso(session, tenant_id: int, comunidad_id: int, data: dict, *, au
         titulo = _text(data.get("titulo"), 200, required=True)
     except ComunidadError:
         raise ComunidadError("aviso_campo_invalido") from None
-    row = ComunidadAviso(tenant_id=tenant_id, comunidad_id=comunidad.id, titulo=titulo, cuerpo=cuerpo.strip(),
+    row = ComunidadAviso(tenant_id=tenant_id, comunidad_id=comunidad.id, titulo=titulo, cuerpo=cuerpo.strip(), destinatarios=destinatarios,
                          creado_por=autor_id if type(autor_id) is int else None)
     session.add(row)
     session.flush()
@@ -206,7 +219,14 @@ def avisos(session, tenant_id: int, comunidad_id: int, *, limite: int = 50) -> l
     leidos = dict(session.execute(select(ComunidadAvisoLectura.aviso_id, func.count(ComunidadAvisoLectura.id))
         .where(ComunidadAvisoLectura.tenant_id == tenant_id, ComunidadAvisoLectura.aviso_id.in_([r.id for r in rows]))
         .group_by(ComunidadAvisoLectura.aviso_id)).all()) if rows else {}
-    return [{**_aviso(row), "leido_por": int(leidos.get(row.id, 0)), "unidades": int(total)} for row in rows]
+    # A segmented notice is measured against the units that have someone of that role.
+    con_rol = {grupo: int(session.scalar(select(func.count(func.distinct(ComunidadPersona.unidad_id))).where(
+        ComunidadPersona.tenant_id == tenant_id, ComunidadPersona.comunidad_id == comunidad_id,
+        ComunidadPersona.estado == "activa", ComunidadPersona.unidad_id.isnot(None), ComunidadPersona.rol.in_(roles))) or 0)
+        for grupo, roles in ROLES_DE.items() if any((r.destinatarios or "todos") == grupo for r in rows)}
+    return [{**_aviso(row), "leido_por": int(leidos.get(row.id, 0)),
+             "unidades": con_rol.get(row.destinatarios or "todos", int(total)),
+             "opciones_destinatarios": [{"clave": k, "texto": v} for k, v in DESTINATARIOS.items()]} for row in rows]
 
 
 def marcar_leidos(session, tenant_id: int, unidad_id: int, aviso_ids, *, canal: str = "chat") -> int:
@@ -245,7 +265,9 @@ def lecturas(session, tenant_id: int, comunidad_id: int, aviso_id: int) -> dict:
 
 
 def _aviso(row) -> dict:
+    destinatarios = row.destinatarios or "todos"
     return {"id": row.id, "titulo": row.titulo, "cuerpo": row.cuerpo, "estado": row.estado,
+            "destinatarios": destinatarios, "destinatarios_texto": DESTINATARIOS.get(destinatarios, destinatarios),
             "publicado_en": row.publicado_en.isoformat() if row.publicado_en else None}
 
 
