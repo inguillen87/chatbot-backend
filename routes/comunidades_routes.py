@@ -408,6 +408,50 @@ def registrar_gestion(current_user, comunidad_id, actor_principal=None):
     return _run(lambda: cobranza.registrar(db.session, tenant_id, comunidad_id, _body(), autor_id=autor), commit=True)
 
 
+@comunidades_bp.get("/<int:comunidad_id>/personal")
+@token_requerido
+def ver_personal(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_personal as staff
+    tenant_id, denied = _context(current_user, actor_principal, write=False)
+    if denied:
+        return denied
+    autor = getattr(actor_principal or current_user, "id", None)
+    return _run(lambda: staff.personal(db.session, tenant_id, comunidad_id))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/personal")
+@token_requerido
+def alta_personal(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_personal as staff
+    tenant_id, denied = _context(current_user, actor_principal, write=True)
+    if denied:
+        return denied
+    autor = getattr(actor_principal or current_user, "id", None)
+    return _run(lambda: staff.alta(db.session, tenant_id, comunidad_id, _body()), commit=True)
+
+
+@comunidades_bp.post("/<int:comunidad_id>/personal/<int:empleado_id>/baja")
+@token_requerido
+def baja_personal(current_user, comunidad_id, empleado_id, actor_principal=None):
+    from services import comunidades_personal as staff
+    tenant_id, denied = _context(current_user, actor_principal, write=True)
+    if denied:
+        return denied
+    autor = getattr(actor_principal or current_user, "id", None)
+    return _run(lambda: staff.baja(db.session, tenant_id, comunidad_id, empleado_id), commit=True)
+
+
+@comunidades_bp.post("/<int:comunidad_id>/personal/novedades")
+@token_requerido
+def novedad_personal(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_personal as staff
+    tenant_id, denied = _context(current_user, actor_principal, write=True)
+    if denied:
+        return denied
+    autor = getattr(actor_principal or current_user, "id", None)
+    return _run(lambda: staff.novedad(db.session, tenant_id, comunidad_id, _body(), autor_id=autor), commit=True)
+
+
 @comunidades_bp.get("/<int:comunidad_id>/libro")
 @token_requerido
 def ver_libro(current_user, comunidad_id, actor_principal=None):
