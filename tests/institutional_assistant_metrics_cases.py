@@ -22,6 +22,7 @@ class QuestionMetricsCases:
         with self.app.app_context():
             AnalyticsEventV2.query.filter_by(event_name='institutional_assistant.question').delete()
             AnalyticsEventV2.query.filter_by(event_name='institutional_assistant.feedback').delete()
+            AnalyticsEventV2.query.filter_by(event_name='institutional_assistant.visit').delete()
             db.session.commit()
             # These cases ask many public questions from one address; leave the
             # shared per-address budget as the other cases of the suite expect it.
@@ -192,7 +193,8 @@ class QuestionMetricsCases:
         self.assertEqual(data['totals'], {'answered': 1, 'uncovered': 4, 'typed_navigation': 0, 'sources': 0, 'unavailable': 0})
         self.assertEqual(data['uncovered_rate'], 0.8)
         self.assertEqual((data['resolution_rate'], data['interpreted']), (0.2, 5))
-        self.assertEqual(data['by_channel'], {'web_reader': data['totals']})
+        self.assertEqual(data['by_channel'], {'web_reader': data['totals'],
+                                              'whatsapp': dict.fromkeys(data['totals'], 0)})
         self.assertEqual(len(data['by_day']), 30)
         self.assertEqual(data['by_day'][-1]['date'], data['to'])
         self.assertEqual(sum(day['uncovered'] for day in data['by_day']), 4)
@@ -207,7 +209,10 @@ class QuestionMetricsCases:
             'title', 'description', 'period', 'answered', 'uncovered', 'typed_navigation', 'sources',
             'unavailable', 'uncovered_rate', 'resolution_rate', 'resolution_detail', 'uncovered_by_node', 'answered_by_node', 'node', 'count',
             'retired_node', 'empty', 'privacy', 'truncated', 'feedback_title', 'feedback_description',
-            'feedback_helpful', 'feedback_unhelpful', 'feedback_rate', 'feedback_by_node', 'feedback_empty'})
+            'feedback_helpful', 'feedback_unhelpful', 'feedback_rate', 'feedback_by_node', 'feedback_empty',
+            'activity', 'activity_detail', 'activity_empty', 'channels', 'channel_web_reader', 'channel_whatsapp',
+            'by_day', 'day', 'by_week', 'week', 'improve_open', 'visited_by_node', 'improve', 'improve_description', 'improve_empty', 'improve_uncovered',
+            'improve_unhelpful', 'improve_start', 'details', 'download', 'print', 'period_choice', 'period_option'})
         self.assertTrue(all(isinstance(text, str) and text.strip() and len(text) <= 200 for text in data['ui'].values()))
         self.assertIn('{days}', data['ui']['period'])
         # The administration workspace names the panel before any metric is requested.
@@ -270,3 +275,26 @@ class QuestionMetricsCases:
         client, _ = self.published()
         self.assertEqual(self.metrics(client).get_json()['feedback'],
                          {'helpful': 0, 'unhelpful': 0, 'helpful_rate': None, 'unhelpful_by_node': []})
+
+    def test_opening_a_topic_counts_the_topic_and_nobody(self):
+        from models import AnalyticsEventV2
+        client, published = self.published()
+        reader = self.app.test_client()
+        address = self.url(True) + '/nodes/{}?revision=' + published['revision']
+        for node in ('requirements', 'requirements', 'start'):  # returning to the menu is not a topic
+            self.assertEqual(reader.get(address.format(node)).status_code, 200)
+        self.assertEqual(client.get(self.url() + '/nodes/requirements?revision=' + published['revision']).status_code, 200)
+        with self.app.app_context():
+            rows = AnalyticsEventV2.query.filter_by(event_name='institutional_assistant.visit').all()
+            self.assertEqual([dict(row.metadata_payload) for row in rows],
+                             [{'node': 'requirements', 'revision': published['revision'][:16]}] * 2)
+            self.assertTrue(all(row.user_id is None and row.anon_id is None for row in rows))
+        self.mark(published, helpful=False)
+        data = self.metrics(client).get_json()
+        activity = data['activity']
+        self.assertEqual((activity['total'], activity['visits'], activity['questions']), (2, 2, 0))
+        self.assertEqual(activity['by_channel'], {'web_reader': 2, 'whatsapp': 0})
+        self.assertEqual((len(activity['by_day']), activity['by_day'][-1]['count']), (30, 2))
+        self.assertEqual(activity['by_node'][0]['title'], 'Requisitos')
+        self.assertEqual(data['improve'], [{'node_id': 'requirements', 'title': 'Requisitos', 'is_start': False,
+                                            'uncovered': 0, 'unhelpful': 1}])

@@ -137,3 +137,28 @@ def test_what_people_send_besides_text_is_never_refused(live, content, answered,
     # Later, the conversation goes on normally.
     follow = _doc(mid="wamid.next") if on_live else base.document(mid="wamid.next")
     assert _process(follow, sent, live=on_live)["accepted"] == 1
+
+
+def test_the_board_counts_the_real_number_and_never_the_test_one(live):
+    from models import AnalyticsEventV2
+    def counted():
+        return [(row.event_name, row.channel, dict(row.metadata_payload), row.user_id, row.anon_id)
+                for row in AnalyticsEventV2.query.filter_by(tenant_id=46).all()]
+    sent = []
+    _process(_doc(content={"type": "text", "text": {"body": "menú"}}), sent)
+    before = counted()
+    offered = json.dumps(sent[-1][1])
+    import re
+    topic = re.search(r"knowledge:[0-9a-f]{16}:[A-Za-z0-9_.-]+", offered)
+    assert topic, offered
+    _process(_doc(mid="wamid.tap", content={"type": "interactive", "interactive": {
+        "type": "list_reply", "list_reply": {"id": topic.group(0), "title": "Tema"}}}), sent)
+    rows = [row for row in counted() if row not in before]
+    assert len(rows) == 1, rows
+    name, channel, payload, user, anon = rows[0]
+    assert (name, channel, user, anon) == ("institutional_assistant.visit", "whatsapp", None, None)
+    assert payload == {"node": topic.group(0).split(":")[2], "revision": topic.group(0).split(":")[1]}
+    assert ANYONE not in json.dumps(rows)
+    total = len(counted())
+    _process(base.document(content={"type": "text", "text": {"body": "menú"}}, mid="wamid.test"), sent, live=False)
+    assert len(counted()) == total

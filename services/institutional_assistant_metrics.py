@@ -16,15 +16,16 @@ logger = logging.getLogger(__name__)
 CONTRACT = 'chatboc.institutional_assistant_metrics.v1'
 EVENT_NAME = 'institutional_assistant.question'
 FEEDBACK_EVENT = 'institutional_assistant.feedback'
+VISIT_EVENT = 'institutional_assistant.visit'
 OUTCOMES = ('answered', 'uncovered', 'typed_navigation', 'sources', 'unavailable')
-CHANNELS = ('web_reader',)
+CHANNELS = ('web_reader', 'whatsapp')
 FEEDBACK_CHANNELS = ('web_reader', 'whatsapp')
 DEFAULT_DAYS, MAX_DAYS, MAX_EVENTS, MAX_RANKING = 30, 90, 20000, 20
 MAX_UTC_OFFSET_MINUTES = 14 * 60
 # Wording of the administration panel. The client renders it as received.
 UI = {
-    'title': 'Consultas escritas',
-    'description': 'Resultado de las consultas que las personas escribieron en el lector público.',
+    'title': 'Tablero de consultas',
+    'description': 'Qué busca la gente en el asistente y qué conviene mejorar.',
     'period': 'Últimos {days} días',
     'answered': 'Con respuesta', 'uncovered': 'Sin respuesta en las fuentes',
     'typed_navigation': 'Navegación escrita', 'sources': 'Pedidos de fuentes',
@@ -46,6 +47,19 @@ UI = {
     'feedback_rate': 'Respuestas que sirvieron',
     'feedback_by_node': 'Temas con más respuestas que no sirvieron',
     'feedback_empty': 'Todavía nadie valoró una respuesta en este período.',
+    'activity': 'Consultas en total', 'activity_detail': '{visits} temas abiertos y {questions} preguntas escritas o dictadas.',
+    'activity_empty': 'Todavía no hubo consultas en este período.',
+    'channels': 'Por dónde consultaron', 'channel_web_reader': 'Página web', 'channel_whatsapp': 'WhatsApp',
+    'by_day': 'Consultas por día', 'day': 'Día', 'by_week': 'Consultas por semana', 'week': 'Semana del {date}',
+    'visited_by_node': 'Temas más abiertos',
+    'improve': 'Qué conviene mejorar',
+    'improve_description': 'Los temas donde faltó una respuesta o la respuesta no sirvió, primero los más repetidos.',
+    'improve_empty': 'No hay nada marcado para mejorar en este período.',
+    'improve_uncovered': 'Preguntas sin respuesta: {count}', 'improve_unhelpful': 'Respuestas que no sirvieron: {count}',
+    'improve_start': 'Preguntas que no coincidieron con ningún tema',
+    'improve_open': 'Abrir y corregir',
+    'details': 'Ver el detalle en tablas', 'download': 'Descargar para Excel', 'print': 'Imprimir',
+    'period_choice': 'Período', 'period_option': '{days} días',
 }
 _NODE_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,119}')
 _REVISION_PREFIX = re.compile(r'[a-f0-9]{16}')
@@ -149,6 +163,52 @@ def record_answer_feedback(tenant_id, tenant_type, channel, revision, node_id, h
         return False
 
 
+def record_topic_visit(tenant_id, tenant_type, channel, revision, node_id):
+    """One anonymous «this topic was opened» count: the topic and nothing about who opened it."""
+    try:
+        if (channel not in CHANNELS or type(tenant_id) is not int or tenant_id < 1
+                or not isinstance(node_id, str) or not _NODE_ID.fullmatch(node_id)
+                or not isinstance(revision, str) or not _REVISION_PREFIX.fullmatch(revision[:16])):
+            return False
+        from flask import current_app
+        from cutover_writer_fence import cutover_writer_fence_enabled
+        if cutover_writer_fence_enabled(current_app.config):
+            return False
+        from services.analytics.ingestor import analytics_ingestor
+        return analytics_ingestor.track(tenant_id, VISIT_EVENT, {'node': node_id, 'revision': revision[:16]},
+                                        channel=channel, tenant_type=tenant_type) is not None
+    except Exception:
+        logger.warning('institutional_topic_visit_not_recorded channel=%s', channel, exc_info=True)
+        try:
+            from models import db
+            db.session.rollback()
+        except Exception:  # pragma: no cover - defensive
+            pass
+        return False
+
+
+def _visits(tenant, since, by_day_keys, offset):
+    from models import db, AnalyticsEventV2
+    rows = (db.session.query(AnalyticsEventV2.ts, AnalyticsEventV2.channel, AnalyticsEventV2.metadata_payload)
+            .filter(AnalyticsEventV2.tenant_id == tenant.id, AnalyticsEventV2.event_name == VISIT_EVENT,
+                    AnalyticsEventV2.ts >= since)
+            .order_by(AnalyticsEventV2.ts.desc()).limit(MAX_EVENTS + 1).all())
+    by_node, by_day, by_channel = Counter(), Counter(), Counter()
+    for ts, channel, stored in rows[:MAX_EVENTS]:
+        node = stored.get('node') if isinstance(stored, dict) else None
+        if channel not in CHANNELS or ts is None or not isinstance(node, str) or not _NODE_ID.fullmatch(node):
+            continue
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+        day = (ts.astimezone(timezone.utc) + offset).date()
+        if day not in by_day_keys:
+            continue
+        by_node[node] += 1
+        by_day[day] += 1
+        by_channel[channel] += 1
+    return by_node, by_day, by_channel, len(rows) > MAX_EVENTS
+
+
 def _feedback(tenant, since, by_day_keys, offset, ranking):
     from models import db, AnalyticsEventV2
     rows = (db.session.query(AnalyticsEventV2.ts, AnalyticsEventV2.channel, AnalyticsEventV2.metadata_payload)
@@ -222,11 +282,16 @@ def question_metrics(tenant, state, *, days=DEFAULT_DAYS, utc_offset_minutes=0, 
                  'is_start': node_id == start} for node_id, count in ordered]
 
     interpreted = totals['answered'] + totals['uncovered']
+    visited, visited_by_day, visited_by_channel, visits_cut = _visits(tenant, since, by_day, offset)
+    feedback = _feedback(tenant, since, by_day, offset, ranking)
+    unhelpful = {row['node_id']: row['count'] for row in feedback['unhelpful_by_node']}
+    weak = sorted(set(uncovered) | set(unhelpful), key=lambda key: (-(uncovered[key] + unhelpful.get(key, 0)), key))[:8]
+    questions = sum(totals.values())
     return {
         'contract_version': CONTRACT, 'tenant': {'id': tenant.id, 'slug': tenant.slug},
         'revision': state['revision'] if state else None,
         'days': days, 'utc_offset_minutes': utc_offset_minutes,
-        'from': first_day.isoformat(), 'to': last_day.isoformat(), 'truncated': truncated,
+        'from': first_day.isoformat(), 'to': last_day.isoformat(), 'truncated': truncated or visits_cut,
         'totals': counts(totals),
         'uncovered_rate': round(totals['uncovered'] / interpreted, 4) if interpreted else None,
         # Share of the interpreted questions that the published sources answered.
@@ -235,6 +300,16 @@ def question_metrics(tenant, state, *, days=DEFAULT_DAYS, utc_offset_minutes=0, 
         'by_channel': {channel: counts(counter) for channel, counter in by_channel.items()},
         'by_day': [{'date': day.isoformat(), **counts(counter)} for day, counter in sorted(by_day.items())],
         'uncovered_by_node': ranking(uncovered), 'answered_by_node': ranking(asked),
-        'feedback': _feedback(tenant, since, by_day, offset, ranking),
+        'feedback': feedback,
+        # Everything people did: topics opened with a tap plus questions written or dictated.
+        'activity': {
+            'total': sum(visited.values()) + questions, 'visits': sum(visited.values()), 'questions': questions,
+            'by_channel': {channel: visited_by_channel[channel] + sum(by_channel[channel].values()) for channel in CHANNELS},
+            'by_day': [{'date': day.isoformat(), 'count': visited_by_day[day] + sum(counter.values())}
+                       for day, counter in sorted(by_day.items())],
+            'by_node': ranking(visited),
+        },
+        'improve': [{'node_id': key, 'title': nodes[key]['title'] if key in nodes else None, 'is_start': key == start,
+                     'uncovered': uncovered[key], 'unhelpful': unhelpful.get(key, 0)} for key in weak],
         'ui': dict(UI),
     }

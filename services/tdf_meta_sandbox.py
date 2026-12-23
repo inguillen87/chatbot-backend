@@ -1081,6 +1081,39 @@ def _city_choice(event, context, tenant):
     return None
 
 
+def _counted_answer(event, context, **audio):
+    """The answer, remembering what the board counts. Only the real number counts: tests are not citizens."""
+    g.tdf_outcomes = None
+    if not _on_live_number():
+        return _answer(event, context, **audio)
+    from services.institutional_assistant_metrics import observe_question_outcomes
+    with observe_question_outcomes() as outcomes:
+        reply = _answer(event, context, **audio)
+    visited = None
+    if not outcomes and event.content_type == "interactive" and isinstance(event.selection, str):
+        # A topic opened with a tap: «knowledge:<revision>:<topic>».
+        parts = event.selection.split(":", 2)
+        if len(parts) == 3 and parts[0] == "knowledge":
+            visited = (reply[2] or parts[1], parts[2])
+    g.tdf_outcomes = (list(outcomes), visited)
+    return reply
+
+
+def _record_counted(delivered):
+    """After the answer left. Anonymous and best effort: it never changes a delivery."""
+    counted, g.tdf_outcomes = getattr(g, "tdf_outcomes", None), None
+    if not counted or not delivered:
+        return
+    from services.institutional_assistant_metrics import record_question_outcomes, record_topic_visit
+    outcomes, visited = counted
+    tenant = db.session.get(TenantProfile, TENANT_ID)
+    tenant_type = getattr(tenant, "tipo", None)
+    if outcomes:
+        record_question_outcomes(TENANT_ID, tenant_type, "whatsapp", outcomes)
+    elif visited:
+        record_topic_visit(TENANT_ID, tenant_type, "whatsapp", *visited)
+
+
 def _answer(event, context, *, audio_text=None):
     tenant = db.session.get(TenantProfile, TENANT_ID)
     if tenant is None or tenant.slug != TENANT_SLUG or tenant.is_active is not True:
@@ -1761,14 +1794,14 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
                 else:
                     if not _knowledge_revision_current(audio_revision):
                         raise PilotError("tdf_audio_knowledge_changed")
-                    body, context, revision, buttons = _answer(event, previous, audio_text=transcript)
+                    body, context, revision, buttons = _counted_answer(event, previous, audio_text=transcript)
                     if revision != audio_revision:
                         raise PilotError("tdf_audio_knowledge_changed")
             else:
                 erased = _erase_number(event, previous, cfg)
                 toggled = None if erased else _accessibility_command(event, previous)
                 store = None if erased or toggled else market_store.answer(event, previous, contact_key, clear_source_scope)
-                body, context, revision, buttons = erased or toggled or store or _answer(event, previous)
+                body, context, revision, buttons = erased or toggled or store or _counted_answer(event, previous)
             if not (event.content_type == "text" and _erase_number_requested(event)):
                 body = _keep_number(event, body, buttons, cfg,
                                     datetime.fromtimestamp(clock(), tz=timezone.utc))
@@ -1866,6 +1899,7 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
                     outbound_recipient = twin
             _finish(delivery, "processed" if result.state == "accepted" else "failed",
                     None if result.state == "accepted" else "tdf_meta_send_" + result.state)
+            _record_counted(result.state == "accepted")
             accepted += result.state == "accepted"
             if result.state == "accepted" and len(parts) > 1:
                 try:

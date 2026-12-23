@@ -43,7 +43,7 @@ UI = {
     'version': 'Versión', 'preview': 'Probar respuestas', 'large_text': 'Letra grande',
     'answer': 'Respuesta', 'evidence': 'Información respaldada por documentos', 'close': 'Cerrar fuentes',
     'pending': 'El cambio no está confirmado. Consultá el estado antes de volver a intentarlo.',
-    'question_metrics': 'Consultas escritas',
+    'question_metrics': 'Tablero de consultas',
     'test_battery': 'Probar una tanda de preguntas',
     'test_battery_description': ('Escribí una pregunta por renglón y mirá cuáles tienen respuesta '
                                  'en esta versión. No se guarda nada de lo que escribas.'),

@@ -11,7 +11,7 @@ from services.institutional_assistant import workspace, read_state, save_state, 
 from services.institutional_assistant_content import ContentError, MAX_BYTES
 from services.institutional_assistant_metrics import (
     DEFAULT_DAYS, MAX_DAYS, MAX_UTC_OFFSET_MINUTES, observe_question_outcomes,
-    question_metrics, record_answer_feedback, record_question_outcomes,
+    question_metrics, record_answer_feedback, record_question_outcomes, record_topic_visit,
 )
 institutional_assistant_bp = Blueprint('institutional_assistant', __name__)
 
@@ -200,7 +200,13 @@ def public_answer_feedback(slug):
 def public_canonical_node(slug, node_id):
     revision = _canonical_revision()
     tenant = _tenant(slug, canonical_revision=revision)
-    return _reply(answer(tenant, {'revision': revision, 'node_id': node_id}, public=True))
+    tenant_id, tenant_type = tenant.id, tenant.tipo
+    result = answer(tenant, {'revision': revision, 'node_id': node_id}, public=True)
+    state = read_state(tenant, public=True)
+    if state and node_id != state['bundle']['start']:
+        # An anonymous count of the topic opened. Best effort: it never changes the response.
+        record_topic_visit(tenant_id, tenant_type, 'web_reader', revision, node_id)
+    return _reply(result)
 
 @institutional_assistant_bp.route('/api/public/tenants/<slug>/institutional-assistant/audio', methods=['POST'])
 def public_audio(slug):
