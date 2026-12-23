@@ -29,6 +29,8 @@ REGLAS = {
     "reclamo_recibido": {"plantilla": "com_reclamo_recibido", "a": "unidad"},
     "reserva_confirmada": {"plantilla": "com_reserva_confirmada", "a": "unidad"},
     "sancion_notificada": {"plantilla": "com_sancion_notificada", "a": "unidad"},
+    # Only when the vote has a last day (the message says it), and only to who votes: owners.
+    "votacion_abierta": {"plantilla": "com_votacion_abierta", "a": "comunidad"},
 }
 DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 
@@ -60,6 +62,11 @@ def _valores(evento: str, comunidad: Comunidad, datos: dict) -> tuple[list[str],
     if evento == "aviso_publicado":
         aviso = datos["aviso"]
         return [nombre, aviso["titulo"], aviso.get("texto") or aviso.get("cuerpo") or ""], None, f"aviso:{aviso['id']}"
+    if evento == "votacion_abierta":
+        votacion = datos["votacion"]
+        if not votacion.get("cierra_el") or votacion.get("estado") != "abierta":
+            return None
+        return [nombre, votacion["pregunta"], _dia(votacion["cierra_el"])], None, f"votacion:{votacion['id']}"
     if evento == "reclamo_recibido":
         reclamo = datos["reclamo"]
         if not reclamo.get("unidad") or not reclamo.get("asunto") or not reclamo.get("nro_ticket"):
@@ -145,9 +152,9 @@ def por_evento(session, evento: str, tenant_id: int, comunidad_id: int, datos: d
             personas = select(ComunidadPersona).where(ComunidadPersona.tenant_id == tenant_id,
                 ComunidadPersona.comunidad_id == comunidad_id, ComunidadPersona.estado == "activa",
                 ComunidadPersona.telefono.isnot(None), ComunidadPersona.telefono != "")
-            if evento == "aviso_publicado":
+            if evento in ("aviso_publicado", "votacion_abierta"):
                 from services.comunidades_operacion import ROLES_DE
-                roles = ROLES_DE.get((datos.get("aviso") or {}).get("destinatarios"))
+                roles = ROLES_DE["propietarios"] if evento == "votacion_abierta" else ROLES_DE.get((datos.get("aviso") or {}).get("destinatarios"))
                 if roles:
                     personas = personas.where(ComunidadPersona.rol.in_(roles))
             if regla["a"] == "unidad":

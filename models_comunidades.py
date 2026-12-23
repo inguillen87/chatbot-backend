@@ -231,6 +231,8 @@ class ComunidadVotacion(db.Model):
     # majority the winning option needs: "simple" (most weight) or "dos_tercios" of who took part.
     quorum_pct = db.Column(db.Numeric(5, 2), nullable=True)
     mayoria = db.Column(db.String(20), nullable=True)
+    # Last day to vote, when the administration set one. After it nobody can vote; closing stays a human act.
+    cierra_el = db.Column(db.Date, nullable=True)
     cerrada_en = db.Column(db.DateTime(timezone=True), nullable=True)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
 
