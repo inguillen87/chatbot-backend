@@ -15,6 +15,11 @@ _REGLAS = {
         (r"\bEl edificio\b", "El barrio"), (r"\bel edificio\b", "el barrio"), (r"\bdel edificio\b", "del barrio"),
         (r"\bEn el edificio\b", "En el barrio"),
     ),
+    "complejo": (
+        (r"\bunidades\b", "dúplex"), (r"\bUnidades\b", "Dúplex"), (r"\bunidad\b", "dúplex"), (r"\bUnidad\b", "Dúplex"),
+        (r"\bEl edificio\b", "El complejo"), (r"\bel edificio\b", "el complejo"), (r"\bdel edificio\b", "del complejo"),
+        (r"\bEn el edificio\b", "En el complejo"),
+    ),
     "club": (
         (r"\bMis expensas\b", "Mi cuota"), (r"\bexpensas\b", "cuotas"), (r"\bExpensas\b", "Cuotas"),
         (r"\bexpensa\b", "cuota"), (r"\bExpensa\b", "Cuota"),

@@ -30,6 +30,7 @@ TIPOS = {
 }
 SUGERIDOS = {"consorcio": ["matafuegos", "tanques", "desinfeccion", "ascensores", "puesta_tierra", "seguro"],
              "barrio_cerrado": ["matafuegos", "desinfeccion", "puesta_tierra", "seguro", "art"],
+             "complejo": ["matafuegos", "tanques", "desinfeccion", "puesta_tierra", "seguro"],
              "club": ["matafuegos", "desinfeccion", "puesta_tierra", "seguro", "art"]}
 AVISO_DIAS = 30
 
