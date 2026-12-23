@@ -140,7 +140,11 @@ def send_access_link_email(user: User, token: str, *, organization: str, minutes
     import html
 
     settings = _smtp_settings()
-    if not settings["user"] or not settings["password"] or not getattr(user, "email", None):
+    # The platform's own mail setting decides whether the relay wants a login (SMTP_REQUIRE_AUTH).
+    # With credentials we log in; without them we send only when the relay is declared open.
+    from services.email_service import _smtp_auth_required
+    con_login = bool(settings["user"] and settings["password"])
+    if not getattr(user, "email", None) or not settings["host"] or (not con_login and _smtp_auth_required(default=True)):
         current_app.logger.warning("[auth_email] SMTP not configured; access link skipped for user_id=%s", getattr(user, "id", None))
         return False
     base_url = str(os.getenv("APP_BASE_URL") or current_app.config.get("APP_BASE_URL") or "https://www.chatboc.ar").rstrip("/")
@@ -177,7 +181,8 @@ def send_access_link_email(user: User, token: str, *, organization: str, minutes
         with smtplib.SMTP(settings["host"], settings["port"], timeout=12) as smtp:
             if settings["use_tls"]:
                 smtp.starttls()
-            smtp.login(settings["user"], settings["password"])
+            if con_login:
+                smtp.login(settings["user"], settings["password"])
             smtp.send_message(msg)
         current_app.logger.info("[auth_email] Access link sent user_id=%s", getattr(user, "id", None))
         return True
