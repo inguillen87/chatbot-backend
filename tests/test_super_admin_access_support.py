@@ -126,3 +126,30 @@ def test_a_placeholder_address_is_not_mailed(client):
     db.session.commit()
     r = client.post(f"/api/admin/tenants/soporte-local/access-support/users/{owner.id}/send-link", headers=headers)
     assert r.status_code == 409 and r.json["reason_code"] == "access_email_placeholder"
+
+
+def test_an_open_relay_is_used_without_login_and_a_closed_one_is_not(app, monkeypatch):
+    import smtplib
+    from services import auth_notification_service as mailer
+    calls = []
+
+    class Relay:
+        def __init__(self, host, port, timeout=None): calls.append(("connect", host, port))
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def starttls(self): calls.append(("tls",))
+        def login(self, *a): calls.append(("login",))
+        def send_message(self, msg): calls.append(("send", msg["To"], "restablecer#token=" in msg.get_body(("plain",)).get_content()))
+    monkeypatch.setattr(smtplib, "SMTP", Relay)
+    for key in ("ZOHO_SMTP_USER", "SMTP_USER", "ZOHO_SMTP_PASSWORD", "SMTP_PASSWORD"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("ZOHO_SMTP_HOST", "relay.example.com")
+    person = User(name="Persona", email="persona@example.com", rol="admin")
+    with app.app_context():
+        monkeypatch.setitem(app.config, "SMTP_REQUIRE_AUTH", "false")
+        assert mailer.send_access_link_email(person, "sel.ver", organization="Org", minutes=60) is True
+        assert ("login",) not in calls and ("send", "persona@example.com", True) in calls
+        calls.clear()
+        monkeypatch.setitem(app.config, "SMTP_REQUIRE_AUTH", "true")
+        assert mailer.send_access_link_email(person, "sel.ver", organization="Org", minutes=60) is False
+        assert calls == []
