@@ -24,7 +24,13 @@ REGLAS = {
     "visita_ingreso": {"plantilla": "com_visita_ingreso", "a": "unidad"},
     "aviso_publicado": {"plantilla": "com_aviso_administracion", "a": "comunidad"},
     "expensa_emitida": {"plantilla": "com_expensa_emitida", "a": "unidad"},
+    # Loaded by the administration on someone's behalf: the person hears about it. What a neighbour
+    # does in the chat is answered in the chat and queues nothing.
+    "reclamo_recibido": {"plantilla": "com_reclamo_recibido", "a": "unidad"},
+    "reserva_confirmada": {"plantilla": "com_reserva_confirmada", "a": "unidad"},
+    "sancion_notificada": {"plantilla": "com_sancion_notificada", "a": "unidad"},
 }
+DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 
 
 def _pesos(valor) -> str:
@@ -54,6 +60,25 @@ def _valores(evento: str, comunidad: Comunidad, datos: dict) -> tuple[list[str],
     if evento == "aviso_publicado":
         aviso = datos["aviso"]
         return [nombre, aviso["titulo"], aviso.get("texto") or aviso.get("cuerpo") or ""], None, f"aviso:{aviso['id']}"
+    if evento == "reclamo_recibido":
+        reclamo = datos["reclamo"]
+        if not reclamo.get("unidad") or not reclamo.get("asunto") or not reclamo.get("nro_ticket"):
+            return None
+        return [reclamo["asunto"], str(reclamo["nro_ticket"])], None, f"reclamo:{reclamo['ticket_id']}"
+    if evento == "reserva_confirmada":
+        reserva = datos["reserva"]
+        if not reserva.get("espacio") or not reserva.get("unidad") or reserva.get("estado") not in (None, "confirmada"):
+            return None
+        from datetime import date
+        dia = date.fromisoformat(reserva["fecha"])
+        return ([reserva["espacio"], f"{DIAS[dia.weekday()]} {_dia(reserva['fecha'])}", str(reserva.get("turno_texto") or reserva["turno"]).lower(),
+                 reserva["unidad"]], None, f"reserva:{reserva['id']}")
+    if evento == "sancion_notificada":
+        sancion = datos["sancion"]
+        if not sancion.get("unidad"):
+            return None
+        que = "cargo por multa" if sancion.get("tipo") == "multa" else "apercibimiento"
+        return [nombre, que, sancion["unidad"], sancion.get("motivo") or "sin detalle"], None, f"sancion:{sancion['id']}"
     return None
 
 
@@ -149,7 +174,8 @@ def por_evento(session, evento: str, tenant_id: int, comunidad_id: int, datos: d
 
 
 def valores_unidad(evento: str, datos: dict) -> str:
-    clave = {"pago_registrado": "pago", "encomienda_recibida": "encomienda", "visita_ingreso": "visita"}[evento]
+    clave = {"pago_registrado": "pago", "encomienda_recibida": "encomienda", "visita_ingreso": "visita",
+             "reclamo_recibido": "reclamo", "reserva_confirmada": "reserva", "sancion_notificada": "sancion"}[evento]
     return str(datos[clave].get("unidad") or "")
 
 
