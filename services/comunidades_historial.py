@@ -19,6 +19,7 @@ ACCIONES = {
     "comunidad_factura_cargada": "Cargó una factura", "comunidad_factura_imputada": "Imputó una factura",
     "comunidad_interes_configurado": "Cambió los intereses por mora", "comunidad_plan_pago_creado": "Creó un plan de pago",
     "comunidad_plan_pago_anulado": "Anuló un plan de pago",
+    "comunidad_fondo_registrado": "Cargó un movimiento del fondo de reserva", "comunidad_fondo_anulado": "Anuló un movimiento del fondo de reserva",
     "comunidad_alta_personal": "Dio de alta a un empleado", "comunidad_baja_personal": "Dio de baja a un empleado",
     "comunidad_novedad_personal": "Cargó una novedad de personal",
     "comunidad_crear": "Creó una comunidad", "comunidad_unidades": "Cargó unidades", "comunidad_personas": "Cargó personas",
@@ -51,7 +52,7 @@ ACCIONES = {
 DINERO = {"comunidad_liquidacion_abierta", "comunidad_gasto_agregado", "comunidad_gasto_quitado", "comunidad_liquidacion_emitida",
           "comunidad_pago_registrado", "comunidad_pago_anulado", "comunidad_saldos_iniciales", "comunidad_conciliacion_confirmada",
           "comunidad_factura_cargada", "comunidad_factura_imputada", "comunidad_interes_configurado",
-          "comunidad_plan_pago_creado", "comunidad_plan_pago_anulado"}
+          "comunidad_plan_pago_creado", "comunidad_plan_pago_anulado", "comunidad_fondo_registrado", "comunidad_fondo_anulado"}
 
 
 def _accion(evento: str) -> str:

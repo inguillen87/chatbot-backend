@@ -107,7 +107,7 @@ _OPERATOR_GUIDANCE = {
     'messages': {
         'pending_window': 'La solicitud tiene un plazo fijo. Si vence antes de activar la vinculación, hay que revocarla y volver a pedirla.',
         'expired_action': 'Revocá la solicitud vencida y volvé a pedir la dirección para iniciar un plazo nuevo. Hasta entonces la dirección no se publica.',
-        'active_expiry': 'La vinculación activa deja de publicarse al vencer su vigencia. Un subdominio de la plataforma dura 90 días y un dominio propio, 7. Todavía no hay renovación: después hay que revocarla, pedirla de nuevo y verificarla otra vez.',
+        'active_expiry': 'La vinculación activa se renueva sola todos los días mientras la dirección siga respondiendo por HTTPS y, si es un dominio propio, el registro TXT siga publicado. Si se borra ese TXT, la dirección deja de publicarse dentro de los 7 días siguientes.',
     },
     'blocking': {
         'provider_routes_unavailable': {

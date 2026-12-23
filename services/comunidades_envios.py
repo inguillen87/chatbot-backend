@@ -27,6 +27,8 @@ REGLAS = {
     # Loaded by the administration on someone's behalf: the person hears about it. What a neighbour
     # does in the chat is answered in the chat and queues nothing.
     "reclamo_recibido": {"plantilla": "com_reclamo_recibido", "a": "unidad"},
+    "reclamo_actualizado": {"plantilla": "com_reclamo_actualizado", "a": "unidad"},
+    "reclamo_resuelto": {"plantilla": "com_reclamo_resuelto", "a": "unidad"},
     "reserva_confirmada": {"plantilla": "com_reserva_confirmada", "a": "unidad"},
     "sancion_notificada": {"plantilla": "com_sancion_notificada", "a": "unidad"},
     # Only when the vote has a last day (the message says it), and only to who votes: owners.
@@ -72,6 +74,12 @@ def _valores(evento: str, comunidad: Comunidad, datos: dict) -> tuple[list[str],
         if not reclamo.get("unidad") or not reclamo.get("asunto") or not reclamo.get("nro_ticket"):
             return None
         return [reclamo["asunto"], str(reclamo["nro_ticket"])], None, f"reclamo:{reclamo['ticket_id']}"
+    if evento in ("reclamo_actualizado", "reclamo_resuelto"):
+        reclamo = datos["reclamo"]
+        numero, clave = str(reclamo["nro_ticket"]), f"reclamo:{reclamo['ticket_id']}:{reclamo['paso']}"
+        if evento == "reclamo_resuelto":
+            return [numero, reclamo["asunto"]], reclamo["unidad_id"], clave
+        return [numero, reclamo["estado"], reclamo["asunto"]], reclamo["unidad_id"], clave
     if evento == "reserva_confirmada":
         reserva = datos["reserva"]
         if not reserva.get("espacio") or not reserva.get("unidad") or reserva.get("estado") not in (None, "confirmada"):
@@ -178,6 +186,45 @@ def por_evento(session, evento: str, tenant_id: int, comunidad_id: int, datos: d
             return nuevos
     except Exception:
         return 0
+
+
+def por_reclamo(session, ticket, paso) -> int:
+    """The state of a community claim changed in the inbox: the person who made it hears about it.
+
+    Only for claims that belong to a community and carry no phone or email of their own: those already
+    get the platform's notice, and nobody should be told twice. ``paso`` makes each change unique."""
+    from models_comunidades import ComunidadReclamo
+    from services.comunidades_operacion import CERRADOS
+    if str(getattr(ticket, "telefono", None) or "").strip() or str(getattr(ticket, "email", None) or "").strip():
+        return 0
+    fila = session.scalar(select(ComunidadReclamo).where(ComunidadReclamo.ticket_id == ticket.id,
+                                                         ComunidadReclamo.tenant_id == ticket.tenant_id))
+    if fila is None or fila.unidad_id is None or not ticket.nro_ticket:
+        return 0
+    estado = str(ticket.estado or "").strip().lower()
+    datos = {"reclamo": {"ticket_id": ticket.id, "nro_ticket": ticket.nro_ticket, "asunto": ticket.asunto or "tu reclamo",
+                         "estado": estado.replace("_", " ").capitalize(), "unidad_id": fila.unidad_id, "paso": paso}}
+    return por_evento(session, "reclamo_resuelto" if estado in CERRADOS else "reclamo_actualizado",
+                      fila.tenant_id, fila.comunidad_id, datos)
+
+
+def despachar_todo(session, app_config, *, post=None, limite: int = 60) -> dict:
+    """The waiting notices of every organization that has a number. Each one commits on its own."""
+    total = {"organizaciones": 0, "enviados": 0, "fallidos": 0, "en_espera": 0}
+    tenants = session.scalars(select(ComunidadEnvio.tenant_id).where(ComunidadEnvio.estado == "pendiente").distinct()).all()
+    for tenant_id in tenants[:50]:
+        try:
+            if not hay_linea(session, tenant_id):
+                continue
+            hecho = despachar(session, tenant_id, app_config, post=post, limite=limite, espera=5)
+            session.commit()
+        except Exception:
+            session.rollback()
+            continue
+        total["organizaciones"] += 1
+        for clave in ("enviados", "fallidos", "en_espera"):
+            total[clave] += hecho[clave]
+    return total
 
 
 def valores_unidad(evento: str, datos: dict) -> str:

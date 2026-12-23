@@ -688,3 +688,25 @@ def address_renewal():
     return _json_no_store({"contract_version": "internal.maintenance_cron.v1", "executed": True,
                            "job": "address_renewal", "status": "attention" if pending else "completed",
                            "addresses": report}, 503 if pending else 200)
+
+
+@internal_cron_bp.get("/community-notices")
+@cutover_writer_view
+def community_notices():
+    """Send the WhatsApp notices of the communities that are still waiting."""
+    gate_response = _maintenance_gate()
+    if gate_response is not None:
+        return gate_response
+    if request.method == "HEAD":
+        return _json_no_store({}, 204)
+    try:
+        from models import db
+        from services.comunidades_envios import despachar_todo
+
+        report = despachar_todo(db.session, current_app.config)
+    except Exception as exc:
+        current_app.logger.error("community_notices_failed error_type=%s", type(exc).__name__)
+        return _json_no_store({"contract_version": "internal.maintenance_cron.v1", "executed": True,
+                               "job": "community_notices", "status": "failed"}, 503)
+    return _json_no_store({"contract_version": "internal.maintenance_cron.v1", "executed": True,
+                           "job": "community_notices", "status": "completed", **report}, 200)

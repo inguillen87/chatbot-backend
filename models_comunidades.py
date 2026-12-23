@@ -817,3 +817,25 @@ class ComunidadNovedadPersonal(db.Model):
 
 
 TABLES = (*TABLES, ComunidadEmpleado.__table__, ComunidadNovedadPersonal.__table__)
+
+
+class ComunidadFondoMovimiento(db.Model):
+    """What the monthly settlements do not say about the reserve fund: what it held at the start and what was spent."""
+    __tablename__ = "com_fondo_movimientos"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenant_profile.id"), nullable=False)
+    comunidad_id = db.Column(db.Integer, db.ForeignKey("com_comunidades.id"), nullable=False)
+    tipo = db.Column(db.String(20), nullable=False)  # saldo_inicial | uso
+    fecha = db.Column(db.Date, nullable=False)
+    concepto = db.Column(db.String(200), nullable=False)
+    comprobante = db.Column(db.String(80), nullable=True)
+    importe = db.Column(db.Numeric(14, 2), nullable=False)
+    estado = db.Column(db.String(20), nullable=False, default="registrado")
+    registrado_por = db.Column(db.Integer, nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+
+    __table_args__ = (Index("ix_com_fondo_mov_tenant_comunidad", "tenant_id", "comunidad_id"),)
+
+
+TABLES = (*TABLES, ComunidadFondoMovimiento.__table__)
