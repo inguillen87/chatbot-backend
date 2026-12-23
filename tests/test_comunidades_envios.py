@@ -171,3 +171,31 @@ def test_lo_que_la_administracion_carga_por_alguien_le_avisa_a_esa_unidad(panel)
     assert envios.por_evento(db.session, "reclamo_recibido", panel.t.id, panel.mirador, datos) == 0
     ultimo = ComunidadEnvio.query.order_by(ComunidadEnvio.id.desc()).first()
     assert (ultimo.plantilla, ultimo.valores) == ("com_reclamo_recibido", ["Pérdida de agua en el palier", "1042"])
+
+
+def test_una_votacion_con_fecha_avisa_a_los_propietarios_y_deja_de_recibir_votos(panel):
+    from datetime import timedelta
+    from models_comunidades import ComunidadPersona, ComunidadVotacion
+    from services import comunidades_vida as vida
+    from services.comunidades import ComunidadError, hoy_local
+    import pytest
+    base = f"/api/v1/comunidades/{panel.mirador}/votaciones{panel.q}"
+    ComunidadPersona.query.filter_by(nombre="Caro Ejemplo").one().rol = "inquilino"
+    db.session.commit()
+    cierre = hoy_local() + timedelta(days=7)
+    sin_fecha = panel.client.post(base, headers=panel.auth, json={"pregunta": "¿Cambiamos el portero?"})
+    assert sin_fecha.status_code in (200, 201) and sin_fecha.get_json()["votacion"]["cierra_el"] is None
+    assert ComunidadEnvio.query.count() == 0          # the message names a last day: without one, nothing is sent
+    con_fecha = panel.client.post(base, headers=panel.auth, json={"pregunta": "¿Pintamos el frente en marzo?", "cierra_el": cierre.isoformat()})
+    assert con_fecha.status_code in (200, 201), con_fecha.get_json()
+    envio = ComunidadEnvio.query.one()               # Ana owns 3B; Caro rents 1A and does not vote
+    assert (envio.plantilla, envio.valores) == ("com_votacion_abierta", ["Edificio Mirador", "¿Pintamos el frente en marzo?", cierre.strftime("%d/%m")])
+    for malo in ((hoy_local() - timedelta(days=1)).isoformat(), (hoy_local() + timedelta(days=200)).isoformat(), "pronto"):
+        assert panel.client.post(base, headers=panel.auth, json={"pregunta": "¿Otra?", "cierra_el": malo}).status_code == 400
+    votacion = db.session.get(ComunidadVotacion, con_fecha.get_json()["votacion"]["id"])
+    assert vida.votar(db.session, panel.t.id, panel.mirador, votacion.id, {"unidad": "3B", "opcion": 0})["votacion"]["plazo_vencido"] is False
+    votacion.cierra_el = hoy_local() - timedelta(days=1)
+    db.session.flush()
+    with pytest.raises(ComunidadError) as fuera:
+        vida.votar(db.session, panel.t.id, panel.mirador, votacion.id, {"unidad": "3B", "opcion": 1})
+    assert fuera.value.code == "votacion_cerrada"

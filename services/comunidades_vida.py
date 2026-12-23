@@ -118,8 +118,16 @@ MAYORIAS = {"simple": "Mayoría simple", "dos_tercios": "Dos tercios de quienes 
 
 def abrir_votacion(session, tenant_id: int, comunidad_id: int, data: dict) -> dict:
     comunidad = _comunidad(session, tenant_id, comunidad_id)
-    if not isinstance(data, dict) or set(data) - {"pregunta", "opciones", "quorum_pct", "mayoria"}:
+    if not isinstance(data, dict) or set(data) - {"pregunta", "opciones", "quorum_pct", "mayoria", "cierra_el"}:
         raise ComunidadError("votacion_campo_invalido")
+    cierra_el = None
+    if data.get("cierra_el") not in (None, ""):
+        try:
+            cierra_el = date.fromisoformat(data["cierra_el"])
+        except (TypeError, ValueError):
+            raise ComunidadError("votacion_campo_invalido") from None
+        if not hoy_local() <= cierra_el <= hoy_local() + timedelta(days=90):
+            raise ComunidadError("votacion_cierre_invalido")
     quorum = data.get("quorum_pct")
     if quorum in (None, ""):
         quorum = None
@@ -146,7 +154,7 @@ def abrir_votacion(session, tenant_id: int, comunidad_id: int, data: dict) -> di
     if len({item.lower() for item in opciones}) != len(opciones):
         raise ComunidadError("votacion_campo_invalido")
     row = ComunidadVotacion(tenant_id=tenant_id, comunidad_id=comunidad.id, pregunta=pregunta, opciones=opciones,
-                            quorum_pct=quorum, mayoria=mayoria)
+                            quorum_pct=quorum, mayoria=mayoria, cierra_el=cierra_el)
     session.add(row)
     session.flush()
     return {"votacion": _resultado(session, tenant_id, row)}
@@ -164,7 +172,7 @@ def _votacion(session, tenant_id, comunidad_id, votacion_id, *, bloquear=False):
 def votar(session, tenant_id: int, comunidad_id: int, votacion_id: int, data: dict, *, origen="panel") -> dict:
     """One vote per unit; voting again while the vote is open replaces the unit's earlier choice."""
     votacion = _votacion(session, tenant_id, comunidad_id, votacion_id, bloquear=True)
-    if votacion.estado != "abierta":
+    if votacion.estado != "abierta" or (votacion.cierra_el is not None and hoy_local() > votacion.cierra_el):
         raise ComunidadError("votacion_cerrada", 409)
     if not isinstance(data, dict) or set(data) - {"unidad", "unidad_id", "opcion"}:
         raise ComunidadError("votacion_campo_invalido")
@@ -220,6 +228,8 @@ def _resultado(session, tenant_id, votacion) -> dict:
             ganadora = votacion.opciones[primera[0]] if 0 <= primera[0] < len(votacion.opciones) else None
         aprobada = bool(ganadora) and quorum_alcanzado
     return {"id": votacion.id, "pregunta": votacion.pregunta, "estado": votacion.estado,
+            "cierra_el": votacion.cierra_el.isoformat() if votacion.cierra_el else None,
+            "plazo_vencido": bool(votacion.estado == "abierta" and votacion.cierra_el and hoy_local() > votacion.cierra_el),
             "quorum_pct": None if quorum is None else str(quorum), "quorum_alcanzado": quorum_alcanzado,
             "mayoria": mayoria, "mayoria_texto": MAYORIAS.get(mayoria, mayoria),
             "ganadora": ganadora, "resultado_valido": aprobada,

@@ -713,7 +713,8 @@ def cancelar_reserva(current_user, comunidad_id, reserva_id, actor_principal=Non
 @token_requerido
 def abrir_votacion(current_user, comunidad_id, actor_principal=None):
     from services import comunidades_vida as vida
-    return _vida(current_user, actor_principal, lambda t: vida.abrir_votacion(db.session, t, comunidad_id, _body()))
+    return _vida(current_user, actor_principal, lambda t: _avisando(
+        "votacion_abierta", t, comunidad_id, vida.abrir_votacion(db.session, t, comunidad_id, _body())))
 
 
 @comunidades_bp.post("/<int:comunidad_id>/votaciones/<int:votacion_id>/votos")
