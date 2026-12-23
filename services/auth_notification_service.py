@@ -134,6 +134,16 @@ def send_verification_email(user: User, *, reason: str = "signup") -> bool:
         return False
 
 
+def access_link_mail_ready() -> bool:
+    """True when this server can send mail by itself (credentials, or a relay declared open)."""
+
+    from services.email_service import _smtp_auth_required
+    settings = _smtp_settings()
+    if not settings["host"]:
+        return False
+    return bool(settings["user"] and settings["password"]) or not _smtp_auth_required(default=True)
+
+
 def send_access_link_email(user: User, token: str, *, organization: str, minutes: int) -> bool:
     """Email a one-time link so the person chooses their own password. Nobody at support sees
     the link: it goes straight to the mailbox. Never logs the token. False when SMTP is not set."""

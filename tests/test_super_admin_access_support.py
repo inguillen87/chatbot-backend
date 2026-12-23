@@ -106,6 +106,7 @@ def test_real_mailbox_then_the_link_goes_by_email_and_support_never_sees_it(clie
         sent.update(to=user.email, token=token, organization=organization, minutes=minutes)
         return True
     monkeypatch.setattr("services.auth_notification_service.send_access_link_email", fake_send)
+    monkeypatch.setattr("services.auth_notification_service.access_link_mail_ready", lambda: True)
     mailed = client.post(f"{base}/send-link", headers=headers)
     assert mailed.status_code == 200, mailed.json
     assert mailed.json["sent"] is True and "token" not in mailed.json and sent["token"] not in str(mailed.json)
@@ -116,7 +117,40 @@ def test_real_mailbox_then_the_link_goes_by_email_and_support_never_sees_it(clie
     assert owner.check_password("ClaveElegida2026")
     # Without a mail service the answer says so instead of pretending.
     monkeypatch.setattr("services.auth_notification_service.send_access_link_email", lambda *a, **k: False)
+    monkeypatch.setattr("services.clerk_invitations.invite", lambda email: "unavailable")
     assert client.post(f"{base}/send-link", headers=headers).status_code == 503
+    # No mail password on the server: the sign-in provider sends the invitation, and no reset token is made.
+    monkeypatch.setattr("services.auth_notification_service.access_link_mail_ready", lambda: False)
+    invited = []
+    monkeypatch.setattr("services.clerk_invitations.invite", lambda email: invited.append(email) or "sent")
+    by_invitation = client.post(f"{base}/send-link", headers=headers)
+    assert by_invitation.status_code == 200 and by_invitation.json["via"] == "invitation" and by_invitation.json["expires_in_days"] == 7
+    assert invited == ["persona.real@example.com"]
+    monkeypatch.setattr("services.clerk_invitations.invite", lambda email: "already_registered")
+    known = client.post(f"{base}/send-link", headers=headers)
+    assert known.status_code == 409 and known.json["reason_code"] == "access_already_registered" and known.json["login_url"].endswith("/login")
+
+
+def test_the_provider_invitation_asks_only_when_the_person_is_new(app, monkeypatch):
+    from services import clerk_invitations as inv
+    calls = []
+
+    class Answer:
+        def __init__(self, status, body): self.status_code, self._body = status, body
+        def json(self): return self._body
+    people = {"value": []}
+    monkeypatch.setattr(inv.requests, "get", lambda url, **k: calls.append(("get", url, k["params"]["email_address"])) or Answer(200, people["value"]))
+    monkeypatch.setattr(inv.requests, "post", lambda url, **k: calls.append(("post", url, k["json"])) or Answer(200, {"id": "inv_1"}))
+    monkeypatch.setenv("CLERK_SECRET_KEY", "synthetic")
+    monkeypatch.setattr("services.clerk_auth_service.clerk_enabled", lambda: True)
+    with app.app_context():
+        assert inv.invite(" Nueva@Example.com ") == "sent"
+        assert calls[0][2] == "nueva@example.com" and calls[1][2]["notify"] is True and calls[1][2]["redirect_url"].endswith("/login")
+        people["value"] = [{"id": "user_1"}]
+        calls.clear()
+        assert inv.invite("nueva@example.com") == "already_registered" and [c[0] for c in calls] == ["get"]
+        monkeypatch.delenv("CLERK_SECRET_KEY")
+        assert inv.invite("nueva@example.com") == "unavailable"
 
 
 def test_a_placeholder_address_is_not_mailed(client):
