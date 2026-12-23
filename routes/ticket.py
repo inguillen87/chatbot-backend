@@ -4203,6 +4203,16 @@ def cambiar_estado_ticket(current_user: User, tipo: str, ticket_id: int):
     except Exception:
         db.session.rollback()
         raise
+    if tipo == "municipio":
+        # A claim of a community: whoever made it hears the news from their administration.
+        # In its own transaction, once the change is saved: it can never undo or hide it.
+        try:
+            from services.comunidades_envios import por_reclamo
+            if por_reclamo(db.session, ticket_obj, comentario_estado.id):
+                db.session.commit()
+        except Exception as error:
+            db.session.rollback()
+            current_app.logger.warning("community_claim_notice_failed error_type=%s", type(error).__name__)
     if closure_whatsapp_owned:
         try:
             from services.domain_effect_worker import enqueue_domain_effect_dispatch

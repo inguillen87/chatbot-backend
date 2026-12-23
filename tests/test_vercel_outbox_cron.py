@@ -726,6 +726,10 @@ def test_vercel_config_declares_bounded_internal_crons():
             "path": "/api/internal/cron/address-renewal",
             "schedule": "37 9 * * *",
         },
+        {
+            "path": "/api/internal/cron/community-notices",
+            "schedule": "*/10 11-23 * * *",
+        },
     ]
 
 

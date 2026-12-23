@@ -16,6 +16,7 @@ from models_comunidades import (ComunidadFactura, ComunidadGasto, ComunidadLiqui
                                 ComunidadProveedor, ComunidadUnidad)
 from services.comunidades import ComunidadError, _comunidad
 from services.comunidades_expensas import APERTURA, _m
+from services.comunidades_fondo import fondo as _fondo
 
 _MES = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 FONDO = "fondo_de_reserva"
@@ -88,4 +89,4 @@ def libro(session, tenant_id: int, comunidad_id: int, *, desde=None, hasta=None)
             "totales": {"ingresos": _m(ingresos), "egresos": _m(egresos), "resultado": _m(ingresos - egresos),
                         "egresos_con_comprobante": sum(1 for f in egresos_filas if f["comprobante"] or f["comprobante_url"] or f["archivo"]),
                         "egresos_cantidad": len(egresos_filas)},
-            "fondo_de_reserva": evolucion}
+            "fondo_de_reserva": evolucion, "fondo": _fondo(session, tenant_id, comunidad_id)}

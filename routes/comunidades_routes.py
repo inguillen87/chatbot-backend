@@ -460,6 +460,22 @@ def novedad_personal(current_user, comunidad_id, actor_principal=None):
     return _run(lambda: staff.novedad(db.session, tenant_id, comunidad_id, _body(), autor_id=autor), commit=True)
 
 
+@comunidades_bp.post("/<int:comunidad_id>/fondo")
+@token_requerido
+def registrar_fondo(current_user, comunidad_id, actor_principal=None):
+    from services import comunidades_fondo
+    return _dinero(current_user, actor_principal, "comunidad_fondo_registrado", lambda tenant_id, actor:
+                   comunidades_fondo.registrar(db.session, tenant_id, comunidad_id, _body(), autor_id=actor))
+
+
+@comunidades_bp.post("/<int:comunidad_id>/fondo/<int:movimiento_id>/anular")
+@token_requerido
+def anular_fondo(current_user, comunidad_id, movimiento_id, actor_principal=None):
+    from services import comunidades_fondo
+    return _dinero(current_user, actor_principal, "comunidad_fondo_anulado", lambda tenant_id, actor:
+                   comunidades_fondo.anular(db.session, tenant_id, comunidad_id, movimiento_id))
+
+
 @comunidades_bp.get("/<int:comunidad_id>/libro")
 @token_requerido
 def ver_libro(current_user, comunidad_id, actor_principal=None):
