@@ -662,11 +662,19 @@ def public_voice_sweep():
                            "executed": True, "closed": closed, "status": "ok"}, 200)
 
 
+def _credential_gate():
+    """Only the cron credential. These jobs delete nothing, so they do not wait for the
+    maintenance switch, which also turns on the data retention purges."""
+    if _has_valid_cron_authorization():
+        return None
+    return _json_no_store({"contract_version": "internal.cron.authorization.v1", "status": "unauthorized"}, 401)
+
+
 @internal_cron_bp.get("/address-renewal")
 @cutover_writer_view
 def address_renewal():
     """Renew the organizations' own addresses before their term ends."""
-    gate_response = _maintenance_gate()
+    gate_response = _credential_gate()
     if gate_response is not None:
         return gate_response
     if request.method == "HEAD":
@@ -694,7 +702,7 @@ def address_renewal():
 @cutover_writer_view
 def community_notices():
     """Send the WhatsApp notices of the communities that are still waiting."""
-    gate_response = _maintenance_gate()
+    gate_response = _credential_gate()
     if gate_response is not None:
         return gate_response
     if request.method == "HEAD":
