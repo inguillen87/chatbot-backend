@@ -142,3 +142,32 @@ def test_con_numero_el_aviso_sale_apenas_ocurre(panel, monkeypatch):
     r = panel.client.post(f"/api/v1/comunidades/{panel.mirador}/encomiendas{panel.q}", json={"unidad": "3B", "descripcion": "caja"}, headers=panel.auth)
     assert r.status_code in (200, 201)
     assert sorted(f.estado for f in ComunidadEnvio.query.all()) == ["enviado", "fallido"]
+
+
+def test_lo_que_la_administracion_carga_por_alguien_le_avisa_a_esa_unidad(panel):
+    from datetime import timedelta
+    from services import comunidades_vida as vida
+    from services.comunidades import hoy_local
+    base = f"/api/v1/comunidades/{panel.mirador}"
+    espacio = vida.crear_espacio(db.session, panel.t.id, panel.mirador, {"nombre": "Parrilla"})["espacio"]["id"]
+    db.session.commit()
+    dia = hoy_local() + timedelta(days=3)
+    r = panel.client.post(f"{base}/reservas{panel.q}", headers=panel.auth,
+                          json={"espacio_id": espacio, "unidad": "3B", "fecha": dia.isoformat(), "turno": "noche"})
+    assert r.status_code in (200, 201), r.get_json()
+    s = panel.client.post(f"{base}/sanciones{panel.q}", headers=panel.auth,
+                          json={"unidad": "1A", "tipo": "multa", "motivo": "Ruidos molestos después de las 23", "importe": "15000"})
+    assert s.status_code in (200, 201), s.get_json()
+    por_plantilla = {f.plantilla: f.valores for f in ComunidadEnvio.query.all()}
+    assert por_plantilla["com_reserva_confirmada"] == ["Parrilla", f"{envios.DIAS[dia.weekday()]} {dia.strftime('%d/%m')}", "noche", "3B"]
+    assert por_plantilla["com_sancion_notificada"] == ["Edificio Mirador", "cargo por multa", "1A", "Ruidos molestos después de las 23"]
+    # Each went to the unit's own people only (Ana in 3B, Caro in 1A).
+    assert ComunidadEnvio.query.count() == 2
+    # A claim with no unit has nobody to tell; with a unit, its people hear the number.
+    datos = {"reclamo": {"ticket_id": 77, "nro_ticket": 1042, "asunto": "Pérdida de agua en el palier", "unidad": None}}
+    assert envios.por_evento(db.session, "reclamo_recibido", panel.t.id, panel.mirador, datos) == 0
+    datos["reclamo"]["unidad"] = "3B"
+    assert envios.por_evento(db.session, "reclamo_recibido", panel.t.id, panel.mirador, datos) == 1
+    assert envios.por_evento(db.session, "reclamo_recibido", panel.t.id, panel.mirador, datos) == 0
+    ultimo = ComunidadEnvio.query.order_by(ComunidadEnvio.id.desc()).first()
+    assert (ultimo.plantilla, ultimo.valores) == ("com_reclamo_recibido", ["Pérdida de agua en el palier", "1042"])

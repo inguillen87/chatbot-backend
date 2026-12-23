@@ -312,7 +312,15 @@ def crear_reclamo(current_user, comunidad_id, actor_principal=None):
     tenant_id, denied = _context(current_user, actor_principal, write=False)
     if denied:
         return denied
-    return _run(lambda: operacion.registrar_reclamo(db.session, tenant_id, comunidad_id, _body()), commit=True)
+    pedido = _body()
+
+    def registrar():
+        hecho = operacion.registrar_reclamo(db.session, tenant_id, comunidad_id, pedido)
+        if isinstance(pedido, dict) and pedido.get("origen", "panel") == "panel":
+            _avisando("reclamo_recibido", tenant_id, comunidad_id,
+                      {"reclamo": {**hecho["reclamo"], "asunto": pedido.get("asunto"), "unidad": pedido.get("unidad")}})
+        return hecho
+    return _run(registrar, commit=True)
 
 
 @comunidades_bp.get("/<int:comunidad_id>/avisos")
@@ -690,7 +698,8 @@ def crear_espacio(current_user, comunidad_id, actor_principal=None):
 @token_requerido
 def crear_reserva(current_user, comunidad_id, actor_principal=None):
     from services import comunidades_vida as vida
-    return _vida(current_user, actor_principal, lambda t: vida.reservar(db.session, t, comunidad_id, _body()), write=False)
+    return _vida(current_user, actor_principal, lambda t: _avisando(
+        "reserva_confirmada", t, comunidad_id, vida.reservar(db.session, t, comunidad_id, _body())), write=False)
 
 
 @comunidades_bp.post("/<int:comunidad_id>/reservas/<int:reserva_id>/cancelar")
@@ -1221,7 +1230,8 @@ def ver_transparencia(current_user, comunidad_id, actor_principal=None):
 def crear_sancion(current_user, comunidad_id, actor_principal=None):
     from services import comunidades_transparencia as transparencia
     autor = getattr(actor_principal or current_user, "id", None)
-    return _vida(current_user, actor_principal, lambda t: transparencia.registrar_sancion(db.session, t, comunidad_id, _body(), autor_id=autor))
+    return _vida(current_user, actor_principal, lambda t: _avisando(
+        "sancion_notificada", t, comunidad_id, transparencia.registrar_sancion(db.session, t, comunidad_id, _body(), autor_id=autor)))
 
 
 @comunidades_bp.post("/<int:comunidad_id>/sanciones/<int:sancion_id>/anular")
