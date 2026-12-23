@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import unicodedata
 
-from flask import current_app
+from flask import current_app, g
 
 from models import TenantProfile
 from services import marketplace_whatsapp_flow as market
@@ -60,6 +60,8 @@ def flow_id():
 
 
 def store_tenant():
+    if getattr(g, "tdf_live_number", False) is True:
+        return None  # the shop is a demonstration of the test number, never of an institution's own
     slug = current_app.config.get(TENANT_KEY)
     if not flow_id() or not isinstance(slug, str) or not slug.strip():
         return None

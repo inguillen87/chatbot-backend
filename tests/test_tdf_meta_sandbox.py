@@ -1018,7 +1018,7 @@ def test_interactive_and_location_are_normalized_without_operational_mutation(en
     assert all(row.payload is None for row in db.session.query(MessagingEventLedger))
     process(document(mid="wamid.foreignaction", content={"type": "interactive",
         "interactive": {"type": "button_reply", "button_reply": {"id": "crear_reclamo"}}}), post=post)
-    assert "no corresponde" in sent[-1]
+    assert "no está en este menú" in sent[-1]
 
 
 @pytest.mark.parametrize("latitude,longitude", [(91, 0), (0, 181), (True, 0), ("0", 0), (float("nan"), 0)])
@@ -1465,7 +1465,7 @@ def test_operational_command_in_the_pilot_answers_without_failing_the_delivery(e
 
     result = process(document(mid="wamid.claim", content={"type": "text", "text": {"body": "iniciar un reclamo"}}), post=post)
     assert result["accepted"] == 1
-    assert "no corresponde al menú de esta prueba" in sent_body(sent[-1])
+    assert "no está en este menú" in sent_body(sent[-1])
     assert "Escribí MENÚ" in sent_body(sent[-1])
 
 

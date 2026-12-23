@@ -23,18 +23,29 @@ POST_DENIAL_REASONS = frozenset({
 })
 
 
-def _for_other_numbers(raw):
-    """True when every message in the batch is for a number other than the TDF test number."""
+def _numbers(raw):
     try:
         document = json.loads(raw)
         numbers = {
             ((change.get("value") or {}).get("metadata") or {}).get("phone_number_id")
             for entry in document.get("entry") or [] for change in entry.get("changes") or []
         }
+        numbers.discard(None)
+        return numbers
     except (ValueError, TypeError, AttributeError):
-        return False
-    numbers.discard(None)
+        return set()
+
+
+def _for_other_numbers(raw):
+    """True when every message in the batch is for a number other than the TDF test number."""
+    numbers = _numbers(raw)
     return bool(numbers) and pilot.TEST_PHONE not in numbers
+
+
+def _for_live_number(raw):
+    """True when the whole batch is for the organization's own real number, and it is switched on."""
+    live = pilot.live_number(current_app.config)
+    return live is not None and _numbers(raw) == {live[1]}
 
 
 def _log_post_denial(reason):
@@ -92,6 +103,8 @@ def callback():
         raw = request.stream.read(MAX_BODY_BYTES + 1)
         if len(raw) > MAX_BODY_BYTES:
             raise pilot.PilotError("tdf_meta_body_too_large", 413)
+        if _for_live_number(raw):
+            return jsonify(pilot.process(raw, request.headers.get("X-Hub-Signature-256", ""), live=True)), 200
         if _for_other_numbers(raw):
             # Meta has one callback URL per app: messages to the app's other numbers (Junín,
             # Inmovar) arrive here too. They go to the production pipeline, never to the TDF pilot.
