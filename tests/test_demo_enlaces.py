@@ -65,6 +65,7 @@ def test_someone_asks_to_be_called_and_their_data_goes_when_done(client):
     from extensions import limiter
     from models_demo import DemoContacto
     headers = _headers()
+    limiter.reset()
     publico = client.application.test_client()
     pedir = lambda cuerpo: publico.post("/api/public/demo-contactos", json=cuerpo)  # noqa: E731
     bueno = {"nombre": " Laura <i>Demo</i> ", "telefono": "+54 9 (261) 555-0101", "sector": "comercios", "demo": "Tienda Demo"}
