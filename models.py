@@ -5814,6 +5814,7 @@ class TenantWidgetConfig(db.Model, TimestampMixin):
         }
 from models_analytics_k import AIUsageLog, TenantBudget, CostRollupHourly, CostRollupDaily
 from models_comunidades import Comunidad, ComunidadUnidad, ComunidadPersona  # noqa: F401
+from models_demo import DemoEnlace  # noqa: F401
 from models_education import (
     School,
     Campus,
