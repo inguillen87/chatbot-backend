@@ -20,3 +20,29 @@ class DemoEnlace(db.Model):
     contactos = db.Column(db.Integer, nullable=False, default=0)
     ultima_apertura = db.Column(db.DateTime(timezone=True), nullable=True)
     estado = db.Column(db.String(12), nullable=False, default="activo")
+
+
+class DemoUso(db.Model):
+    """How many times each demo was opened, tried and led to a contact, per day. Totals only."""
+    __tablename__ = "demo_uso"
+
+    id = db.Column(db.Integer, primary_key=True)
+    dia = db.Column(db.Date, nullable=False)
+    sector = db.Column(db.String(20), nullable=False)
+    aperturas = db.Column(db.Integer, nullable=False, default=0)
+    pruebas = db.Column(db.Integer, nullable=False, default=0)
+    contactos = db.Column(db.Integer, nullable=False, default=0)
+
+    __table_args__ = (db.UniqueConstraint("dia", "sector", name="uq_demo_uso_dia_sector"),)
+
+
+class DemoContacto(db.Model):
+    """Someone asked to be called after a demo. Only what they typed for that purpose; deleted from the panel."""
+    __tablename__ = "demo_contactos"
+
+    id = db.Column(db.Integer, primary_key=True)
+    nombre = db.Column(db.String(80), nullable=False)
+    telefono = db.Column(db.String(20), nullable=False)
+    sector = db.Column(db.String(20), nullable=False)
+    demo = db.Column(db.String(80), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
