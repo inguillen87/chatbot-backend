@@ -142,10 +142,14 @@ def pedir_contacto(session, data):
         return {"recibido": True}  # asked twice: one call is enough
     if session.scalar(select(func.count(DemoContacto.id))) >= MAX_CONTACTOS:
         raise DemoEnlaceError("demo_contacto_lleno", 429)
+    # Several requests in a row ring the team's devices once.
+    reciente = session.scalar(select(func.max(DemoContacto.created_at)))
     session.add(DemoContacto(nombre=nombre, telefono=telefono, sector=data["sector"], demo=demo or None))
     contar_uso(session, data["sector"], "contacto")
     session.flush()
-    return {"recibido": True}
+    if reciente is not None and reciente.tzinfo is None:
+        reciente = reciente.replace(tzinfo=timezone.utc)
+    return {"recibido": True, "avisar": reciente is None or (datetime.now(timezone.utc) - reciente).total_seconds() > 60}
 
 
 def contactos(session):

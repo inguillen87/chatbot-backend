@@ -5,6 +5,7 @@ from cutover_writer_fence import cutover_writer_fence_enabled
 from extensions import limiter
 from models import db
 from services import demo_enlaces as service
+from services import plataforma_push as push
 from utils.admin_decorators import super_admin_required
 from utils.auth_helpers import token_requerido
 
@@ -88,4 +89,55 @@ def contar_uso(sector, accion):
 def pedir_contacto():
     if cutover_writer_fence_enabled(current_app.config):
         return jsonify({"reason_code": "demo_contacto_no_disponible"}), 503
-    return _run(lambda: service.pedir_contacto(db.session, request.get_json(silent=True)), 201)
+    try:
+        resultado = service.pedir_contacto(db.session, request.get_json(silent=True))
+        db.session.commit()
+    except service.DemoEnlaceError as error:
+        db.session.rollback()
+        return jsonify({"reason_code": error.code}), error.status
+    if resultado.pop("avisar", False):
+        try:  # the request is already saved: a notice that fails changes nothing for the visitor
+            push.avisar(db.session)
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+    return jsonify(resultado), 201
+
+
+def _push(action):
+    try:
+        result = action()
+        db.session.commit()
+        return jsonify(result), 200
+    except push.PushError as error:
+        db.session.rollback()
+        return jsonify({"reason_code": error.code}), error.status
+
+
+@demo_enlaces_bp.get("/api/admin/push")
+@token_requerido
+@super_admin_required
+def push_estado(current_user):
+    return _push(lambda: {"clave": push.clave_publica(), "dispositivos": push.dispositivos(db.session)})
+
+
+@demo_enlaces_bp.post("/api/admin/push")
+@token_requerido
+@super_admin_required
+def push_activar(current_user):
+    return _push(lambda: push.suscribir(db.session, (request.get_json(silent=True) or {}).get("endpoint"), user_id=getattr(current_user, "id", None)))
+
+
+@demo_enlaces_bp.post("/api/admin/push/baja")
+@token_requerido
+@super_admin_required
+def push_baja(current_user):
+    return _push(lambda: push.desuscribir(db.session, (request.get_json(silent=True) or {}).get("endpoint")))
+
+
+@demo_enlaces_bp.post("/api/admin/push/probar")
+@limiter.limit("6 per minute")
+@token_requerido
+@super_admin_required
+def push_probar(current_user):
+    return _push(lambda: {"entregados": push.avisar(db.session)})
