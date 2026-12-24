@@ -116,7 +116,7 @@ def record_question_outcomes(tenant_id, tenant_type, channel, outcomes):
         if cutover_writer_fence_enabled(current_app.config):
             return 0
         from services.analytics.ingestor import analytics_ingestor
-        stored = 0
+        stored, uncovered = 0, False
         for item in outcomes:
             payload = _payload(item)
             if payload is None:
@@ -124,6 +124,9 @@ def record_question_outcomes(tenant_id, tenant_type, channel, outcomes):
             if analytics_ingestor.track(tenant_id, EVENT_NAME, payload, channel=channel,
                                         tenant_type=tenant_type) is not None:
                 stored += 1
+                uncovered = uncovered or payload['outcome'] == 'uncovered'
+        if uncovered:
+            _ring_team(tenant_id)
         return stored
     except Exception:
         logger.warning('institutional_question_metric_not_recorded channel=%s', channel, exc_info=True)
@@ -133,6 +136,18 @@ def record_question_outcomes(tenant_id, tenant_type, channel, outcomes):
         except Exception:  # pragma: no cover - defensive
             pass
         return 0
+
+
+def _ring_team(tenant_id):
+    """Tell the team's devices when unanswered questions piled up. The count is already saved: this changes nothing else."""
+    from models import db
+    try:
+        from services import equipo_push
+        equipo_push.avisar_preguntas(db.session, tenant_id)
+        db.session.commit()
+    except Exception:
+        logger.warning('institutional_team_notice_failed', exc_info=True)
+        db.session.rollback()
 
 
 def record_answer_feedback(tenant_id, tenant_type, channel, revision, node_id, helpful):

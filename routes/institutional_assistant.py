@@ -129,6 +129,47 @@ def private_question_metrics(actor, slug):
     offset = _bounded_integer('utc_offset_minutes', 0, -MAX_UTC_OFFSET_MINUTES, MAX_UTC_OFFSET_MINUTES)
     return _reply(question_metrics(tenant, read_state(tenant), days=days, utc_offset_minutes=offset))
 
+def _team_notices(action):
+    from models import db
+    from services import plataforma_push
+    try:
+        result = action(db.session)
+        db.session.commit()
+        return _reply(result)
+    except plataforma_push.PushError as error:
+        db.session.rollback()
+        return _reply({'reason_code': error.code}, error.status)
+
+@institutional_assistant_bp.route('/api/admin/tenants/<slug>/institutional-assistant/notices', methods=['GET', 'POST'])
+@limiter.limit('30 per minute')
+@token_requerido
+@auth_sin_escrituras_implicitas
+def private_team_notices(actor, slug):
+    """This device rings when unanswered questions pile up: read the state or switch it on."""
+    from services import equipo_push
+    _origin()
+    tenant = _tenant(slug, actor)
+    if request.method == 'GET':
+        if request.content_length: raise ContentError('knowledge_command_invalid', 400)
+        return _team_notices(lambda session: equipo_push.estado(session, tenant.id))
+    command = _json()
+    return _team_notices(lambda session: equipo_push.suscribir(session, tenant.id, command, user_id=getattr(actor, 'id', None)))
+
+@institutional_assistant_bp.route('/api/admin/tenants/<slug>/institutional-assistant/notices/<action>', methods=['POST'])
+@limiter.limit('12 per minute')
+@token_requerido
+@auth_sin_escrituras_implicitas
+def private_team_notices_action(actor, slug, action):
+    from services import equipo_push
+    _origin()
+    tenant = _tenant(slug, actor)
+    if action in ('off', 'state'):
+        command = _json()
+        return _team_notices(lambda session: (equipo_push.desuscribir if action == 'off' else equipo_push.activo)(session, tenant.id, command))
+    if action == 'test':
+        return _team_notices(lambda session: equipo_push.probar(session, tenant))
+    raise ContentError('knowledge_command_invalid', 400)
+
 @institutional_assistant_bp.route('/api/admin/tenants/<slug>/institutional-assistant/whatsapp-flow', methods=['GET'])
 @limiter.limit('30 per minute')
 @token_requerido
