@@ -56,3 +56,20 @@ class PlataformaPush(db.Model):
     endpoint = db.Column(db.String(1000), nullable=False, unique=True)
     user_id = db.Column(db.Integer, nullable=True)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
+class EquipoPush(db.Model):
+    """A device of one institution's team that asked to be notified. What its browser gave to receive notices, nothing else."""
+    __tablename__ = "equipo_push"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, nullable=False, index=True)
+    endpoint = db.Column(db.String(1000), nullable=False)
+    # The browser's public key and shared secret for this subscription: only that browser can read a notice.
+    p256dh = db.Column(db.String(100), nullable=False)
+    auth = db.Column(db.String(40), nullable=False)
+    user_id = db.Column(db.Integer, nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    avisado_en = db.Column(db.DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (db.UniqueConstraint("tenant_id", "endpoint", name="uq_equipo_push_tenant_endpoint"),)
