@@ -1077,6 +1077,8 @@ def create_app(config_class=Config):
     app.register_blueprint(admin_tenant_bp)
     from routes.organization_addresses import organization_addresses_bp
     app.register_blueprint(organization_addresses_bp)
+    from routes.demo_enlaces import demo_enlaces_bp
+    app.register_blueprint(demo_enlaces_bp)
     app.register_blueprint(institutional_assistant_bp)
     app.register_blueprint(public_tenant_bp)
     app.register_blueprint(public_flow_runtime_bp)
