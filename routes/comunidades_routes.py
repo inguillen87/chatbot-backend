@@ -350,9 +350,11 @@ def crear_aviso(current_user, comunidad_id, actor_principal=None):
     if denied:
         return denied
     autor = getattr(actor_principal or current_user, "id", None)
-    return _run(lambda: _avisando("aviso_publicado", tenant_id, comunidad_id,
-                                  operacion.publicar_aviso(db.session, tenant_id, comunidad_id, _body(), autor_id=autor)),
-                commit=True)
+    def publicar():
+        resultado = operacion.publicar_aviso(db.session, tenant_id, comunidad_id, _body(), autor_id=autor)
+        # A scheduled notice tells nobody yet: its messages are queued when its moment comes.
+        return resultado if resultado["aviso"]["programado"] else _avisando("aviso_publicado", tenant_id, comunidad_id, resultado)
+    return _run(publicar, commit=True)
 
 
 @comunidades_bp.get("/<int:comunidad_id>/avisos/<int:aviso_id>/lecturas")

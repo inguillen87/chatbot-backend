@@ -710,8 +710,12 @@ def community_notices():
     try:
         from models import db
         from services.comunidades_envios import despachar_todo
+        from services.comunidades_operacion import avisar_programados
 
-        report = despachar_todo(db.session, current_app.config)
+        # Scheduled notices whose moment has come join the queue first, then everything waiting leaves.
+        programados = avisar_programados(db.session)
+        db.session.commit()
+        report = {**despachar_todo(db.session, current_app.config), "programados": programados}
     except Exception as exc:
         current_app.logger.error("community_notices_failed error_type=%s", type(exc).__name__)
         return _json_no_store({"contract_version": "internal.maintenance_cron.v1", "executed": True,

@@ -13,6 +13,7 @@ from decimal import Decimal
 from sqlalchemy import func, select
 
 from models import MunicipioTicket
+from services.comunidades_operacion import aviso_a_la_vista
 from models_comunidades import (Comunidad, ComunidadAviso, ComunidadEnlaceConsejo, ComunidadLiquidacion,
                                 ComunidadReclamo, ComunidadSancion, ComunidadUnidad)
 from services.comunidades import ComunidadError, _comunidad, _text, hoy_local
@@ -139,7 +140,7 @@ def vista_consejo(session, token) -> dict:
     abiertos = [{"asunto": a, "categoria": c, "dias_abierto": dias(f)} for a, c, e, f in tickets
                 if str(e or "").strip().lower() not in CERRADOS]
     avisos = session.scalars(select(ComunidadAviso).where(ComunidadAviso.tenant_id == tenant_id,
-        ComunidadAviso.comunidad_id == comunidad_id, ComunidadAviso.estado == "publicado",
+        ComunidadAviso.comunidad_id == comunidad_id, ComunidadAviso.estado == "publicado", aviso_a_la_vista(),
         ComunidadAviso.destinatarios == "todos")
         .order_by(ComunidadAviso.publicado_en.desc()).limit(5)).all()
     try:

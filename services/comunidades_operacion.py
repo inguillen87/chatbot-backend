@@ -5,6 +5,8 @@ community and unit each one belongs to. Every query is scoped by ``tenant_id``.
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 from sqlalchemy import func, select
 
 from models import MunicipioTicket, TenantProfile
@@ -177,10 +179,33 @@ def avisos_para(rol=None):
     return ComunidadAviso.destinatarios.in_(["todos", *(g for g, roles in ROLES_DE.items() if rol in roles)])
 
 
-def publicar_aviso(session, tenant_id: int, comunidad_id: int, data: dict, *, autor_id=None) -> dict:
+MAX_PROGRAMAR = timedelta(days=90)
+
+
+def aviso_a_la_vista(ahora=None):
+    """Neighbours see a notice once its moment has come: a scheduled one stays with the administration until then."""
+    return ComunidadAviso.publicado_en <= (ahora or datetime.now(timezone.utc))
+
+
+def _momento(valor, ahora):
+    """When a scheduled notice goes out: a moment with its time zone, a few minutes ahead at least, three months at most."""
+    if valor in (None, ""):
+        return None
+    try:
+        momento = datetime.fromisoformat(str(valor).strip().replace("Z", "+00:00"))
+    except ValueError:
+        raise ComunidadError("aviso_fecha_invalida") from None
+    if momento.tzinfo is None or not ahora + timedelta(minutes=2) <= momento <= ahora + MAX_PROGRAMAR:
+        raise ComunidadError("aviso_fecha_invalida")
+    return momento.astimezone(timezone.utc)
+
+
+def publicar_aviso(session, tenant_id: int, comunidad_id: int, data: dict, *, autor_id=None, ahora=None) -> dict:
     comunidad = _comunidad(session, tenant_id, comunidad_id)
-    if not isinstance(data, dict) or set(data) - {"titulo", "cuerpo", "destinatarios"}:
+    if not isinstance(data, dict) or set(data) - {"titulo", "cuerpo", "destinatarios", "programado_para"}:
         raise ComunidadError("aviso_campo_invalido")
+    ahora = ahora or datetime.now(timezone.utc)
+    momento = _momento(data.get("programado_para"), ahora)
     destinatarios = data.get("destinatarios", "todos")
     if destinatarios not in DESTINATARIOS:
         raise ComunidadError("aviso_campo_invalido")
@@ -192,10 +217,30 @@ def publicar_aviso(session, tenant_id: int, comunidad_id: int, data: dict, *, au
     except ComunidadError:
         raise ComunidadError("aviso_campo_invalido") from None
     row = ComunidadAviso(tenant_id=tenant_id, comunidad_id=comunidad.id, titulo=titulo, cuerpo=cuerpo.strip(), destinatarios=destinatarios,
-                         creado_por=autor_id if type(autor_id) is int else None)
+                         creado_por=autor_id if type(autor_id) is int else None, publicado_en=momento or ahora,
+                         avisar_pendiente=momento is not None)
     session.add(row)
     session.flush()
-    return {"aviso": _aviso(row)}
+    return {"aviso": _aviso(row, ahora)}
+
+
+def avisar_programados(session, *, ahora=None, limite: int = 200) -> int:
+    """The scheduled notices whose moment has come get their WhatsApp messages queued, once. Never raises."""
+    from services.comunidades_envios import por_evento
+    ahora = ahora or datetime.now(timezone.utc)
+    hechos = 0
+    try:
+        rows = session.scalars(select(ComunidadAviso).where(ComunidadAviso.avisar_pendiente.is_(True),
+            ComunidadAviso.publicado_en <= ahora).order_by(ComunidadAviso.publicado_en).limit(limite)).all()
+        for row in rows:
+            if row.estado == "publicado":
+                por_evento(session, "aviso_publicado", row.tenant_id, row.comunidad_id, {"aviso": _aviso(row, ahora)})
+                hechos += 1
+            row.avisar_pendiente = False
+        session.flush()
+    except Exception:
+        return hechos
+    return hechos
 
 
 def archivar_aviso(session, tenant_id: int, comunidad_id: int, aviso_id: int) -> dict:
@@ -237,7 +282,7 @@ def marcar_leidos(session, tenant_id: int, unidad_id: int, aviso_ids, *, canal: 
         return 0
     validos = set(session.scalars(select(ComunidadAviso.id).join(ComunidadUnidad,
         ComunidadUnidad.comunidad_id == ComunidadAviso.comunidad_id).where(
-        ComunidadAviso.id.in_(ids), ComunidadAviso.tenant_id == tenant_id, ComunidadUnidad.id == unidad_id,
+        ComunidadAviso.id.in_(ids), aviso_a_la_vista(), ComunidadAviso.tenant_id == tenant_id, ComunidadUnidad.id == unidad_id,
         ComunidadUnidad.tenant_id == tenant_id)))
     ya = set(session.scalars(select(ComunidadAvisoLectura.aviso_id).where(
         ComunidadAvisoLectura.unidad_id == unidad_id, ComunidadAvisoLectura.aviso_id.in_(validos or {-1}))))
@@ -264,9 +309,11 @@ def lecturas(session, tenant_id: int, comunidad_id: int, aviso_id: int) -> dict:
             "faltan": [codigo for uid, codigo in unidades if uid not in leyeron]}
 
 
-def _aviso(row) -> dict:
+def _aviso(row, ahora=None) -> dict:
     destinatarios = row.destinatarios or "todos"
+    publicado = row.publicado_en if row.publicado_en is None or row.publicado_en.tzinfo else row.publicado_en.replace(tzinfo=timezone.utc)
     return {"id": row.id, "titulo": row.titulo, "cuerpo": row.cuerpo, "estado": row.estado,
+            "programado": bool(publicado and publicado > (ahora or datetime.now(timezone.utc))),
             "destinatarios": destinatarios, "destinatarios_texto": DESTINATARIOS.get(destinatarios, destinatarios),
             "publicado_en": row.publicado_en.isoformat() if row.publicado_en else None}
 
@@ -287,7 +334,7 @@ def tablero(session, tenant_id: int) -> dict:
         func.count(func.distinct(ComunidadPersona.unidad_id))).where(ComunidadPersona.tenant_id == tenant_id,
         ComunidadPersona.estado == "activa", ComunidadPersona.unidad_id.isnot(None))
         .group_by(ComunidadPersona.comunidad_id)).all())
-    vigentes = por_comunidad(ComunidadAviso.id, ComunidadAviso.estado == "publicado")
+    vigentes = por_comunidad(ComunidadAviso.id, ComunidadAviso.estado == "publicado", aviso_a_la_vista())
     estados = session.execute(select(ComunidadReclamo.comunidad_id, MunicipioTicket.estado, func.count(MunicipioTicket.id))
         .join(MunicipioTicket, MunicipioTicket.id == ComunidadReclamo.ticket_id)
         .where(ComunidadReclamo.tenant_id == tenant_id, MunicipioTicket.tenant_id == tenant_id)

@@ -104,7 +104,10 @@ class ComunidadAviso(db.Model):
     # Who it is for: todos, propietarios or inquilinos. A segmented notice is shown only to a person of that role.
     destinatarios = db.Column(db.String(20), nullable=False, default="todos", server_default="todos")
     creado_por = db.Column(db.Integer, nullable=True)
+    # A scheduled notice carries its future moment here: until then no neighbour sees it.
     publicado_en = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
+    # True while a scheduled notice still owes its WhatsApp messages; the 10-minute job clears it.
+    avisar_pendiente = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_utc_now)
 
     __table_args__ = (Index("ix_com_avisos_tenant_comunidad_fecha", "tenant_id", "comunidad_id", "publicado_en"),)
