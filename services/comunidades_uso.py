@@ -22,6 +22,7 @@ from decimal import Decimal
 from sqlalchemy import select
 
 from models import MunicipioTicket
+from services.comunidades_operacion import aviso_a_la_vista
 from models_comunidades import (Comunidad, ComunidadAviso, ComunidadAvisoLectura, ComunidadCargo, ComunidadLiquidacion,
                                 ComunidadPago, ComunidadPublicacion, ComunidadReclamo, ComunidadUnidad, ComunidadVotacion,
                                 ComunidadVoto)
@@ -150,7 +151,7 @@ def uso(session, tenant_id: int, permitidas=None, *, hoy: date, comunidad_id: in
     # 4. Notices read: the latest six.
     avisos = []
     for a in session.scalars(select(ComunidadAviso).where(ComunidadAviso.tenant_id == tenant_id, ComunidadAviso.comunidad_id.in_(ids),
-            ComunidadAviso.estado == "publicado").order_by(ComunidadAviso.publicado_en.desc(), ComunidadAviso.id.desc()).limit(6)):
+            ComunidadAviso.estado == "publicado", aviso_a_la_vista()).order_by(ComunidadAviso.publicado_en.desc(), ComunidadAviso.id.desc()).limit(6)):
         base = unidades_por[a.comunidad_id]
         leidas = {u for u, in session.execute(select(ComunidadAvisoLectura.unidad_id).where(
             ComunidadAvisoLectura.tenant_id == tenant_id, ComunidadAvisoLectura.aviso_id == a.id))} & base

@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select
 
+from services.comunidades_operacion import aviso_a_la_vista
 from models_comunidades import ComunidadAviso, ComunidadOficio, ComunidadPublicacion, ComunidadVotacion
 from services.comunidades import hoy_local
 
@@ -37,7 +38,7 @@ def novedades(session, valor) -> dict:
     votos = [{"pregunta": r["pregunta"], "ganadora": r["ganadora"], "valida": r["resultado_valido"], "participacion_pct": r["participacion_pct"]}
              for r in (_resultado(session, t, v) for v in cerradas)]
     avisos = session.scalars(select(ComunidadAviso).where(ComunidadAviso.tenant_id == t, ComunidadAviso.comunidad_id == c,
-        ComunidadAviso.estado == "publicado", ComunidadAviso.destinatarios == "todos", ComunidadAviso.publicado_en >= datetime.now(timezone.utc) - timedelta(days=31))
+        ComunidadAviso.estado == "publicado", aviso_a_la_vista(), ComunidadAviso.destinatarios == "todos", ComunidadAviso.publicado_en >= datetime.now(timezone.utc) - timedelta(days=31))
         .order_by(ComunidadAviso.publicado_en.desc()).limit(5)).all()
     fila = next((f for f in tablero(session, t, {c}, hoy=hoy)["comunidades"]), None)
     mercado = session.scalar(select(func.count(ComunidadPublicacion.id)).where(ComunidadPublicacion.tenant_id == t,

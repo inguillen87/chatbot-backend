@@ -16,7 +16,7 @@ from models_comunidades import (Comunidad, ComunidadAviso, ComunidadCargo, Comun
                                 ComunidadReclamo, ComunidadUnidad)
 from services.comunidades import ComunidadError, hoy_local
 from services.comunidades_expensas import _comparacion, _m
-from services.comunidades_operacion import CERRADOS, avisos_para
+from services.comunidades_operacion import CERRADOS, aviso_a_la_vista, avisos_para
 
 MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
          "noviembre", "diciembre")
@@ -111,7 +111,7 @@ def vista(session, tenant_id: int, comunidad_id: int, unidad_id: int, *, hoy: da
         mensajes.append({"tipo": "expensa_explicada", "texto": "\n".join(lineas), "botones": []})
 
     avisos = session.scalars(select(ComunidadAviso).where(ComunidadAviso.tenant_id == tenant_id,
-        ComunidadAviso.comunidad_id == comunidad.id, ComunidadAviso.estado == "publicado", avisos_para(rol))
+        ComunidadAviso.comunidad_id == comunidad.id, ComunidadAviso.estado == "publicado", aviso_a_la_vista(), avisos_para(rol))
         .order_by(ComunidadAviso.publicado_en.desc()).limit(2)).all()
     for aviso in avisos:
         mensajes.append({"tipo": "aviso", "aviso_id": aviso.id, "texto": f"📣 {aviso.titulo}\n{aviso.cuerpo}", "botones": []})
