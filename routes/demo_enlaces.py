@@ -31,7 +31,7 @@ def _run(action, status=200):
 @token_requerido
 @super_admin_required
 def listar(current_user):
-    return _run(lambda: {"enlaces": service.listar(db.session)})
+    return _run(lambda: {"enlaces": service.listar(db.session), "uso": service.uso(db.session), "contactos": service.contactos(db.session)})
 
 
 @demo_enlaces_bp.post("/api/admin/demo-enlaces")
@@ -60,3 +60,32 @@ def contar(codigo, accion):
         db.session.rollback()
         current_app.logger.warning("demo_enlace_no_contado accion=%s", accion if accion in service.ACCIONES else "otra")
     return jsonify({"recibido": True}), 200
+
+
+@demo_enlaces_bp.post("/api/admin/demo-contactos/<int:contacto_id>/borrar")
+@token_requerido
+@super_admin_required
+def borrar_contacto(current_user, contacto_id):
+    return _run(lambda: service.borrar_contacto(db.session, contacto_id))
+
+
+@demo_enlaces_bp.post("/api/public/demo-uso/<sector>/<accion>")
+@limiter.limit("30 per minute")
+def contar_uso(sector, accion):
+    # A total per day and demo. No address, device or session is read or kept.
+    try:
+        if not cutover_writer_fence_enabled(current_app.config):
+            service.contar_uso(db.session, sector, accion)
+            db.session.commit()
+    except Exception:
+        db.session.rollback()
+        current_app.logger.warning("demo_uso_no_contado")
+    return jsonify({"recibido": True}), 200
+
+
+@demo_enlaces_bp.post("/api/public/demo-contactos")
+@limiter.limit("5 per minute; 20 per day")
+def pedir_contacto():
+    if cutover_writer_fence_enabled(current_app.config):
+        return jsonify({"reason_code": "demo_contacto_no_disponible"}), 503
+    return _run(lambda: service.pedir_contacto(db.session, request.get_json(silent=True)), 201)

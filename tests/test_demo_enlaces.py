@@ -59,3 +59,41 @@ def test_an_organization_administrator_cannot_see_them(client):
     headers = {"Authorization": f"Bearer {generar_token(dueno.id, dueno.rol, dueno.tipo_chat, dueno.municipio_id, dueno.pyme_id)}"}
     fresco = client.application.test_client()
     assert fresco.get("/api/admin/demo-enlaces", headers=headers).status_code == 403
+
+
+def test_someone_asks_to_be_called_and_their_data_goes_when_done(client):
+    from extensions import limiter
+    from models_demo import DemoContacto
+    headers = _headers()
+    publico = client.application.test_client()
+    pedir = lambda cuerpo: publico.post("/api/public/demo-contactos", json=cuerpo)  # noqa: E731
+    bueno = {"nombre": " Laura <i>Demo</i> ", "telefono": "+54 9 (261) 555-0101", "sector": "comercios", "demo": "Tienda Demo"}
+    assert pedir(bueno).status_code == 201
+    assert pedir(bueno).status_code == 201 and DemoContacto.query.count() == 1          # asked twice, one row
+    assert pedir({**bueno, "telefono": "5492615550199", "web": "http://spam"}).status_code == 201 and DemoContacto.query.count() == 1
+    limiter.reset()
+    for malo, motivo in (({**bueno, "telefono": "123"}, "demo_contacto_telefono"), ({**bueno, "nombre": "?"}, "demo_contacto_nombre"),
+                         ({**bueno, "sector": "x"}, "demo_contacto_invalido"), ({**bueno, "mensaje": "hola"}, "demo_contacto_invalido")):
+        assert pedir(malo).get_json()["reason_code"] == motivo
+    limiter.reset()
+    vista = client.get("/api/admin/demo-enlaces", headers=headers).json
+    fila = vista["contactos"][0]
+    assert (fila["nombre"], fila["telefono"], fila["sector"], fila["demo"]) == ("Laura i Demo i", "5492615550101", "comercios", "Tienda Demo")
+    assert client.application.test_client().post(f"/api/admin/demo-contactos/{fila['id']}/borrar", json={}).status_code in (401, 403)
+    assert client.post(f"/api/admin/demo-contactos/{fila['id']}/borrar", headers=headers, json={}).status_code == 200
+    assert DemoContacto.query.count() == 0
+    assert client.post(f"/api/admin/demo-contactos/{fila['id']}/borrar", headers=headers, json={}).status_code == 404
+
+
+def test_each_demo_adds_up_its_day_without_keeping_anyone(client):
+    from extensions import limiter
+    from models_demo import DemoUso
+    headers = _headers()
+    limiter.reset()
+    publico = client.application.test_client()
+    for sector, accion in (("colegios", "abrir"), ("colegios", "abrir"), ("colegios", "probar"), ("municipios", "abrir"), ("otros", "abrir"), ("colegios", "borrar")):
+        assert publico.post(f"/api/public/demo-uso/{sector}/{accion}").json == {"recibido": True}
+    assert DemoUso.query.count() == 2
+    uso = {fila["sector"]: fila for fila in client.get("/api/admin/demo-enlaces", headers=headers).json["uso"]["sectores"]}
+    assert (uso["colegios"]["aperturas"], uso["colegios"]["pruebas"], uso["municipios"]["aperturas"], uso["comercios"]["aperturas"]) == (2, 1, 1, 0)
+    assert set(DemoUso.__table__.columns.keys()) == {"id", "dia", "sector", "aperturas", "pruebas", "contactos"}

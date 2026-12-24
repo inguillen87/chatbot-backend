@@ -3,9 +3,12 @@ import re
 import secrets
 from datetime import datetime, timezone
 
-from sqlalchemy import func, select, update
+from datetime import timedelta
 
-from models_demo import DemoEnlace
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import IntegrityError
+
+from models_demo import DemoContacto, DemoEnlace, DemoUso
 
 SECTORES = {
     "municipios": ("ciudad", {"ciudad", "provincia", "departamento"}),
@@ -87,3 +90,72 @@ def contar(session, codigo, accion):
     result = session.execute(update(DemoEnlace).where(DemoEnlace.codigo == codigo, DemoEnlace.estado == "activo")
                              .values(valores).execution_options(synchronize_session=False))
     return result.rowcount == 1
+
+
+_USO = {"abrir": DemoUso.aperturas, "probar": DemoUso.pruebas, "contacto": DemoUso.contactos}
+MAX_CONTACTOS = 300
+
+
+def contar_uso(session, sector, accion):
+    """One more for today's total of that demo. Nothing about the visitor reaches this function."""
+    from services.comunidades import hoy_local
+    columna = _USO.get(accion)
+    if columna is None or sector not in SECTORES:
+        return False
+    hoy = hoy_local()
+    sumar = update(DemoUso).where(DemoUso.dia == hoy, DemoUso.sector == sector).values({columna: columna + 1}).execution_options(synchronize_session=False)
+    if session.execute(sumar).rowcount:
+        return True
+    try:
+        with session.begin_nested():
+            session.add(DemoUso(dia=hoy, sector=sector, **{clave: int(clave == columna.key) for clave in ("aperturas", "pruebas", "contactos")}))
+        return True
+    except IntegrityError:  # another visitor created today's row first
+        return session.execute(sumar).rowcount == 1
+
+
+def uso(session, dias=30):
+    from services.comunidades import hoy_local
+    desde = hoy_local() - timedelta(days=dias - 1)
+    filas = session.execute(select(DemoUso.sector, func.sum(DemoUso.aperturas), func.sum(DemoUso.pruebas), func.sum(DemoUso.contactos))
+                            .where(DemoUso.dia >= desde).group_by(DemoUso.sector)).all()
+    por_sector = {sector: (int(a or 0), int(p or 0), int(c or 0)) for sector, a, p, c in filas}
+    return {"dias": dias, "sectores": [{"sector": sector, "aperturas": por_sector.get(sector, (0, 0, 0))[0],
+                                        "pruebas": por_sector.get(sector, (0, 0, 0))[1], "contactos": por_sector.get(sector, (0, 0, 0))[2]}
+                                       for sector in SECTORES]}
+
+
+def pedir_contacto(session, data):
+    """«Que me llamen»: a name, a phone and which demo. No free text."""
+    if not isinstance(data, dict) or set(data) - {"nombre", "telefono", "sector", "demo", "web"} or data.get("sector") not in SECTORES:
+        raise DemoEnlaceError("demo_contacto_invalido")
+    if data.get("web"):  # a field people never see: only a form-filling robot writes in it
+        return {"recibido": True}
+    nombre = _limpio(data.get("nombre"), 80)
+    telefono = re.sub(r"[\s().+-]", "", data["telefono"]) if isinstance(data.get("telefono"), str) else ""
+    if len(nombre) < 2:
+        raise DemoEnlaceError("demo_contacto_nombre")
+    if not re.fullmatch(r"[0-9]{8,15}", telefono):
+        raise DemoEnlaceError("demo_contacto_telefono")
+    demo = _limpio(data["demo"], 80) if data.get("demo") is not None else ""
+    if session.scalar(select(DemoContacto.id).where(DemoContacto.telefono == telefono, DemoContacto.sector == data["sector"]).limit(1)):
+        return {"recibido": True}  # asked twice: one call is enough
+    if session.scalar(select(func.count(DemoContacto.id))) >= MAX_CONTACTOS:
+        raise DemoEnlaceError("demo_contacto_lleno", 429)
+    session.add(DemoContacto(nombre=nombre, telefono=telefono, sector=data["sector"], demo=demo or None))
+    contar_uso(session, data["sector"], "contacto")
+    session.flush()
+    return {"recibido": True}
+
+
+def contactos(session):
+    filas = session.scalars(select(DemoContacto).order_by(DemoContacto.id.desc())).all()
+    return [{"id": row.id, "nombre": row.nombre, "telefono": row.telefono, "sector": row.sector, "demo": row.demo,
+             "creado": (row.created_at if row.created_at.tzinfo else row.created_at.replace(tzinfo=timezone.utc)).isoformat()} for row in filas]
+
+
+def borrar_contacto(session, contacto_id):
+    """The call was made: their data goes away."""
+    if not session.execute(delete(DemoContacto).where(DemoContacto.id == contacto_id)).rowcount:
+        raise DemoEnlaceError("demo_contacto_no_encontrado", 404)
+    return {"id": contacto_id}
