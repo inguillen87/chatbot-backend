@@ -109,6 +109,26 @@ class KnowledgeHTTPTests(ExistingResponderCases, QuestionMetricsCases, unittest.
             self.assertEqual(after['generation'],before['generation']+1)
             event=AuditEvent.query.filter_by(event_type='institutional_knowledge.revise').one()
             self.assertEqual(event.details['revised_nodes'],['requirements']);self.assertEqual(event.details['version'],'acceptance-2')
+    def test_history_tells_the_team_what_changed_newest_first_without_an_email(self):
+        client=self.login();state=self.seed(client)
+        state=self.put(client,'publish',state['revision']).get_json()
+        done=self.revise(client,state['revision'],{'version':'acceptance-2','nodes':{'requirements':{'text':'Texto corregido por el equipo.'}}}).get_json()
+        response=client.get(self.url()+'/history')
+        self.assertEqual(response.status_code,200,response.get_json())
+        data=response.get_json();entries=data['entries']
+        self.assertEqual([e['operation'] for e in entries],['revise','publish','import'])
+        self.assertEqual(entries[0]['label'],'Se corrigieron respuestas');self.assertEqual(entries[0]['version'],'acceptance-2')
+        self.assertEqual(entries[0]['topics'],[{'id':'requirements','title':'Requisitos'}]);self.assertEqual(entries[0]['topic_count'],1)
+        # Only the change that produced the version in use is marked as current.
+        self.assertEqual([e['current'] for e in entries],[True,False,False])
+        self.assertEqual(done['revision'],self.get(client)['revision'])
+        self.assertNotIn('@',str(data));self.assertNotIn('source_hashes',str(data));self.assertEqual(data['ui']['title'],'Historial de cambios')
+        self.assertEqual(len(client.get(self.url()+'/history?limit=1').get_json()['entries']),1)
+        self.assertEqual(client.get(self.url()+'/history?limit=999').status_code,400)
+        # Another organization's admin and a visitor get nothing.
+        self.assertEqual(self.login('acceptance-b').get(self.url()+'/history').status_code,403)
+        self.assertIn(self.app.test_client().get(self.url()+'/history').status_code,(401,403))
+        self.assertEqual(self.app.test_client().get(self.url(public=True)+'/history').status_code,404)
     def test_whatsapp_flow_is_built_from_the_published_pack_for_its_own_admins_only(self):
         client=self.login();state=self.seed(client)
         self.assertEqual(client.get(self.url()+'/whatsapp-flow').status_code,404)
