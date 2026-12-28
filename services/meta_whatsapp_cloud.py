@@ -396,6 +396,48 @@ def template_payload(*, recipient: str, name: str, language: str,
                 type="template", template=template)
 
 
+def reading_payload(*, message_id: str) -> dict:
+    """«Visto» on the person's message and «escribiendo…» while the answer is prepared."""
+    if not isinstance(message_id, str) or not _WAMID.fullmatch(message_id):
+        raise MetaContractError("meta_message_payload_invalid")
+    return {"messaging_product": "whatsapp", "status": "read", "message_id": message_id,
+            "typing_indicator": {"type": "text"}}
+
+
+def signal_reading(*, binding_loader: Callable[[], VerifiedMetaBinding], message_id: str,
+                   now: int, policy_check: Callable | None, post: Callable | None) -> bool:
+    """Tell the person their message was read and an answer is on its way. One short POST.
+
+    A courtesy, never a dependency: it sends nothing to read, WhatsApp removes the sign by
+    itself when the answer arrives (or after 25 seconds), and any refusal or failure only
+    returns False. The answer never waits on it nor depends on it. Same authority and
+    policy gates as a message."""
+    if post is None or not callable(post) or policy_check is None or not callable(policy_check):
+        return False
+    try:
+        payload = reading_payload(message_id=message_id)
+        binding = binding_loader()
+        if (not isinstance(binding, VerifiedMetaBinding) or type(now) is not int or now < 0
+                or binding.authority.sender != binding.sender
+                or binding.authority.credential_revision != binding.credential.revision
+                or not binding.authority.observed_at <= now < binding.authority.valid_until
+                or now >= binding.credential.expires_at
+                or binding.authority.messaging_permitted is not True
+                or binding.authority.webhook_subscribed is not True
+                or not isinstance(binding.authority.graph_version, str)
+                or not _VERSION.fullmatch(binding.authority.graph_version)):
+            return False
+        if policy_check(binding.sender, copy.deepcopy(payload)) is not True:
+            return False
+        response = post(f"https://graph.facebook.com/{binding.authority.graph_version}/"
+                        f"{meta_id(binding.sender.phone_number_id)}/messages", json=payload, headers={
+            "Authorization": "Bearer " + binding.credential.access_token,
+            "Content-Type": "application/json"}, timeout=(1.5, 2.5), allow_redirects=False, verify=True)
+        return getattr(response, "status_code", None) == 200
+    except Exception:
+        return False
+
+
 @dataclass(frozen=True)
 class MetaSendResult:
     state: str

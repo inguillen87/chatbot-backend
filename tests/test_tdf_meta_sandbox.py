@@ -879,6 +879,13 @@ def test_http_callback_actual_binding_knowledge_and_receipt_path(environment, mo
             body = {"data": [{"id": pilot.TEST_PHONE}]}
         elif url.endswith("/subscribed_apps"):
             body = {"data": [{"whatsapp_business_api_data": {"id": pilot.TEST_APP}}]}
+        elif kwargs.get("json", {}).get("status") == "read":
+            # «Visto» and «escribiendo…» go first, before any answer is prepared or recorded.
+            assert method == "POST" and url.endswith("/messages")
+            assert kwargs["json"] == {"messaging_product": "whatsapp", "status": "read",
+                "message_id": "wamid.inbound1", "typing_indicator": {"type": "text"}}
+            assert kwargs["timeout"] == (1.5, 2.5) and db.session.query(MessagingEventLedger).count() == 0
+            return SimpleNamespace(status_code=200, content=b'{"success":true}')
         else:
             assert method == "POST" and url.endswith("/messages")
             assert db.session.query(MessagingEventLedger).one().external_status == "send_uncertain"
@@ -894,11 +901,12 @@ def test_http_callback_actual_binding_knowledge_and_receipt_path(environment, mo
                                        headers={"X-Hub-Signature-256": signature})
     assert response.status_code == 200 and response.json["accepted"] == 1
     assert response.json["delivery_verified"] is False
-    assert [method for method, _ in calls] == ["GET", "GET", "GET", "POST"]
+    assert [method for method, _ in calls] == ["GET", "GET", "GET", "POST", "POST"]
     replay = environment.client.post(URL, data=raw, content_type="application/json",
                                      headers={"X-Hub-Signature-256": signature})
     assert replay.status_code == 200 and replay.json["replayed"] == 1
-    assert len([method for method, _ in calls if method == "POST"]) == 1
+    # A repeated delivery neither answers nor shows the sign again.
+    assert len([method for method, _ in calls if method == "POST"]) == 2
 
 
 def test_revocation_after_answer_blocks_post_with_durable_non_retryable_receipt(environment, monkeypatch):
@@ -2365,3 +2373,36 @@ def test_a_recent_correction_is_dated_in_words_and_gives_way_before_the_list():
     assert line in pilot._compose_menu_answer(only_date, buttons)
     full = {**parts, "text": "Texto." + "x" * room}
     assert pilot._compose_menu_answer(full, buttons) == pilot._compose_menu_answer({**full, "acronyms": "", "updated": ""}, buttons)
+
+
+def test_the_person_sees_read_and_typing_before_the_answer_and_a_failure_never_stops_it(environment):
+    order = []
+    def signal(url, **kwargs):
+        order.append(("sign", kwargs["json"]))
+        return SimpleNamespace(status_code=200, content=b'{"success":true}')
+    def post(url, **kwargs):
+        order.append(("answer", kwargs["json"]))
+        return accepted_post()
+    raw, signature = encoded(document(mid="wamid.typing1"))
+    assert pilot.process(raw, signature, now=NOW, authority=authority, post=post, signal=signal)["accepted"] == 1
+    assert [kind for kind, _ in order] == ["sign", "answer"]
+    assert order[0][1] == {"messaging_product": "whatsapp", "status": "read", "message_id": "wamid.typing1",
+                           "typing_indicator": {"type": "text"}}
+    # Refused, broken or slow: the answer goes out the same.
+    for number, broken in enumerate((lambda url, **kw: SimpleNamespace(status_code=400, content=b"{}"),
+                                     lambda url, **kw: (_ for _ in ()).throw(TimeoutError()))):
+        sent = []
+        raw, signature = encoded(document(mid="wamid.typing-broken%d" % number))
+        result = pilot.process(raw, signature, now=NOW, authority=authority, signal=broken,
+                               post=lambda url, **kw: sent.append(kw["json"]) or accepted_post())
+        assert result["accepted"] == 1 and len(sent) == 1
+    # A reaction or a sticker gets no answer, so no sign either (Meta: only if you are going to respond).
+    signs = []
+    raw, signature = encoded(document(mid="wamid.typing-reaction", content={"type": "reaction",
+        "reaction": {"message_id": "wamid.reply1", "emoji": "\U0001F44D"}}))
+    pilot.process(raw, signature, now=NOW, authority=authority, post=accepted_post,
+                  signal=lambda url, **kw: signs.append(kw) or SimpleNamespace(status_code=200, content=b"{}"))
+    assert signs == []
+    # Never a message id that is not WhatsApp's own.
+    assert pilot.cloud.signal_reading(binding_loader=lambda: pytest.fail("no binding for an invalid id"),
+        message_id="otra-cosa", now=NOW, policy_check=lambda *a: True, post=lambda *a, **k: pytest.fail("no POST")) is False

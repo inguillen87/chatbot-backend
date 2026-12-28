@@ -222,13 +222,18 @@ def _graph_request(method, url, **kwargs):
     query = kwargs.get("params")
     path = parsed.path + ("?" + urlencode(query) if query else "")
     body = json.dumps(kwargs["json"], separators=(",", ":"), allow_nan=False).encode() if "json" in kwargs else None
-    connection = http.client.HTTPSConnection("graph.facebook.com", timeout=3.0,
+    # A caller may ask for less time than the fixed bounds, never for more.
+    limits = kwargs.get("timeout")
+    short = (isinstance(limits, tuple) and len(limits) == 2
+             and all(type(value) is float and 0 < value for value in limits))
+    connect_limit, read_limit = (min(3.0, limits[0]), min(10.0, limits[1])) if short else (3.0, 10.0)
+    connection = http.client.HTTPSConnection("graph.facebook.com", timeout=connect_limit,
                                              context=ssl.create_default_context())
     connection.set_debuglevel(0)
-    deadline = time.monotonic() + 13.0
+    deadline = time.monotonic() + connect_limit + read_limit
     try:
         connection.connect()
-        connection.sock.settimeout(10.0)
+        connection.sock.settimeout(read_limit)
         connection.request(method, path, body=body, headers=kwargs.get("headers", {}))
         response = connection.getresponse()
         chunks, size = [], 0
@@ -237,7 +242,7 @@ def _graph_request(method, url, **kwargs):
             if remaining <= 0:
                 raise PilotError("tdf_meta_transport_timeout")
             if connection.sock is not None:
-                connection.sock.settimeout(min(10.0, remaining))
+                connection.sock.settimeout(min(read_limit, remaining))
             chunk = response.read1(8192)
             if not chunk:
                 break
@@ -1724,7 +1729,29 @@ def _status(event, delivery, cfg):
     _finish(delivery)
 
 
-def process(raw_body, signature, *, config=None, now=None, authority=None, post=None, live=False):
+def _announce_answer(event, cfg, load, clock, transport):
+    """«Visto» and «escribiendo…» as soon as a message that will be answered is taken.
+
+    Reading the question, looking for the answer and, with a voice note, listening to it take
+    a few seconds; without a sign, the person does not know whether the message arrived. It is
+    shown only for messages that get an answer, as Meta asks, and it can never stop one."""
+    if transport is None:
+        return False
+
+    def policy(sender, payload):
+        live_cfg = current_settings(cfg)
+        return (sender == event.sender and payload.get("message_id") == event.message_id
+                and live_cfg["RECIPIENTS"] == cfg["RECIPIENTS"] and event.contact in live_cfg["RECIPIENTS"]
+                and 0 <= clock() - event.timestamp < 24 * 3600
+                and not cutover_writer_fence_enabled(current_app.config))
+    try:
+        return cloud.signal_reading(binding_loader=load, message_id=event.message_id, now=clock(),
+                                    policy_check=policy, post=transport)
+    except Exception:
+        return False
+
+
+def process(raw_body, signature, *, config=None, now=None, authority=None, post=None, live=False, signal=None):
     config = config if config is not None else current_app.config
     cfg = live_settings(config) if live else settings(config)
     g.tdf_live_number = live is True
@@ -1783,6 +1810,9 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
         try:
             contact_key = _contact_key(event, cfg)
             previous = _previous_context(contact_key, event.sender.sender_id)
+            # A caller that replaces the transport (a test, a rehearsal) replaces this sign too.
+            _announce_answer(event, cfg, load, clock, signal if signal is not None else (
+                None if post is not None else (lambda url, **kw: _graph_request("POST", url, **kw))))
             if event.content_type == "audio":
                 audio_revision = read_state(db.session.get(TenantProfile, TENANT_ID), public=True)["revision"]
                 def audio_binding():
