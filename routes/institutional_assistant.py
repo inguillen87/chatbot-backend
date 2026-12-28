@@ -129,6 +129,18 @@ def private_question_metrics(actor, slug):
     offset = _bounded_integer('utc_offset_minutes', 0, -MAX_UTC_OFFSET_MINUTES, MAX_UTC_OFFSET_MINUTES)
     return _reply(question_metrics(tenant, read_state(tenant), days=days, utc_offset_minutes=offset))
 
+@institutional_assistant_bp.route('/api/admin/tenants/<slug>/institutional-assistant/history', methods=['GET'])
+@limiter.limit('30 per minute')
+@token_requerido
+@auth_sin_escrituras_implicitas
+def private_knowledge_history(actor, slug):
+    _origin()
+    if request.content_length:
+        raise ContentError('knowledge_command_invalid', 400)
+    tenant = _tenant(slug, actor, optional=('limit',))
+    from services.institutional_assistant import knowledge_history
+    return _reply(knowledge_history(tenant, read_state(tenant), limit=_bounded_integer('limit', 20, 1, 50)))
+
 def _team_notices(action):
     from models import db
     from services import plataforma_push

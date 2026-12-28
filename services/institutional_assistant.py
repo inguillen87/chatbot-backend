@@ -166,6 +166,43 @@ def save_state(tenant, actor, command):
         raise ContentError('knowledge_write_unconfirmed', 503) from error
 
 
+HISTORY_UI = {'title': 'Historial de cambios', 'intro': 'Qué se cambió en las respuestas y cuándo. Lo más reciente primero.',
+    'empty': 'Todavía no hay cambios registrados.', 'current': 'Versión vigente', 'topics_one': '1 tema', 'topics_many': '{n} temas',
+    'more': 'y {n} más', 'removed': 'tema que ya no está', 'by': 'por {name}', 'show': 'Ver los temas', 'failed': 'No se pudo cargar el historial.',
+    'operations': {'import': 'Se cargó una versión nueva', 'publish': 'Se publicó', 'retire': 'Se dejó de publicar',
+                   'revise': 'Se corrigieron respuestas'}}
+
+
+def knowledge_history(tenant, state, *, limit=20):
+    """What changed in the answers and when, for the organization's own team: newest first.
+
+    Read from the audit trail every change already leaves. It never shows an e-mail: only the
+    first name of who made the change, when the account has one."""
+    rows = (AuditEvent.query.filter(AuditEvent.tenant_id == tenant.id, AuditEvent.event_type.like('institutional_knowledge.%'))
+            .order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()).limit(limit).all())
+    nodes = state['bundle']['nodes'] if state else {}
+    ids = {row.actor_user_id for row in rows if row.actor_user_id}
+    names = {}
+    for user in (User.query.filter(User.id.in_(ids)).all() if ids else []):
+        first = str(user.name or '').strip().split(' ')[0]
+        names[user.id] = first[:40] if first and '@' not in first else None
+    entries = []
+    for row in rows:
+        operation = row.event_type.split('.', 1)[1]
+        if operation not in HISTORY_UI['operations']:
+            continue
+        details = row.details if isinstance(row.details, dict) else {}
+        revised = [key for key in (details.get('revised_nodes') or []) if isinstance(key, str)]
+        version = details.get('version')
+        entries.append({'at': row.created_at.isoformat() if row.created_at else None, 'operation': operation,
+            'label': HISTORY_UI['operations'][operation], 'version': version if isinstance(version, str) else None,
+            'topic_count': len(revised),
+            'topics': [{'id': key, 'title': nodes[key]['title'] if key in nodes else None} for key in revised[:50]],
+            'current': bool(state) and details.get('revision') == state['revision'], 'by': names.get(row.actor_user_id)})
+    return {'contract_version': 'chatboc.institutional_history.v1', 'tenant': {'id': tenant.id, 'slug': tenant.slug},
+            'entries': entries, 'ui': deepcopy(HISTORY_UI)}
+
+
 def _economy_selection(bundle, question, node_id):
     """Low-cost providers first, when the operator turned that on. None means: use the main path."""
     import os
