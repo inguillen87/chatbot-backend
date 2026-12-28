@@ -148,7 +148,7 @@ def fixture(*, counts=(4, 4, 3), text_length=30, label_length=18,
     }, {"maybe_handle_institutional_question", "_institutional_reply_code"})
     presentation = definitions("services/institutional_assistant_whatsapp.py", {
         "deepcopy": deepcopy, "re": re, "ContentError": content["ContentError"],
-        "answer": fake_answer, "read_state": read_state,
+        "answer": fake_answer, "read_state": read_state, "_dt": __import__("datetime"),
     })
     cloud = definitions("services/meta_whatsapp_cloud.py", {
         "re": re, "_RECIPIENT": re.compile(r"^[1-9][0-9]{6,14}$"), "_REPLY_ID": re.compile(r"[a-z][a-z0-9_]{0,23}:[A-Za-z0-9_:.\-]{1,200}"),

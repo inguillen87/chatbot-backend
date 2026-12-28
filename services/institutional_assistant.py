@@ -16,7 +16,7 @@ from services.institutional_assistant_metrics import note_question_outcome
 from services.institutional_assistant_easy_read import is_easy_read_command
 KEY, CHANNEL = 'institutional_assistant', 'knowledge'
 UI = {
-    'heading': 'Información y orientación', 'description': 'Consultá por tema o escribí tu pregunta.',
+    'updated': 'Actualizado el {date}', 'heading': 'Información y orientación', 'description': 'Consultá por tema o escribí tu pregunta.',
     'topics': 'Temas de consulta', 'sources': 'Documentos y fuentes', 'source_details': 'Consultar fuentes',
     'question': 'Escribí tu consulta', 'placeholder': '¿Sobre qué necesitás información?',
     'send': 'Consultar', 'back': 'Volver', 'home': 'Todos los temas', 'loading': 'Consultando la información…',
@@ -166,6 +166,67 @@ def save_state(tenant, actor, command):
         raise ContentError('knowledge_write_unconfirmed', 503) from error
 
 
+_NODE_DATES = {}
+_LOCAL = None
+
+
+def _local_day(moment):
+    """The calendar day of a change as people in Argentina lived it (the trail is kept in UTC)."""
+    global _LOCAL
+    if moment is None:
+        return None
+    if _LOCAL is None:
+        from zoneinfo import ZoneInfo
+        _LOCAL = ZoneInfo('America/Argentina/Buenos_Aires')
+    from datetime import timezone
+    aware = moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+    return aware.astimezone(_LOCAL).date().isoformat()
+
+
+def node_dates(tenant_id, state):
+    """When each answer last changed: the day of its last correction, else the day this version was loaded.
+
+    Read once per published version from the trail every change leaves. It never fails an answer:
+    without a trail there is simply no date to show."""
+    key = (tenant_id, state['revision'])
+    if key in _NODE_DATES:
+        return _NODE_DATES[key]
+    loaded, corrected = None, {}
+    try:
+        rows = (AuditEvent.query.filter(AuditEvent.tenant_id == tenant_id, AuditEvent.event_type.in_(
+                    ('institutional_knowledge.import', 'institutional_knowledge.revise')))
+                .order_by(AuditEvent.created_at.asc(), AuditEvent.id.asc()).all())
+        for row in rows:
+            day = _local_day(row.created_at)
+            if row.event_type.endswith('.import'):
+                loaded, corrected = day, {}
+                continue
+            details = row.details if isinstance(row.details, dict) else {}
+            for node_id in details.get('revised_nodes') or []:
+                if isinstance(node_id, str) and day:
+                    corrected[node_id] = day
+    except Exception:
+        current_app.logger.warning('institutional_node_dates_unavailable')
+        return {'loaded': None, 'corrected': {}}
+    if len(_NODE_DATES) > 32:
+        _NODE_DATES.clear()
+    _NODE_DATES[key] = {'loaded': loaded, 'corrected': corrected}
+    return _NODE_DATES[key]
+
+
+def _date_nodes(nodes, tenant_id, state):
+    """Each answer says how fresh it is. The menu of topics is not an answer and carries no date."""
+    dates = node_dates(tenant_id, state)
+    for node in nodes:
+        if node['id'] == state['bundle']['start']:
+            continue
+        day = dates['corrected'].get(node['id']) or dates['loaded']
+        if day:
+            node['updated_at'] = day
+            node['updated_by'] = 'correction' if node['id'] in dates['corrected'] else 'publication'
+    return nodes
+
+
 HISTORY_UI = {'title': 'Historial de cambios', 'intro': 'Qué se cambió en las respuestas y cuándo. Lo más reciente primero.',
     'empty': 'Todavía no hay cambios registrados.', 'current': 'Versión vigente', 'topics_one': '1 tema', 'topics_many': '{n} temas',
     'more': 'y {n} más', 'removed': 'tema que ya no está', 'by': 'por {name}', 'show': 'Ver los temas', 'failed': 'No se pudo cargar el historial.',
@@ -292,7 +353,7 @@ def answer(tenant, command, *, public=False, selector=None, actor=None):
         raise ContentError('knowledge_revision_conflict', 412)
     glossary = bundle_glossary(state['bundle'])
     result = {'contract_version': CONTRACT, 'tenant': {'id': tenant.id, 'slug': tenant.slug},
-        'revision': state['revision'], 'nodes': [materialize_node(n, public=public, glossary=glossary) for n in nodes],
+        'revision': state['revision'], 'nodes': _date_nodes([materialize_node(n, public=public, glossary=glossary) for n in nodes], tenant.id, state),
         'text': UI['unknown'] if not nodes else '\n\n'.join(n['text'] for n in nodes),
         'selection_performed': called and not navigation and chosen is None, 'business_writes_performed': False}
     if navigation:
