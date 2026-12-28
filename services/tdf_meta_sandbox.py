@@ -426,12 +426,18 @@ def _compose_menu_answer(parts, buttons, brief=False):
         return None
     complete = "\n\n".join(part for part in (parts["text"], *parts["links"], reserved) if part)
     acronyms = parts.get("acronyms") or ""
-    if acronyms:
-        # «Siglas» helps reading, but never costs the interactive list (body
-        # up to 1024) nor a complete answer: it is the first part to give way.
-        explained = "\n\n".join(part for part in (parts["text"], acronyms, *parts["links"], reserved) if part)
-        if len(explained) <= (1024 if len(complete) <= 1024 else 4096):
-            return explained
+    updated = parts.get("updated") or ""
+    # «Siglas» and «Actualizado el…» help reading, but never cost the interactive list
+    # (body up to 1024) nor a complete answer: they are the first parts to give way,
+    # the date before the acronyms.
+    limit = 1024 if len(complete) <= 1024 else 4096
+    for with_acronyms, with_date in ((True, True), (True, False), (False, True)):
+        if (with_acronyms and not acronyms) or (with_date and not updated):
+            continue
+        extended = "\n\n".join(part for part in (parts["text"], updated if with_date else "",
+            acronyms if with_acronyms else "", *parts["links"], reserved) if part)
+        if len(extended) <= limit:
+            return extended
     if len(complete) <= 4096:
         return complete
     # Links are atomic: none can become a partial URL after abbreviation.

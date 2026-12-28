@@ -2334,3 +2334,34 @@ def test_a_question_naming_another_topic_is_answered_from_inside_a_topic(environ
     monkeypatch.setattr("services.llm_utils.llamar_llm_para_json_estructurado", lambda *a, **k: {"node_ids": []})
     body, _, _, _ = pilot._answer(SimpleNamespace(content_type="text", text="donde tramito el modulo alimentario"), context)
     assert "El Módulo Alimentario se pide en la oficina de asistencia." in body
+
+
+def test_a_recent_correction_is_dated_in_words_and_gives_way_before_the_list():
+    from datetime import date
+    from services.institutional_assistant_whatsapp import updated_notice
+    today = date(2026, 12, 30)
+    corrected = {"id": "a", "updated_at": "2026-12-28", "updated_by": "correction"}
+    # In words: a screen reader says «28/12/2026» digit by digit.
+    assert updated_notice([corrected], today) == "Actualizado el 28 de diciembre de 2026."
+    # The newest correction of the answer; never a date for what was only loaded, nor for an old correction.
+    assert updated_notice([corrected, {"id": "b", "updated_at": "2026-12-29", "updated_by": "correction"}], today) == "Actualizado el 29 de diciembre de 2026."
+    assert updated_notice([{"id": "c", "updated_at": "2026-12-28", "updated_by": "publication"}], today) == ""
+    assert updated_notice([{"id": "d", "updated_at": "2026-11-01", "updated_by": "correction"}], today) == ""
+    assert updated_notice([{"id": "e", "updated_at": "no es una fecha", "updated_by": "correction"}, {"id": "f"}], today) == ""
+    line = "Actualizado el 28 de diciembre de 2026."
+    acronyms = "Siglas:\n• CUD: Certificado Único de Discapacidad"
+    buttons = [{"reply_code": "1", "texto": "Opción"}]
+    parts = {"text": "Texto.", "links": [], "notices": "", "acronyms": acronyms, "updated": line}
+    body = pilot._compose_menu_answer(parts, buttons)
+    # After the text and before the acronyms and the options.
+    assert body.index("Texto.") < body.index(line) < body.index("Siglas:") < body.index("1. Opción")
+    # Short of room for both, the date gives way first; short of room for either, the list of options stays.
+    base = pilot._compose_menu_answer({**parts, "acronyms": "", "updated": ""}, buttons)
+    room = 1024 - len(base)
+    tight = {**parts, "text": "Texto." + "x" * (room - len(acronyms) - 2)}
+    kept = pilot._compose_menu_answer(tight, buttons)
+    assert len(kept) <= 1024 and "Siglas:" in kept and line not in kept
+    only_date = {**parts, "acronyms": "", "text": "Texto." + "x" * (room - len(line) - 2)}
+    assert line in pilot._compose_menu_answer(only_date, buttons)
+    full = {**parts, "text": "Texto." + "x" * room}
+    assert pilot._compose_menu_answer(full, buttons) == pilot._compose_menu_answer({**full, "acronyms": "", "updated": ""}, buttons)

@@ -81,6 +81,36 @@ def acronyms_block(nodes):
     return (UI['acronyms'] + ':\n' + '\n'.join('• ' + value for value in values)) if values else ''
 
 
+import datetime as _dt
+
+_MONTHS = ('enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre')
+RECENT_DAYS = 30
+
+
+def updated_notice(nodes, today=None):
+    """One short line when an answer was corrected in the last weeks, with the date in words.
+
+    Only then: a date on every message would be heard again and again with a screen reader, and
+    what a person needs to know is that this piece of information changed recently. Written as
+    «28 de diciembre de 2026» because a reader says «28/12/2026» digit by digit."""
+    if today is None:
+        today = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(hours=3)).date()
+    days = []
+    for node in nodes:
+        if node.get('updated_by') != 'correction':
+            continue
+        try:
+            day = _dt.date.fromisoformat(str(node.get('updated_at')))
+        except ValueError:
+            continue
+        if 0 <= (today - day).days <= RECENT_DAYS:
+            days.append(day)
+    if not days:
+        return ''
+    day = max(days)
+    return 'Actualizado el ' + str(day.day) + ' de ' + _MONTHS[day.month - 1] + ' de ' + str(day.year) + '.'
+
+
 def present_answer_parts(result, context, *, tenant_id, tenant_slug):
     """Separate bounded-channel notices from text, without parsing free prose."""
     value = clear_source_scope(context)
@@ -107,7 +137,7 @@ def present_answer_parts(result, context, *, tenant_id, tenant_slug):
         notices.append(notice)
     notices.append('Para consultar las referencias de esta orientación, escribí FUENTES.')
     return {'text': '\n\n'.join(node['text'] for node in nodes), 'links': _links(nodes),
-            'notices': '\n\n'.join(notices), 'acronyms': acronyms_block(nodes)}, value
+            'notices': '\n\n'.join(notices), 'acronyms': acronyms_block(nodes), 'updated': updated_notice(nodes)}, value
 
 
 def present_answer(result, context, *, tenant_id, tenant_slug):

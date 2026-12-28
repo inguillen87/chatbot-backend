@@ -109,6 +109,24 @@ class KnowledgeHTTPTests(ExistingResponderCases, QuestionMetricsCases, unittest.
             self.assertEqual(after['generation'],before['generation']+1)
             event=AuditEvent.query.filter_by(event_type='institutional_knowledge.revise').one()
             self.assertEqual(event.details['revised_nodes'],['requirements']);self.assertEqual(event.details['version'],'acceptance-2')
+    def test_each_answer_says_how_fresh_it_is_and_the_menu_carries_no_date(self):
+        from datetime import datetime,timezone,timedelta
+        client=self.login();state=self.seed(client)
+        state=self.put(client,'publish',state['revision']).get_json()
+        today=(datetime.now(timezone.utc)-timedelta(hours=3)).date().isoformat()
+        loaded=client.get(self.node_url(state['revision'],public=True)).get_json()['nodes'][0]
+        self.assertEqual((loaded['updated_at'],loaded['updated_by']),(today,'publication'))
+        self.assertEqual(self.get(client)['ui']['updated'],'Actualizado el {date}')
+        done=self.revise(client,state['revision'],{'version':'acceptance-2','nodes':{'requirements':{'text':'Texto corregido por el equipo.'}}}).get_json()
+        for public in (True,False):
+            node=client.get(self.node_url(done['revision'],public=public)).get_json()['nodes'][0]
+            self.assertEqual((node['updated_at'],node['updated_by']),(today,'correction'))
+        start=client.get(self.node_url(done['revision'],node='start',public=True)).get_json()['nodes'][0]
+        self.assertNotIn('updated_at',start);self.assertNotIn('updated_at',self.get(client)['knowledge']['initial'])
+        # A new load starts the count again: what was corrected before belongs to the version it replaced.
+        again=self.put(client,'import',done['revision'],sample(self.accounts['acceptance-a']['tenant_id'],'acceptance-a')).get_json()
+        node=client.get(self.node_url(again['revision'])).get_json()['nodes'][0]
+        self.assertEqual(node['updated_by'],'publication')
     def test_history_tells_the_team_what_changed_newest_first_without_an_email(self):
         client=self.login();state=self.seed(client)
         state=self.put(client,'publish',state['revision']).get_json()
