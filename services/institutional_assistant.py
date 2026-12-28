@@ -16,7 +16,7 @@ from services.institutional_assistant_metrics import note_question_outcome
 from services.institutional_assistant_easy_read import is_easy_read_command
 KEY, CHANNEL = 'institutional_assistant', 'knowledge'
 UI = {
-    'updated': 'Actualizado el {date}', 'heading': 'Información y orientación', 'description': 'Consultá por tema o escribí tu pregunta.',
+    'updated': 'Actualizado el {date}', 'next_options': 'Opciones para seguir', 'heading': 'Información y orientación', 'description': 'Consultá por tema o escribí tu pregunta.',
     'topics': 'Temas de consulta', 'sources': 'Documentos y fuentes', 'source_details': 'Consultar fuentes',
     'question': 'Escribí tu consulta', 'placeholder': '¿Sobre qué necesitás información?',
     'send': 'Consultar', 'back': 'Volver', 'home': 'Todos los temas', 'loading': 'Consultando la información…',

@@ -29,9 +29,29 @@ def slug(value: Any) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text).strip("-")[:60]
 
 
+_LEADING_PICTOGRAM = re.compile(r'^[^\w\s¿¡(«"\']{1,4}\s+(?=\S)', re.UNICODE)
+
+
+def _units(text: str) -> int:
+    """Length as WhatsApp counts it: a pictogram takes two places, not one."""
+    return len(text.encode("utf-16-le")) // 2
+
+
 def _title(value: Any) -> str:
+    """An option as it is listed: the words first, its pictogram after them when it fits.
+
+    A screen reader says every emoji aloud, so «maletín Trabajo e inclusión laboral» was heard
+    before the words that matter. The same rule the text menu follows (UX review, 16/12)."""
     text = " ".join(str(value or "").split())
-    return text if len(text) <= TITLE_MAX else text[: TITLE_MAX - 1].rstrip() + "…"
+    match = _LEADING_PICTOGRAM.match(text)
+    words, picture = (text[match.end():], match.group().strip()) if match else (text, "")
+    if picture and _units(words) + 1 + _units(picture) <= TITLE_MAX:
+        return words + " " + picture
+    if _units(words) <= TITLE_MAX:
+        return words
+    while _units(words) > TITLE_MAX - 1:
+        words = words[:-1]
+    return words.rstrip() + "…"
 
 
 def consult_options(knowledge: Mapping[str, Any]) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
