@@ -330,21 +330,71 @@ def _source_projection(source, *, public=False):
             value.pop('url', None)
     return value
 
+def _cite(citations, sources, ref):
+    """One more piece of evidence on a topic: the same rule an import applies to each reference."""
+    _require(isinstance(ref, dict) and not set(ref) - {'source_id', 'page', 'pages', 'quote'})
+    _require(isinstance(ref.get('source_id'), str) and ref['source_id'] in sources, 'knowledge_source_unknown')
+    source, page_numbers = sources[ref['source_id']], ref.get('pages', [ref.get('page')])
+    _require(isinstance(page_numbers, list) and 1 <= len(page_numbers) <= 50)
+    _require(all(type(p) is int and 1 <= p <= source['page_count'] for p in page_numbers))
+    _require(len(set(page_numbers)) == len(page_numbers))
+    entry = next((s for s in citations if s['id'] == source['id']), None)
+    if entry is None:
+        entry = {**deepcopy(source), 'pages': [], 'excerpts': []}
+        citations.append(entry)
+    entry['pages'] = sorted(set(entry['pages'] + page_numbers))
+    if 'quote' in ref:
+        quote_page = ref.get('page') if 'page' in ref else (page_numbers[0] if len(page_numbers) == 1 else None)
+        _require(type(quote_page) is int and quote_page in page_numbers, 'knowledge_quote_page_invalid')
+        entry['excerpts'].append({'page': quote_page, 'text': _text(ref['quote'], 12000)})
+
+
 def revise_bundle(bundle, changes):
     """A correction to what is already stored: the words of some answers and of their options.
 
-    Sources, evidence, links and every other topic stay exactly as they were, so a wording fix
-    asked by the organization does not need its whole pack again. Returns the new bundle and
-    the ids of the topics that changed."""
-    _require(isinstance(changes, dict) and not set(changes) - {'version', 'nodes'})
+    Every other topic stays exactly as it was, so a fix asked by the organization does not need
+    its whole pack again. A correction can also say where it comes from and take back what no
+    longer applies: it may add the organization's own note as a source (``sources``), cite it
+    on a topic (``cite``), and withdraw a citation (``uncite``), a link (``unlink``) or a
+    source that no topic cites any more (``drop_sources``). Returns the new bundle and the ids
+    of the topics that changed."""
+    _require(isinstance(changes, dict) and not set(changes) - {'version', 'nodes', 'sources', 'drop_sources'})
     edits = changes.get('nodes')
     _require(isinstance(edits, dict) and 1 <= len(edits) <= 50)
     revised = deepcopy(bundle)
+    added = changes.get('sources', {})
+    _require(isinstance(added, dict) and len(added) <= 5)
+    for key, value in added.items():
+        _require(isinstance(key, str) and _ID.fullmatch(key) and isinstance(value, dict))
+        _require(key not in revised['sources'], 'knowledge_source_exists')
+        _require(value.get('id', key) == key and _HASH.fullmatch(str(value.get('sha256', ''))))
+        revised['sources'][key] = _normalize_source(key, value)
+    _require(len(revised['sources']) <= 64)
     nodes, changed = revised['nodes'], []
     for node_id, edit in edits.items():
         _require(isinstance(node_id, str) and node_id in nodes, 'knowledge_node_unknown')
-        _require(isinstance(edit, dict) and edit and not set(edit) - {'title', 'text', 'actions'})
+        _require(isinstance(edit, dict) and edit
+                 and not set(edit) - {'title', 'text', 'actions', 'cite', 'uncite', 'unlink'})
         node, before = nodes[node_id], deepcopy(nodes[node_id])
+        if 'uncite' in edit:
+            gone = edit['uncite']
+            _require(isinstance(gone, list) and 1 <= len(gone) <= 10 and len(set(map(str, gone))) == len(gone))
+            _require(all(isinstance(key, str) and any(s['id'] == key for s in node['sources']) for key in gone),
+                     'knowledge_source_unknown')
+            node['sources'] = [s for s in node['sources'] if s['id'] not in gone]
+        if 'cite' in edit:
+            refs = edit['cite']
+            _require(isinstance(refs, list) and 1 <= len(refs) <= 10)
+            for ref in refs:
+                _cite(node['sources'], revised['sources'], ref)
+        # An answer always shows where it comes from.
+        _require(1 <= len(node['sources']) <= 10, 'knowledge_node_without_source')
+        if 'unlink' in edit:
+            gone = edit['unlink']
+            _require(isinstance(gone, list) and 1 <= len(gone) <= 30 and len(set(map(str, gone))) == len(gone))
+            _require(all(isinstance(key, str) and any(l['id'] == key for l in node.get('links', [])) for key in gone),
+                     'knowledge_link_unknown')
+            node['links'] = [l for l in node['links'] if l['id'] not in gone]
         if 'title' in edit: node['title'] = _text(edit['title'], 250)
         if 'text' in edit: node['text'] = _text(edit['text'], 12000)
         if 'actions' in edit:
@@ -361,6 +411,15 @@ def revise_bundle(bundle, changes):
             node['actions'] = actions
         if node != before: changed.append(node_id)
     _require(bool(changed), 'knowledge_revision_unchanged')
+    if 'drop_sources' in changes:
+        gone = changes['drop_sources']
+        _require(isinstance(gone, list) and 1 <= len(gone) <= 10 and len(set(map(str, gone))) == len(gone))
+        cited = {s['id'] for node in nodes.values() for s in node['sources']}
+        for key in gone:
+            _require(isinstance(key, str) and key in revised['sources'], 'knowledge_source_unknown')
+            # A source leaves only once no answer leans on it.
+            _require(key not in cited, 'knowledge_source_in_use')
+            del revised['sources'][key]
     visited, pending = set(), [revised['start']]
     while pending:
         key = pending.pop()
