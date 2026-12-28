@@ -1331,9 +1331,22 @@ def _answer(event, context, *, audio_text=None):
     return body, session.context_data, result.get("context_revision"), tuple(buttons)
 
 
+def _panel_flow_id():
+    """The form published from the panel for the account this number belongs to, if there is one."""
+    try:
+        from services.institutional_flow_publish import published_flow_id
+        waba = current_app.config.get("META_TDF_LIVE_WABA_ID" if _on_live_number() else "META_TDF_SANDBOX_WABA_ID")
+        return published_flow_id(db.session.get(TenantProfile, TENANT_ID), waba)
+    except Exception:
+        return ""
+
+
 def _menu_flow_id():
-    """A Flow belongs to one WhatsApp account: each number uses its own, or the list menu."""
-    return current_app.config.get("META_TDF_LIVE_FLOW_ID" if _on_live_number() else "META_TDF_SANDBOX_FLOW_ID") or ""
+    """A Flow belongs to one WhatsApp account: each number uses its own, or the list menu.
+
+    The form published from the panel comes first; without one, the configured form."""
+    return _panel_flow_id() or current_app.config.get(
+        "META_TDF_LIVE_FLOW_ID" if _on_live_number() else "META_TDF_SANDBOX_FLOW_ID") or ""
 
 
 def _reply_payload(recipient, body, buttons, revision):
@@ -1366,7 +1379,8 @@ def _reply_payload(recipient, body, buttons, revision):
         try:
             return cloud.flow_payload(recipient=recipient, body=body, flow_id=flow_id, cta=FLOW_CTA,
                 token="tdf-consulta", screen=FLOW_SCREEN,
-                draft=not _on_live_number() and current_app.config.get("META_TDF_SANDBOX_FLOW_DRAFT") is True)
+                draft=not _panel_flow_id() and not _on_live_number()
+                      and current_app.config.get("META_TDF_SANDBOX_FLOW_DRAFT") is True)
         except cloud.MetaContractError:
             return cloud.text_payload(recipient=recipient, body=body)
     cities = bool(buttons) and all(isinstance(choice, dict) and str(choice.get("action_id", "")).startswith("city:")

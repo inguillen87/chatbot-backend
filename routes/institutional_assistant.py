@@ -141,6 +141,57 @@ def private_knowledge_history(actor, slug):
     from services.institutional_assistant import knowledge_history
     return _reply(knowledge_history(tenant, read_state(tenant), limit=_bounded_integer('limit', 20, 1, 50)))
 
+def _published_or_none(tenant):
+    """The published knowledge, or None while the organization has nothing public yet."""
+    try:
+        return read_state(tenant, public=True)
+    except ContentError as error:
+        if error.status == 404:
+            return None
+        raise
+
+
+@institutional_assistant_bp.route('/api/admin/tenants/<slug>/institutional-assistant/whatsapp-flow/status', methods=['GET'])
+@limiter.limit('30 per minute')
+@token_requerido
+@auth_sin_escrituras_implicitas
+def private_whatsapp_flow_status(actor, slug):
+    """Where the «Encontrá tu trámite» form stands in each WhatsApp account of the organization."""
+    _origin()
+    if request.content_length:
+        raise ContentError('knowledge_command_invalid', 400)
+    from services import institutional_flow_publish
+    tenant = _tenant(slug, actor)
+    return _reply(institutional_flow_publish.status(tenant, current_app.config, _published_or_none(tenant)))
+
+
+@institutional_assistant_bp.route('/api/admin/tenants/<slug>/institutional-assistant/whatsapp-flow/publish', methods=['POST'])
+@limiter.limit('12 per minute')
+@token_requerido
+@auth_sin_escrituras_implicitas
+def private_whatsapp_flow_publish(actor, slug):
+    """Publish the form in one account. Publishing in Meta cannot be undone: only on an explicit, confirmed request."""
+    _origin()
+    from cutover_writer_fence import cutover_writer_fence_enabled
+    from models import db
+    from services import institutional_flow_publish
+    tenant = _tenant(slug, actor)
+    if cutover_writer_fence_enabled(current_app.config):
+        raise ContentError('knowledge_maintenance', 503)
+    if request.headers.get('X-Chatboc-Knowledge') != '1':
+        raise ContentError('knowledge_confirmation_required', 400)
+    command = _json()
+    if not isinstance(command, dict) or set(command) != {'account'} or not isinstance(command['account'], str) \
+            or not re.fullmatch(r'[0-9a-f]{16}', command['account']):
+        raise ContentError('knowledge_command_invalid', 400)
+    try:
+        return _reply(institutional_flow_publish.publish(db.session, tenant, current_app.config,
+                                                         _published_or_none(tenant), command['account']))
+    except ContentError:
+        db.session.rollback()
+        raise
+
+
 def _team_notices(action):
     from models import db
     from services import plataforma_push

@@ -127,6 +127,83 @@ class KnowledgeHTTPTests(ExistingResponderCases, QuestionMetricsCases, unittest.
         again=self.put(client,'import',done['revision'],sample(self.accounts['acceptance-a']['tenant_id'],'acceptance-a')).get_json()
         node=client.get(self.node_url(again['revision'])).get_json()['nodes'][0]
         self.assertEqual(node['updated_by'],'publication')
+    def test_the_whatsapp_form_is_published_from_the_panel_once_and_only_on_a_confirmed_request(self):
+        from database import db
+        from models import ProviderSender,TenantProfile
+        from services import institutional_flow_publish as flows
+        from services.meta_flow_management import MetaFlowManagementError
+        tenant_id=self.accounts['acceptance-a']['tenant_id']
+        client=self.login();state=self.seed(client)
+        base=self.url()+'/whatsapp-flow/'
+        post=lambda body,confirmed=True:client.post(base+'publish',json=body,headers={'X-Chatboc-Knowledge':'1'} if confirmed else {})
+        # Nothing to publish before the knowledge is public; nowhere to publish without a WhatsApp account.
+        self.assertEqual(client.get(base+'status').get_json()['blocked'],'not_published')
+        state=self.put(client,'publish',state['revision']).get_json()
+        self.assertEqual(client.get(base+'status').get_json()['blocked'],'no_accounts')
+        with self.app.app_context():
+            db.session.add(ProviderSender(tenant_id=tenant_id,channel='whatsapp',phone_number='5492901000000',waba_id='123456789012345',phone_number_id='55555'))
+            db.session.commit()
+        try:
+            listed=client.get(base+'status').get_json()
+            account=listed['accounts'][0]
+            self.assertEqual((account['tail'],account['state'],account['can_publish'],account['blocked']),('2345','none',False,'permission'))
+            self.assertEqual(listed['form']['topics'],[t['title'] for t in client.get(self.url()+'/whatsapp-flow').get_json()['summary']['topics']])
+            self.assertTrue(listed['form']['topics'])
+            self.assertNotIn('123456789012345',str(listed))            # never the whole account number
+            self.assertEqual(post({'account':account['ref']}).status_code,409)       # no permission from Meta yet
+            self.app.config['META_GRAPH_ACCESS_TOKEN']='token-de-prueba'
+            self.assertTrue(client.get(base+'status').get_json()['accounts'][0]['can_publish'])
+            self.assertNotIn('token-de-prueba',str(client.get(base+'status').get_json()))
+            # Refused without the confirmation, for an unknown account, for another organization and for a visitor.
+            self.assertEqual(post({'account':account['ref']},confirmed=False).status_code,400)
+            self.assertEqual(post({'account':'0'*16}).status_code,404)
+            self.assertEqual(post({'account':account['ref'],'extra':1}).status_code,400)
+            self.assertEqual(self.login('acceptance-b').get(base+'status').status_code,403)
+            self.assertIn(self.app.test_client().post(base+'publish',json={'account':account['ref']}).status_code,(401,403))
+            calls=[]
+            def provision(self_,**kwargs):
+                calls.append(kwargs);return {'verification':{'meta_flow_id':'900000000000001'},'created':True,'published_now':True}
+            with patch('services.meta_flow_management.MetaFlowGraphClient.provision_and_publish',provision):
+                done=post({'account':account['ref']})
+                self.assertEqual(done.status_code,200,done.get_json());self.assertEqual(done.get_json(),{'published':True,'created':True,'published_now':True})
+            self.assertEqual(len(calls),1)
+            self.assertTrue(calls[0]['publish']);self.assertIsNone(calls[0]['meta_flow_id']);self.assertIsNone(calls[0]['endpoint_uri'])
+            self.assertRegex(calls[0]['flow_name'],r'^consulta_[a-z0-9-]+_[0-9a-f]{8}$')
+            now=client.get(base+'status').get_json()['accounts'][0]
+            self.assertEqual((now['state'],now['can_publish']),('published',False))
+            with self.app.app_context():
+                tenant=db.session.get(TenantProfile,tenant_id)
+                self.assertEqual(flows.published_flow_id(tenant,'123456789012345'),'900000000000001')
+                self.assertEqual(flows.published_flow_id(tenant,'999'),'')           # a form belongs to one account
+            # The topics change: the menu keeps the published form until a new one is really published.
+            topic=client.get(self.url()+'/whatsapp-flow').get_json()['summary']['topics'][0]['id']
+            owner='start' if topic!='start' else 'requirements'
+            changed=self.revise(client,state['revision'],{'nodes':{owner:{'actions':[{'code':'7','label':'Tema renombrado','target':topic}]}}})
+            self.assertEqual(changed.status_code,200,changed.get_json())
+            self.assertEqual(client.get(base+'status').get_json()['accounts'][0]['state'],'outdated')
+            def refuse(self_,**kwargs):
+                raise MetaFlowManagementError('meta_flow_validation_failed','x',status_code=422,details={'meta_flow_id':'900000000000002','validation_errors':[{'message':'Título demasiado largo'}]})
+            with patch('services.meta_flow_management.MetaFlowGraphClient.provision_and_publish',refuse):
+                self.assertEqual(post({'account':account['ref']}).status_code,502)
+            failed=client.get(base+'status').get_json()['accounts'][0]
+            self.assertEqual((failed['state'],failed['problem']),('failed','Título demasiado largo'))
+            with self.app.app_context():
+                self.assertEqual(flows.published_flow_id(db.session.get(TenantProfile,tenant_id),'123456789012345'),'900000000000001')
+            again=[]
+            def retry(self_,**kwargs):
+                again.append(kwargs);return {'verification':{'meta_flow_id':'900000000000002'},'created':False,'published_now':True}
+            with patch('services.meta_flow_management.MetaFlowGraphClient.provision_and_publish',retry):
+                self.assertEqual(post({'account':account['ref']}).status_code,200)
+            self.assertEqual(again[0]['meta_flow_id'],'900000000000002')     # the half-made draft is continued, not duplicated
+            with self.app.app_context():
+                self.assertEqual(flows.published_flow_id(db.session.get(TenantProfile,tenant_id),'123456789012345'),'900000000000002')
+        finally:
+            self.app.config.pop('META_GRAPH_ACCESS_TOKEN',None)
+            with self.app.app_context():
+                ProviderSender.query.filter_by(tenant_id=tenant_id).delete()
+                tenant=db.session.get(TenantProfile,tenant_id)
+                config=dict(tenant.configuracion or {});config.pop('institutional_consult_flow',None);tenant.configuracion=config
+                db.session.commit()
     def test_history_tells_the_team_what_changed_newest_first_without_an_email(self):
         client=self.login();state=self.seed(client)
         state=self.put(client,'publish',state['revision']).get_json()

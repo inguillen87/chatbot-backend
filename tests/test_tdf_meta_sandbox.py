@@ -2406,3 +2406,39 @@ def test_the_person_sees_read_and_typing_before_the_answer_and_a_failure_never_s
     # Never a message id that is not WhatsApp's own.
     assert pilot.cloud.signal_reading(binding_loader=lambda: pytest.fail("no binding for an invalid id"),
         message_id="otra-cosa", now=NOW, policy_check=lambda *a: True, post=lambda *a, **k: pytest.fail("no POST")) is False
+
+
+def test_the_menu_opens_the_form_published_from_the_panel_for_its_own_account(environment):
+    from flask import current_app
+    from sqlalchemy.orm.attributes import flag_modified
+    from models import TenantProfile
+    saved = {key: current_app.config.get(key) for key in
+             ("META_TDF_SANDBOX_FLOW_ID", "META_TDF_SANDBOX_FLOW_DRAFT", "META_TDF_SANDBOX_WABA_ID")}
+    tenant = db.session.get(TenantProfile, pilot.TENANT_ID)
+    before = dict(tenant.configuracion) if isinstance(tenant.configuracion, dict) else {}
+
+    def configure(value):
+        tenant.configuracion = {**before, **({"institutional_consult_flow": value} if value is not None else {})}
+        flag_modified(tenant, "configuracion"); db.session.commit()
+    try:
+        current_app.config.update(META_TDF_SANDBOX_FLOW_ID="1168278078982203", META_TDF_SANDBOX_FLOW_DRAFT=True,
+                                  META_TDF_SANDBOX_WABA_ID=pilot.TEST_WABA)
+        # Nothing published from the panel: the configured form, as a draft on the test number.
+        assert pilot._panel_flow_id() == "" and pilot._menu_flow_id() == "1168278078982203"
+        # Published in another account: a form belongs to one account, so it is not used here.
+        configure({"999999999999": {"flow_id": "900000000000001", "publicado": True}})
+        assert pilot._menu_flow_id() == "1168278078982203"
+        # Published in this number's account: it comes first, and it is no longer a draft.
+        configure({pilot.TEST_WABA: {"flow_id": "900000000000001", "publicado": True}})
+        assert pilot._menu_flow_id() == "900000000000001"
+        payload = pilot._reply_payload(CONTACT, "Elegí", (pilot.FLOW_MENU,), None)
+        parameters = payload["interactive"]["action"]["parameters"]
+        assert parameters["flow_id"] == "900000000000001" and parameters.get("mode") != "draft"
+        # A new version left half-way keeps the form people already use.
+        configure({pilot.TEST_WABA: {"flow_id": "900000000000002", "publicado": False, "sirve": "900000000000001"}})
+        assert pilot._menu_flow_id() == "900000000000001"
+        configure({pilot.TEST_WABA: {"flow_id": "no-es-un-id", "publicado": True}})
+        assert pilot._menu_flow_id() == "1168278078982203"
+    finally:
+        configure(None)
+        current_app.config.update(saved)
