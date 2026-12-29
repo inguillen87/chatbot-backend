@@ -141,6 +141,19 @@ def private_knowledge_history(actor, slug):
     from services.institutional_assistant import knowledge_history
     return _reply(knowledge_history(tenant, read_state(tenant), limit=_bounded_integer('limit', 20, 1, 50)))
 
+@institutional_assistant_bp.route('/api/admin/tenants/<slug>/institutional-assistant/announcements', methods=['GET'])
+@limiter.limit('30 per minute')
+@token_requerido
+@auth_sin_escrituras_implicitas
+def private_announcements(actor, slug):
+    """How many people asked for notices by WhatsApp and what is still missing to send one. It sends nothing."""
+    _origin()
+    if request.content_length:
+        raise ContentError('knowledge_command_invalid', 400)
+    from services import institutional_announcements
+    return _reply(institutional_announcements.overview(_tenant(slug, actor), current_app.config))
+
+
 def _published_or_none(tenant):
     """The published knowledge, or None while the organization has nothing public yet."""
     try:
