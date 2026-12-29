@@ -151,13 +151,22 @@ def private_monthly_report(actor, slug):
     if request.content_length:
         raise ContentError('knowledge_command_invalid', 400)
     from services import institutional_content_review, institutional_monthly_report
-    tenant = _tenant(slug, actor, optional=('month',))
-    months = request.args.getlist('month')
-    if len(months) > 1 or (months and not re.fullmatch(r'20[0-9]{2}-(0[1-9]|1[0-2])', months[0])):
+    tenant = _tenant(slug, actor, optional=('month', 'from', 'to'))
+    months, starts, ends = request.args.getlist('month'), request.args.getlist('from'), request.args.getlist('to')
+    if len(months) > 1 or (months and not re.fullmatch(r'20[0-9]{2}-(0[1-9]|1[0-2])', months[0])) \
+            or len(starts) != len(ends) or len(starts) > 1 or (starts and months):
         raise ContentError('knowledge_command_invalid', 400)
+    start = end = None
+    if starts:
+        from datetime import date
+        try:
+            start, end = date.fromisoformat(starts[0]), date.fromisoformat(ends[0])
+        except ValueError as error:
+            raise ContentError('knowledge_command_invalid', 400) from error
     state = read_state(tenant)
     pending = institutional_content_review.review(tenant, state)['pending'] if state else None
-    result = institutional_monthly_report.report(tenant, state, month=months[0] if months else None, pending_review=pending)
+    result = institutional_monthly_report.report(tenant, state, month=months[0] if months else None, start=start, end=end,
+                                                 pending_review=pending)
     if result is None:
         raise ContentError('knowledge_report_month_unavailable', 404)
     return _reply(result)

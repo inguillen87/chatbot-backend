@@ -20,6 +20,10 @@ UI = {
     'title': 'Informe mensual',
     'intro': 'El mes del asistente en una página: cuánta gente lo usó, qué buscó, qué quedó sin respuesta y qué corrigió el equipo.',
     'show': 'Ver el informe', 'hide': 'Cerrar', 'month': 'Mes', 'print': 'Imprimir o guardar en PDF',
+    'period_title': 'Otro período', 'period_help': 'Para que el informe coincida con el período de una factura.',
+    'period_from': 'Desde', 'period_to': 'Hasta', 'period_apply': 'Ver ese período', 'period_chosen': 'Período elegido',
+    'period_invalid': 'Elegí dos fechas, la primera anterior a la segunda, con 62 días como máximo entre ambas.',
+    'previous_period': 'Período anterior: {n}', 'partial_period': 'Período en curso: datos hasta hoy.',
     'unavailable': 'No se pudo armar el informe. Probá de nuevo en un momento.',
     'partial': 'Mes en curso: datos hasta hoy.',
     'heading': 'Informe de {month}', 'generated': 'Generado el {date}.',
@@ -74,12 +78,14 @@ def _period(metrics, tenant, state, year, month, today):
     return metrics(tenant, state, days=last, utc_offset_minutes=-180, now=end)
 
 
-def _changes(tenant, year, month):
-    """What the team did to the content in the month, from the trail every change leaves."""
-    from models import AuditEvent
-    start = datetime(year, month, 1, tzinfo=ART)
+def _month_bounds(year, month):
     next_year, next_month = _shift(year, month, 1)
-    end = datetime(next_year, next_month, 1, tzinfo=ART)
+    return datetime(year, month, 1, tzinfo=ART), datetime(next_year, next_month, 1, tzinfo=ART)
+
+
+def _changes(tenant, start, end):
+    """What the team did to the content between two moments, from the trail every change leaves."""
+    from models import AuditEvent
     rows = (AuditEvent.query.filter(AuditEvent.tenant_id == tenant.id, AuditEvent.event_type.like('institutional_knowledge.%'),
                                     AuditEvent.created_at >= start, AuditEvent.created_at < end)
             .order_by(AuditEvent.created_at.asc()).limit(500).all())
@@ -113,20 +119,20 @@ def _work(changes):
     return lines
 
 
-def _sentences(month_label, activity, previous_total, answers, top, missing, changes, partial):
-    """The month in words. Each sentence states one figure of the page; none interprets it."""
+def _sentences(when, activity, previous_total, answers, top, missing, changes, partial, previous_name='el mes anterior'):
+    """The period in words. Each sentence states one figure of the page; none interprets it."""
     total = activity['total']
     if not total:
-        return [f'En {month_label} no hubo consultas registradas.']
-    lines = [f'En {month_label} el asistente recibió {_plural(total, "1 consulta", "{n} consultas")}'
+        return [f'{when} no hubo consultas registradas.']
+    lines = [f'{when} el asistente recibió {_plural(total, "1 consulta", "{n} consultas")}'
              + (f': {_n(activity["by_channel"]["web_reader"])} por la web y {_n(activity["by_channel"]["whatsapp"])} por WhatsApp.'
                 if activity['by_channel']['whatsapp'] else ', todas por la web.')]
     if previous_total and not partial:
         change = round((total - previous_total) * 100 / previous_total)
         if change:
-            lines.append(f'Son {abs(change)} % {"más" if change > 0 else "menos"} que el mes anterior ({_n(previous_total)}).')
+            lines.append(f'Son {abs(change)} % {"más" if change > 0 else "menos"} que {previous_name} ({_n(previous_total)}).')
         else:
-            lines.append('Es la misma cantidad que el mes anterior.')
+            lines.append(f'Es la misma cantidad que {previous_name}.')
     if answers['resolution'] is not None:
         lines.append(f'De las {_n(answers["interpreted"])} preguntas escritas o dictadas, el contenido publicado respondió {answers["resolution"]} %.')
     if top:
@@ -143,18 +149,47 @@ def _sentences(month_label, activity, previous_total, answers, top, missing, cha
     return lines
 
 
-def report(tenant, state, *, month=None, today=None, metrics=None, pending_review=None):
-    """The report of one month ('YYYY-MM'; the current one by default)."""
+MAX_PERIOD_DAYS = 62
+PERIOD_REACH_DAYS = 200
+
+
+def _day(value):
+    return f'{value.day} de {_MONTHS[value.month - 1]} de {value.year}'
+
+
+def report(tenant, state, *, month=None, start=None, end=None, today=None, metrics=None, pending_review=None):
+    """The report of one calendar month ('YYYY-MM'; the current one by default) or of the days between
+    two dates (start and end as dates, both included): the period an invoice covers, for instance."""
     if metrics is None:
         from services.institutional_assistant_metrics import question_metrics as metrics
     today = (today or datetime.now(ART)).astimezone(ART)
-    year, mon = (int(month[:4]), int(month[5:7])) if month else (today.year, today.month)
     offered = [_shift(today.year, today.month, -index) for index in range(MONTHS_OFFERED)]
-    if (year, mon) not in offered:
-        return None
-    partial = (year, mon) == (today.year, today.month)
-    current = _period(metrics, tenant, state, year, mon, today)
-    previous = _period(metrics, tenant, state, *_shift(year, mon, -1), today)
+    if start is not None or end is not None:
+        if (start is None or end is None or start > end or (end - start).days + 1 > MAX_PERIOD_DAYS
+                or start > today.date() or (today.date() - start).days > PERIOD_REACH_DAYS):
+            return None
+        partial = end >= today.date()
+        last = min(end, today.date())
+        days = (last - start).days + 1
+        current = metrics(tenant, state, days=days, utc_offset_minutes=-180, now=datetime(last.year, last.month, last.day, 23, 59, 59, tzinfo=ART))
+        before = start - timedelta(days=1)
+        previous = metrics(tenant, state, days=days, utc_offset_minutes=-180, now=datetime(before.year, before.month, before.day, 23, 59, 59, tzinfo=ART))
+        bounds = (datetime(start.year, start.month, start.day, tzinfo=ART), datetime(last.year, last.month, last.day, tzinfo=ART) + timedelta(days=1))
+        same_year = start.year == end.year
+        label = f'{start.day} de {_MONTHS[start.month - 1]}{"" if same_year else f" de {start.year}"} al {_day(end)}'
+        title, when, previous_name = f'Informe del {label}', f'Entre el {label.replace(" al ", " y el ")}', 'el período anterior'
+        code, period = f'{end.year:04d}-{end.month:02d}', {'from': start.isoformat(), 'to': end.isoformat()}
+    else:
+        year, mon = (int(month[:4]), int(month[5:7])) if month else (today.year, today.month)
+        if (year, mon) not in offered:
+            return None
+        partial = (year, mon) == (today.year, today.month)
+        current = _period(metrics, tenant, state, year, mon, today)
+        previous = _period(metrics, tenant, state, *_shift(year, mon, -1), today)
+        bounds = _month_bounds(year, mon)
+        label = _month((year, mon))
+        title, when, previous_name = f'Informe de {label}', f'En {label}', 'el mes anterior'
+        code, period = f'{year:04d}-{mon:02d}', None
     nodes = state['bundle']['nodes'] if state else {}
     activity = {'total': current['activity']['total'], 'visits': current['activity']['visits'], 'questions': current['activity']['questions'],
                 'by_channel': dict(current['activity']['by_channel']), 'previous_total': previous['activity']['total'],
@@ -170,15 +205,14 @@ def report(tenant, state, *, month=None, today=None, metrics=None, pending_revie
     top = [{'title': nodes[key]['title'] if key in nodes else None, 'count': count}
            for key, count in sorted(looked.items(), key=lambda item: (-item[1], item[0]))[:TOP]]
     missing = [{'title': row['title'], 'count': row['count']} for row in current['uncovered_by_node'] if not row.get('is_start')][:5]
-    changes = _changes(tenant, year, mon)
-    label = _month((year, mon))
+    changes = _changes(tenant, *bounds)
     return {
         'contract_version': CONTRACT, 'tenant': {'id': tenant.id, 'slug': tenant.slug},
         'organization': str(getattr(tenant, 'nombre', '') or tenant.slug)[:120],
-        'month': f'{year:04d}-{mon:02d}', 'month_label': label, 'partial': partial,
+        'month': code, 'month_label': label, 'title': title, 'period': period, 'partial': partial,
         'generated': f'{today.day} de {_MONTHS[today.month - 1]} de {today.year}',
         'months': [{'value': f'{y:04d}-{m:02d}', 'label': _month((y, m))} for y, m in offered],
-        'summary': _sentences(label, activity, activity['previous_total'], answers, top, missing, changes, partial),
+        'summary': _sentences(when, activity, activity['previous_total'], answers, top, missing, changes, partial, previous_name),
         'activity': activity, 'answers': answers, 'top_topics': top, 'missing_topics': missing,
         'feedback': {'helpful': current['feedback']['helpful'], 'unhelpful': current['feedback']['unhelpful'],
                      'reasons': [{'label': UI['reason_' + key], 'count': count}
@@ -186,5 +220,7 @@ def report(tenant, state, *, month=None, today=None, metrics=None, pending_revie
         'changes': changes, 'work': _work(changes),
         'content': {'topics': max(0, len(nodes) - 1) if nodes else 0, 'sources': len(state['bundle']['sources']) if state else 0,
                     'pending_review': pending_review},
-        'truncated': bool(current['truncated']), 'ui': deepcopy(UI),
+        'truncated': bool(current['truncated']),
+        # The same page serves a month or a chosen period: its labels follow.
+        'ui': {**deepcopy(UI), **({'partial': UI['partial_period'], 'previous': UI['previous_period']} if period else {})},
     }
