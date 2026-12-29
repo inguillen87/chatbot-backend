@@ -7,6 +7,7 @@ from models import TenantProfile
 from extensions import limiter
 from utils.auth_helpers import token_requerido, auth_sin_escrituras_implicitas
 from utils.tenant_admin_access import can_manage_tenant_control_plane
+from utils.admin_decorators import super_admin_required
 from services.institutional_assistant import workspace, read_state, save_state, answer
 from services.institutional_assistant_content import ContentError, MAX_BYTES
 from services.institutional_assistant_metrics import (
@@ -140,6 +141,19 @@ def private_knowledge_history(actor, slug):
     tenant = _tenant(slug, actor, optional=('limit',))
     from services.institutional_assistant import knowledge_history
     return _reply(knowledge_history(tenant, read_state(tenant), limit=_bounded_integer('limit', 20, 1, 50)))
+
+@institutional_assistant_bp.route('/api/admin/institutional-assistants/health', methods=['GET'])
+@limiter.limit('20 per minute')
+@token_requerido
+@super_admin_required
+def platform_assistants_health(current_user):
+    """Every institutional assistant on one screen, for whoever operates the platform. Counts only."""
+    _origin()
+    if request.content_length or request.args:
+        raise ContentError('knowledge_command_invalid', 400)
+    from services import institutional_fleet_health
+    return _reply(institutional_fleet_health.fleet())
+
 
 @institutional_assistant_bp.route('/api/admin/tenants/<slug>/institutional-assistant/report', methods=['GET'])
 @limiter.limit('20 per minute')
