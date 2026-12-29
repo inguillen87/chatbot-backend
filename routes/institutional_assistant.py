@@ -141,6 +141,56 @@ def private_knowledge_history(actor, slug):
     from services.institutional_assistant import knowledge_history
     return _reply(knowledge_history(tenant, read_state(tenant), limit=_bounded_integer('limit', 20, 1, 50)))
 
+@institutional_assistant_bp.route('/api/admin/tenants/<slug>/institutional-assistant/review', methods=['GET'])
+@limiter.limit('30 per minute')
+@token_requerido
+@auth_sin_escrituras_implicitas
+def private_content_review(actor, slug):
+    """Data that disagree between topics and links due for a review. It reads the answers; it changes none."""
+    _origin()
+    if request.content_length:
+        raise ContentError('knowledge_command_invalid', 400)
+    from services import institutional_content_review
+    from services.institutional_assistant import node_dates
+    tenant = _tenant(slug, actor)
+    state = read_state(tenant)
+    return _reply(institutional_content_review.review(tenant, state, dates=node_dates(tenant.id, state) if state else None))
+
+
+@institutional_assistant_bp.route('/api/admin/tenants/<slug>/institutional-assistant/review/<action>', methods=['POST'])
+@limiter.limit('30 per minute')
+@token_requerido
+@auth_sin_escrituras_implicitas
+def private_content_review_mark(actor, slug, action):
+    """The team says a difference is right as it is («accept») or wants to hear about it again («restore»)."""
+    _origin()
+    from cutover_writer_fence import cutover_writer_fence_enabled
+    from models import db
+    from services import institutional_content_review
+    from services.institutional_assistant import node_dates
+    tenant = _tenant(slug, actor)
+    if action not in ('accept', 'restore'):
+        raise ContentError('knowledge_command_invalid', 400)
+    if cutover_writer_fence_enabled(current_app.config):
+        raise ContentError('knowledge_maintenance', 503)
+    if request.headers.get('X-Chatboc-Knowledge') != '1':
+        raise ContentError('knowledge_confirmation_required', 400)
+    command = _json()
+    if set(command) != {'finding'} or not isinstance(command['finding'], str) or not re.fullmatch(r'[0-9a-f]{24}', command['finding']):
+        raise ContentError('knowledge_command_invalid', 400)
+    state = read_state(tenant)
+    try:
+        if institutional_content_review.mark(db.session, tenant, state, command['finding'], action == 'accept') is None:
+            raise ContentError('knowledge_review_finding_unknown', 404)
+    except ContentError:
+        db.session.rollback()
+        raise
+    except Exception:
+        db.session.rollback()
+        raise
+    return _reply(institutional_content_review.review(tenant, state, dates=node_dates(tenant.id, state) if state else None))
+
+
 @institutional_assistant_bp.route('/api/admin/tenants/<slug>/institutional-assistant/announcements', methods=['GET'])
 @limiter.limit('30 per minute')
 @token_requerido
