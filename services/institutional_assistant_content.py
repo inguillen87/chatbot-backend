@@ -887,6 +887,45 @@ def node_acronyms(glossary, node):
     return [{'acronym': acronym, 'expansion': expansion}
             for _, acronym, expansion in sorted(positions)[:MAX_NODE_ACRONYMS]]
 
+_CHECKLIST_LEAD = re.compile(
+    r'requisit|document|qu[eé] llevar|llevar|presentar|present[aá]|necesit[aá]s|hay que|prepar[aá]|adjunt|papeles|planilla', re.IGNORECASE)
+_CHECKLIST_ITEM = re.compile(r'^(?:[•*-]|[1-9]\d{0,2}[.)])[\t ]+(.+)$')
+# A list of offices is not a list of things to bring: an item that opens with a place or a channel.
+_CHECKLIST_NOT_ITEM = re.compile(r'^(?:ushuaia|r[ií]o grande|tolhuin|direcci[oó]n|tel[eé]fono|correo|horario|whatsapp|d[oó]nde|cu[aá]ndo|por tel[eé]fono|en persona)\b[^:]{0,60}:', re.IGNORECASE)
+MAX_CHECKLIST_ITEMS = 20
+
+
+def node_checklist(node):
+    """The things an answer asks the person to bring, as a list they can tick off. None when there is none.
+
+    It is the answer's own list, word for word: the first run of three or more list items that
+    the answer (its title or the sentence right before the list) presents as requirements or
+    documents. Lists of offices, phones and schedules are not it."""
+    lines = str(node.get('text') or '').split('\n')
+    title = str(node.get('title') or '')
+    index = 0
+    while index < len(lines):
+        if not _CHECKLIST_ITEM.match(lines[index]):
+            index += 1
+            continue
+        start, items = index, []
+        while index < len(lines):
+            match = _CHECKLIST_ITEM.match(lines[index])
+            if match:
+                items.append(match.group(1).strip())
+            elif items and lines[index][:1] in (' ', '\t') and lines[index].strip():
+                items[-1] += ' ' + lines[index].strip()
+            else:
+                break
+            index += 1
+        lead = next((line for line in reversed(lines[:start]) if line.strip()), '')
+        announced = _CHECKLIST_LEAD.search(lead) if lead else _CHECKLIST_LEAD.search(title)
+        if (len(items) >= 3 and (announced or (not lead.rstrip().endswith(':') and _CHECKLIST_LEAD.search(title)))
+                and not any(_CHECKLIST_NOT_ITEM.match(item) for item in items)):
+            return [item[:400] for item in items[:MAX_CHECKLIST_ITEMS]]
+    return None
+
+
 def materialize_node(node, *, public=False, glossary=None):
     value = deepcopy(node)
     value['sources'] = [_source_projection(source, public=public) for source in value['sources']]
@@ -895,4 +934,7 @@ def materialize_node(node, *, public=False, glossary=None):
     acronyms = node_acronyms(glossary, node) if glossary else []
     if acronyms:
         value['acronyms'] = acronyms
+    checklist = node_checklist(node)
+    if checklist:
+        value['checklist'] = checklist
     return value
