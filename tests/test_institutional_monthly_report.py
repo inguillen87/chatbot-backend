@@ -32,7 +32,7 @@ def _metrics(calls):
 def _report(monkeypatch, **extra):
     monkeypatch.setattr(monthly, '_changes', lambda tenant, start, end: {'corrections': 1, 'topics_corrected': 12, 'links_renewed': 3, 'versions_loaded': 0, 'publications': 0})
     calls = []
-    return monthly.report(TENANT, STATE, today=TODAY, metrics=_metrics(calls), pending_review=5, **extra), calls
+    return monthly.report(TENANT, STATE, today=TODAY, metrics=_metrics(calls), pending_review=5, first_publication=None, **extra), calls
 
 
 def test_the_running_month_is_read_up_to_today_and_compared_with_the_whole_previous_one(monkeypatch):
@@ -73,7 +73,7 @@ def test_a_month_outside_the_last_six_is_not_offered_and_an_empty_one_says_so(mo
     empty = {'activity': {'total': 0, 'visits': 0, 'questions': 0, 'by_channel': {'web_reader': 0, 'whatsapp': 0}, 'by_day': [], 'by_node': []},
              'totals': {'answered': 0, 'uncovered': 0}, 'interpreted': 0, 'resolution_rate': None, 'answered_by_node': [], 'uncovered_by_node': [],
              'feedback': {'helpful': 0, 'unhelpful': 0}, 'truncated': False}
-    quiet = monthly.report(TENANT, None, today=TODAY, metrics=lambda *a, **k: empty)
+    quiet = monthly.report(TENANT, None, today=TODAY, metrics=lambda *a, **k: empty, first_publication=None)
     assert quiet['summary'] == ['En diciembre de 2026 no hubo consultas registradas.']
     assert quiet['content'] == {'topics': 0, 'sources': 0, 'pending_review': None} and quiet['answers']['resolution'] is None
 
@@ -84,7 +84,7 @@ def test_a_period_between_two_dates_matches_an_invoice(monkeypatch):
     monkeypatch.setattr(monthly, '_changes', lambda tenant, start, end: seen.append((start.isoformat(), end.isoformat())) or
                         {'corrections': 0, 'topics_corrected': 0, 'links_renewed': 0, 'versions_loaded': 1, 'publications': 1})
     calls = []
-    data = monthly.report(TENANT, STATE, start=date(2026, 11, 17), end=date(2026, 12, 16), today=TODAY, metrics=_metrics(calls), pending_review=0)
+    data = monthly.report(TENANT, STATE, start=date(2026, 11, 17), end=date(2026, 12, 16), today=TODAY, metrics=_metrics(calls), pending_review=0, first_publication=None)
     # Thirty days ending on the 16th, compared with the thirty days before them.
     assert calls == [(30, -180, '2026-12-16T23:59:59-03:00'), (30, -180, '2026-11-16T23:59:59-03:00')]
     assert seen == [('2026-11-17T00:00:00-03:00', '2026-12-17T00:00:00-03:00')]
@@ -93,14 +93,27 @@ def test_a_period_between_two_dates_matches_an_invoice(monkeypatch):
     assert 'que el período anterior (200)' in data['summary'][1]
     assert data['ui']['previous'] == 'Período anterior: {n}' and data['work'] == ['Se cargó 1 versión nueva del contenido.']
     # A running period is read up to today; a year change is written out.
-    running = monthly.report(TENANT, STATE, start=date(2026, 12, 17), end=date(2027, 1, 16), today=TODAY, metrics=_metrics([]))
+    running = monthly.report(TENANT, STATE, start=date(2026, 12, 17), end=date(2027, 1, 16), today=TODAY, metrics=_metrics([]), first_publication=None)
     assert running['partial'] is True and running['title'] == 'Informe del 17 de diciembre de 2026 al 16 de enero de 2027'
     assert len(running['activity']['by_day']) == 13 and running['ui']['partial'] == 'Período en curso: datos hasta hoy.'
     for bad in ((date(2026, 12, 16), date(2026, 11, 17)), (date(2026, 9, 1), date(2026, 12, 16)), (date(2027, 2, 1), date(2027, 2, 20)),
                 (date(2026, 1, 1), date(2026, 1, 31)), (date(2026, 11, 17), None)):
-        assert monthly.report(TENANT, STATE, start=bad[0], end=bad[1], today=TODAY, metrics=_metrics([])) is None
+        assert monthly.report(TENANT, STATE, start=bad[0], end=bad[1], today=TODAY, metrics=_metrics([]), first_publication=None) is None
 
 
 def test_a_month_report_carries_its_title(monkeypatch):
     data, _ = _report(monkeypatch)
     assert data['title'] == 'Informe de diciembre de 2026' and data['period'] is None and data['ui']['previous'] == 'Mes anterior: {n}'
+
+
+def test_activity_before_the_assistant_opened_to_the_public_is_named_as_trials(monkeypatch):
+    from datetime import date
+    monkeypatch.setattr(monthly, '_changes', lambda *args: {'corrections': 0, 'topics_corrected': 0, 'links_renewed': 0, 'versions_loaded': 0, 'publications': 1})
+    opened = lambda tenant: date(2026, 12, 9)
+    data = monthly.report(TENANT, STATE, today=TODAY, metrics=_metrics([]), first_publication=opened)
+    # The fake board counts as many consultations as the day of the month: 1 + … + 8 before the 9th.
+    assert data['summary'][1] == ('El asistente se abrió al público el 9 de diciembre: 36 de las consultas son anteriores '
+                                  'y corresponden a las pruebas de la puesta en marcha.')
+    earlier = monthly.report(TENANT, STATE, today=TODAY, metrics=_metrics([]), first_publication=lambda tenant: date(2026, 10, 1))
+    assert not any('pruebas' in line for line in earlier['summary'])
+    assert monthly._trial_note(date(2026, 12, 1), [{'date': '2026-12-01', 'count': 5}]) is None

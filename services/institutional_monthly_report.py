@@ -107,6 +107,28 @@ def _changes(tenant, start, end):
     return {'corrections': corrections, 'topics_corrected': len(topics), 'links_renewed': renewed, 'versions_loaded': loads, 'publications': publications}
 
 
+def _first_publication(tenant):
+    """The day the assistant was first opened to the public, or None."""
+    from models import AuditEvent
+    row = (AuditEvent.query.filter(AuditEvent.tenant_id == tenant.id, AuditEvent.event_type == 'institutional_knowledge.publish')
+           .order_by(AuditEvent.created_at.asc()).first())
+    if row is None or row.created_at is None:
+        return None
+    stamp = row.created_at if row.created_at.tzinfo else row.created_at.replace(tzinfo=timezone.utc)
+    return stamp.astimezone(ART).date()
+
+
+def _trial_note(published, by_day):
+    """When the assistant opened to the public inside the period: how much of the activity came before, from trials."""
+    if published is None or not by_day or not by_day[0]['date'] < published.isoformat() <= by_day[-1]['date']:
+        return None
+    before = sum(row['count'] for row in by_day if row['date'] < published.isoformat())
+    if not before:
+        return None
+    return (f'El asistente se abrió al público el {published.day} de {_MONTHS[published.month - 1]}: '
+            f'{_plural(before, "1 de las consultas es anterior", "{n} de las consultas son anteriores")} y corresponden a las pruebas de la puesta en marcha.')
+
+
 def _work(changes):
     """What the team did to the content, one line per kind of change."""
     lines = []
@@ -157,7 +179,8 @@ def _day(value):
     return f'{value.day} de {_MONTHS[value.month - 1]} de {value.year}'
 
 
-def report(tenant, state, *, month=None, start=None, end=None, today=None, metrics=None, pending_review=None):
+def report(tenant, state, *, month=None, start=None, end=None, today=None, metrics=None, pending_review=None,
+           first_publication=_first_publication):
     """The report of one calendar month ('YYYY-MM'; the current one by default) or of the days between
     two dates (start and end as dates, both included): the period an invoice covers, for instance."""
     if metrics is None:
@@ -206,13 +229,17 @@ def report(tenant, state, *, month=None, start=None, end=None, today=None, metri
            for key, count in sorted(looked.items(), key=lambda item: (-item[1], item[0]))[:TOP]]
     missing = [{'title': row['title'], 'count': row['count']} for row in current['uncovered_by_node'] if not row.get('is_start')][:5]
     changes = _changes(tenant, *bounds)
+    summary = _sentences(when, activity, activity['previous_total'], answers, top, missing, changes, partial, previous_name)
+    trial = _trial_note(first_publication(tenant) if first_publication else None, activity['by_day'])
+    if trial:
+        summary.insert(1, trial)
     return {
         'contract_version': CONTRACT, 'tenant': {'id': tenant.id, 'slug': tenant.slug},
         'organization': str(getattr(tenant, 'nombre', '') or tenant.slug)[:120],
         'month': code, 'month_label': label, 'title': title, 'period': period, 'partial': partial,
         'generated': f'{today.day} de {_MONTHS[today.month - 1]} de {today.year}',
         'months': [{'value': f'{y:04d}-{m:02d}', 'label': _month((y, m))} for y, m in offered],
-        'summary': _sentences(when, activity, activity['previous_total'], answers, top, missing, changes, partial, previous_name),
+        'summary': summary,
         'activity': activity, 'answers': answers, 'top_topics': top, 'missing_topics': missing,
         'feedback': {'helpful': current['feedback']['helpful'], 'unhelpful': current['feedback']['unhelpful'],
                      'reasons': [{'label': UI['reason_' + key], 'count': count}
