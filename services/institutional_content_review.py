@@ -49,6 +49,9 @@ UI = {
     'restore': 'Volver a avisar', 'restored_done': 'Listo. Vuelve a aparecer en la revisión.',
     'links_title': 'Enlaces para volver a revisar',
     'links_help': 'Cada enlace tiene una fecha de revisión. Cuando esa fecha pasa, el asistente deja de mostrarlo hasta que el equipo confirme que sigue funcionando.',
+    'link_open': 'Abrir el enlace', 'link_renew': 'Sigue funcionando: mostrarlo seis meses más', 'link_renewing': 'Guardando…',
+    'link_renewed': 'Listo. El enlace se muestra seis meses más.', 'link_renew_failed': 'No se pudo guardar. Recargá la página y probá de nuevo.',
+    'link_check': 'Abrí el enlace y confirmá que sigue llevando a donde dice. Si ya no sirve, quitalo desde el tema.',
     'link_expired': 'Dejó de mostrarse el {date}', 'link_today': 'Deja de mostrarse hoy',
     'link_soon_one': 'Deja de mostrarse mañana', 'link_soon_many': 'Deja de mostrarse en {n} días, el {date}',
     'stale_title': 'Temas sin cambios hace más de seis meses',
@@ -224,7 +227,10 @@ def _units(node):
         if not lines:
             continue
         places = {key for line in lines for key, _ in addresses(line)}
-        if len(lines) > 1 and (len(places) >= 2 or sum(1 for line in lines if hours(line)) >= 2):
+        # A line that carries both a street and a phone or e-mail is one place of a list, even when
+        # the other places of that list have no street written yet.
+        listed = any(addresses(line) and (phones(line) or emails(line)) for line in lines)
+        if len(lines) > 1 and (listed or len(places) >= 2 or sum(1 for line in lines if hours(line)) >= 2):
             yield from lines
         else:
             yield '\n'.join(lines)
@@ -250,6 +256,19 @@ def _finding(nodes, kind, about, variants):
         values.append({'value': shown, 'topics': topics, 'more_topics': more})
     return {'id': _fingerprint(kind, [key for key, _, _ in variants] + ([about[0]] if about else [])), 'kind': kind,
             'about': about[1] if about else None, 'values': values}
+
+
+_SCANS = {}
+
+
+def scan_revision(state):
+    """scan() once per stored version: the answers of a version never change."""
+    key = state['revision']
+    if key not in _SCANS:
+        if len(_SCANS) > 16:
+            _SCANS.clear()
+        _SCANS[key] = scan(state['bundle'])
+    return deepcopy(_SCANS[key])
 
 
 def scan(bundle):
@@ -396,7 +415,7 @@ def review(tenant, state, *, dates=None, today=None):
         return {**base, 'revision': None, 'checked': {'topics': 0, 'links': 0}, 'findings': [], 'accepted': [], 'links': [],
                 'stale': [], 'stale_count': 0, 'pending': 0}
     bundle, marks = state['bundle'], _accepted(tenant)
-    found = scan(bundle)
+    found = scan_revision(state)
     link_ids = {link.get('id') or link.get('url') for node in bundle['nodes'].values() for link in node.get('links') or []}
     due, stale = links_due(bundle, today), stale_topics(bundle, dates or {}, today)
     open_findings = [item for item in found if item['id'] not in marks][:MAX_FINDINGS]
@@ -410,7 +429,7 @@ def review(tenant, state, *, dates=None, today=None):
 def mark(session, tenant, state, finding_id, accepted, *, now=None):
     """The team says a difference is right as it is, or takes that back. Returns the review again."""
     marks = _accepted(tenant)
-    current = {item['id'] for item in scan(state['bundle'])} if state else set()
+    current = {item['id'] for item in scan_revision(state)} if state else set()
     if accepted:
         if finding_id not in current:
             return None

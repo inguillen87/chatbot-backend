@@ -86,6 +86,12 @@ def test_a_card_of_one_place_is_read_as_a_whole_and_a_list_of_places_line_by_lin
     assert all('09:00' not in value['value'] for value in found[0]['values'])
 
 
+def test_a_place_without_a_street_does_not_borrow_the_street_of_its_neighbour():
+    listing = 'Transporte:\n• Río Grande: Roca 377. Teléfono: 2964-401400.\n• Tolhuin: la dirección está en actualización. Teléfono: 2964-479800.'
+    other = '• Tolhuin: Gob. Campos 246. Teléfono: 2964-479800.'
+    assert _kinds(_bundle(_node('transporte', listing), _node('sedes', other))) == []
+
+
 def test_fewer_details_are_not_a_contradiction():
     full = '• Mesa: Mitre 123. Tel. 2901-441100. Atención de 08:00 a 15:00; llamadas de 09:00 a 11:30.'
     short = '• Mesa: Mitre 123. Tel. 2901-441100. Atención de 08:00 a 15:00.'

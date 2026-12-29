@@ -280,6 +280,26 @@ class KnowledgeHTTPTests(ExistingResponderCases, QuestionMetricsCases, unittest.
         self.assertEqual(self.login('acceptance-b').post(self.url()+'/review/accept',json={'finding':finding['id']},headers={'X-Chatboc-Knowledge':'1'}).status_code,403)
         self.assertIn(self.app.test_client().get(self.url()+'/review').status_code,(401,403))
         self.assertEqual(self.app.test_client().get(self.url(public=True)+'/review').status_code,404)
+    def test_a_link_past_its_review_date_is_reported_and_the_team_can_keep_it_on_show(self):
+        client=self.login();tenant_id=self.accounts['acceptance-a']['tenant_id']
+        pack=sample(tenant_id,'acceptance-a')
+        pack['reference_links']={'tenant':pack['tenant'],'entries':[{'id':'guia','label':'Guía de trámites','url':'https://example.org/guia',
+            'status':'verified_reference','review_after':'2020-01-01T00:00:00Z','node_ids':['requirements']}]}
+        state=self.put(client,'import',None,pack).get_json()
+        data=client.get(self.url()+'/review').get_json()
+        self.assertEqual(data['pending'],1);self.assertEqual(data['checked'],{'topics':2,'links':1})
+        link=data['links'][0];self.assertEqual((link['id'],link['state'],link['url']),('guia','expired','https://example.org/guia'))
+        self.assertEqual([t['id'] for t in link['topics']],['requirements'])
+        node=lambda revision:client.get(self.node_url(revision)).get_json()['nodes'][0]
+        self.assertEqual(node(state['revision']).get('links',[]),[])
+        self.assertEqual(self.revise(client,state['revision'],{'renew_links':['nope']}).status_code,422)
+        renewed=self.revise(client,state['revision'],{'renew_links':['guia']});self.assertEqual(renewed.status_code,200,renewed.get_json())
+        fresh=renewed.get_json()['revision']
+        self.assertEqual([l['id'] for l in node(fresh)['links']],['guia'])
+        self.assertEqual(node(fresh)['text'],'Respuesta institucional de prueba.')
+        self.assertEqual(client.get(self.url()+'/review').get_json()['pending'],0)
+        entry=client.get(self.url()+'/history').get_json()['entries'][0]
+        self.assertEqual(entry['label'],'Se confirmó que 1 enlace sigue funcionando');self.assertEqual(entry['topic_count'],0)
     def test_whatsapp_flow_is_built_from_the_published_pack_for_its_own_admins_only(self):
         client=self.login();state=self.seed(client)
         self.assertEqual(client.get(self.url()+'/whatsapp-flow').status_code,404)

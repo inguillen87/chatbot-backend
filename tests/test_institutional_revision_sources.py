@@ -79,3 +79,42 @@ class RevisionWithSourcesTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class RenewLinksTests(unittest.TestCase):
+    """A link past its review date is hidden. After checking it, the team keeps it on show six more months."""
+
+    def expired(self):
+        bundle = pack()
+        for node in bundle['nodes'].values():
+            for link in node['links']:
+                if link['id'] == 'own-site':
+                    link['review_after'] = '2020-01-01T00:00:00Z'
+        return bundle
+
+    def test_a_checked_link_is_shown_again_without_touching_any_answer(self):
+        from datetime import datetime, timezone
+        bundle = self.expired()
+        self.assertNotIn('own-site', [l['id'] for l in materialize_node(bundle['nodes']['start'])['links']])
+        revised, changed = revise_bundle(bundle, {'renew_links': ['own-site']}, now=datetime(2026, 12, 29, 15, 0, tzinfo=timezone.utc))
+        self.assertEqual(changed, [])
+        for key in ('start', 'requirements'):
+            link = next(l for l in revised['nodes'][key]['links'] if l['id'] == 'own-site')
+            self.assertEqual(link['review_after'], '2027-06-27T15:00:00Z')
+            self.assertEqual(revised['nodes'][key]['text'], bundle['nodes'][key]['text'])
+        self.assertIn('own-site', [l['id'] for l in materialize_node(revised['nodes']['start'])['links']])
+        # The other link keeps its own date, and the stored bundle was not edited in place.
+        self.assertEqual(next(l for l in revised['nodes']['requirements']['links'] if l['id'] == 'other-site')['review_after'], '2099-01-01T00:00:00Z')
+        self.assertEqual(next(l for l in bundle['nodes']['start']['links'] if l['id'] == 'own-site')['review_after'], '2020-01-01T00:00:00Z')
+
+    def test_the_date_is_never_chosen_by_the_caller_and_unknown_links_are_refused(self):
+        bundle = self.expired()
+        for changes in ({'renew_links': ['nope']}, {'renew_links': []}, {'renew_links': ['own-site', 'own-site']}, {'renew_links': 'own-site'},
+                        {'renew_links': [{'id': 'own-site', 'review_after': '2999-01-01T00:00:00Z'}]}, {}):
+            with self.assertRaises(ContentError, msg=changes):
+                revise_bundle(bundle, changes)
+
+    def test_renewing_and_correcting_can_go_together(self):
+        revised, changed = revise_bundle(self.expired(), {'renew_links': ['own-site'], 'nodes': {'requirements': {'text': 'Texto corregido.'}}})
+        self.assertEqual(changed, ['requirements'])
+        self.assertEqual(revised['nodes']['requirements']['text'], 'Texto corregido.')
