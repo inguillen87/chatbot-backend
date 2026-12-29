@@ -17,6 +17,11 @@ from services.institutional_assistant_easy_read import is_easy_read_command
 KEY, CHANNEL = 'institutional_assistant', 'knowledge'
 UI = {
     'updated': 'Actualizado el {date}', 'next_options': 'Opciones para seguir',
+    'saved_save': 'Guardar para leer sin conexión', 'saved_saved': 'Guardada en este dispositivo',
+    'saved_title': 'Respuestas guardadas en este dispositivo', 'saved_note': 'Guardada el {date}.',
+    'saved_stale': 'Puede haber cambiado: cuando tengas conexión, abrila de nuevo.', 'saved_remove': 'Quitar de este dispositivo',
+    'saved_offline': 'No hay conexión. Estas son las respuestas que guardaste en este dispositivo.',
+    'saved_failed': 'Este dispositivo no pudo guardarla.',
     'checklist_open': 'Armar mi lista para llevar', 'checklist_close': 'Cerrar la lista', 'checklist_title': 'Mi lista para llevar',
     'checklist_help': 'Marcá lo que ya tenés. Queda guardado solo en este dispositivo.',
     'checklist_progress': 'Tenés {done} de {total}.', 'checklist_done': 'Ya tenés todo.', 'checklist_clear': 'Desmarcar todo',
