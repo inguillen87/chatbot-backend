@@ -204,6 +204,34 @@ class KnowledgeHTTPTests(ExistingResponderCases, QuestionMetricsCases, unittest.
                 tenant=db.session.get(TenantProfile,tenant_id)
                 config=dict(tenant.configuracion or {});config.pop('institutional_consult_flow',None);tenant.configuracion=config
                 db.session.commit()
+    def test_notices_by_whatsapp_count_who_asked_and_send_nothing(self):
+        from database import db
+        from models import ConsentLedger
+        from services.institutional_announcements import check_notice,MAX_NOTICE
+        tenant_id=self.accounts['acceptance-a']['tenant_id'];other=self.accounts['acceptance-b']['tenant_id']
+        client=self.login();url=self.url()+'/announcements'
+        try:
+            self.assertEqual(client.get(url).get_json()['audience'],0)
+            with self.app.app_context():
+                choices=[(tenant_id,'5492901000001','opt_in'),(tenant_id,'5492901000002','opt_in'),(tenant_id,'5492901000002','opt_out'),
+                         (tenant_id,'5492901000003','opt_out'),(tenant_id,'5492901000003','opt_in'),(other,'5492901000009','opt_in')]
+                for owner,contact,status in choices:
+                    db.session.add(ConsentLedger(tenant_id=owner,contact_key=contact,channel='whatsapp',status=status,source='tdf_whatsapp_assistant'));db.session.flush()
+                db.session.commit()
+            data=client.get(url).get_json()
+            # The latest choice of each person counts: one stayed in, one left, one came back. Never another organization's people.
+            self.assertEqual(data['audience'],2);self.assertNotIn('549290',str(data))
+            self.assertEqual(data['sending'],{'available':False,'blocked':'template_not_approved'})
+            self.assertEqual(data['template']['quick_reply'],'BAJA');self.assertIn('{{2}}',data['template']['body'])
+            self.assertFalse(data['signup_offered'])
+            self.assertEqual(self.login('acceptance-b').get(url).status_code,403)
+            self.assertIn(self.app.test_client().get(url).status_code,(401,403))
+            self.assertEqual(client.post(url,json={}).status_code,405)
+        finally:
+            with self.app.app_context():
+                ConsentLedger.query.filter(ConsentLedger.tenant_id.in_((tenant_id,other))).delete(synchronize_session=False);db.session.commit()
+        self.assertEqual(check_notice('El lunes la oficina atiende de 9 a 13.'),[])
+        self.assertEqual(check_notice('x'*(MAX_NOTICE+1)+'\nOtra línea'+' '*5+'.'),['too_long','line_breaks','spaces'])
     def test_history_tells_the_team_what_changed_newest_first_without_an_email(self):
         client=self.login();state=self.seed(client)
         state=self.put(client,'publish',state['revision']).get_json()
