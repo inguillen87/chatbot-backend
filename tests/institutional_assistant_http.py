@@ -468,6 +468,23 @@ class KnowledgeHTTPTests(ExistingResponderCases, QuestionMetricsCases, unittest.
         finally:
             with self.app.app_context():
                 user=db.session.get(User,self.accounts['viewer']['id']);user.municipio_id=original;db.session.commit()
+    def test_fleet_health_is_for_the_platform_operator_only(self):
+        client=self.login();state=self.seed(client);self.put(client,'publish',state['revision'])
+        url='/api/admin/institutional-assistants/health'
+        # A tenant's own administrator and a visitor get nothing: this screen crosses organizations.
+        self.assertEqual(client.get(url).status_code,403)
+        self.assertIn(self.app.test_client().get(url).status_code,(401,403))
+        # What the operator gets, read from the same stored data.
+        from services.institutional_fleet_health import fleet
+        with self.app.app_context():
+            data=fleet()
+        self.assertEqual(data['contract_version'],'chatboc.institutional_fleet.v1')
+        mine=next(item for item in data['items'] if item['slug']=='acceptance-a')
+        self.assertEqual((mine['visibility'],mine['topics'],mine['active']),('public',1,True))
+        # Quiet for a week is said; with consultations recorded by this run, there is nothing to say.
+        self.assertEqual([a['text'] for a in mine['alerts']],[] if mine['activity'] else ['Sin consultas en los últimos 7 días.'])
+        self.assertEqual(mine['level'],'ok' if mine['activity'] else 'medium')
+        self.assertTrue(mine['changed']);self.assertNotIn('@',str(data))
     def test_global_superadmin_capabilities_require_the_email_allowlist(self):
         from routes.auth import _profile_capabilities_for_user
         from models import User
