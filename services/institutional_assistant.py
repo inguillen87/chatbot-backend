@@ -153,7 +153,9 @@ def save_state(tenant, actor, command):
         db.session.add(AuditEvent(event_type='institutional_knowledge.' + operation, tenant_id=current.id,
             actor_user_id=fresh_actor.id, details={'revision': state['revision'], 'generation': generation,
             'node_count': len(bundle['nodes']), 'source_hashes': [s['sha256'] for s in bundle['sources'].values()],
-            **({'revised_nodes': revised_nodes, 'version': bundle['version']} if revised_nodes is not None else {})}))
+            **({'revised_nodes': revised_nodes, 'version': bundle['version']} if revised_nodes is not None else {}),
+            **({'renewed_links': [key for key in command['changes']['renew_links'] if isinstance(key, str)][:50]}
+               if operation == 'revise' and command['changes'].get('renew_links') else {})}))
         if cutover_writer_fence_enabled(current_app.config):
             raise ContentError('knowledge_maintenance', 503)
         db.session.commit()
@@ -231,7 +233,8 @@ HISTORY_UI = {'title': 'Historial de cambios', 'intro': 'Qué se cambió en las 
     'empty': 'Todavía no hay cambios registrados.', 'current': 'Versión vigente', 'topics_one': '1 tema', 'topics_many': '{n} temas',
     'more': 'y {n} más', 'removed': 'tema que ya no está', 'by': 'por {name}', 'show': 'Ver los temas', 'failed': 'No se pudo cargar el historial.',
     'operations': {'import': 'Se cargó una versión nueva', 'publish': 'Se publicó', 'retire': 'Se dejó de publicar',
-                   'revise': 'Se corrigieron respuestas'}}
+                   'revise': 'Se corrigieron respuestas'},
+    'links_renewed_one': 'Se confirmó que 1 enlace sigue funcionando', 'links_renewed_many': 'Se confirmó que {n} enlaces siguen funcionando'}
 
 
 def knowledge_history(tenant, state, *, limit=20):
@@ -255,8 +258,12 @@ def knowledge_history(tenant, state, *, limit=20):
         details = row.details if isinstance(row.details, dict) else {}
         revised = [key for key in (details.get('revised_nodes') or []) if isinstance(key, str)]
         version = details.get('version')
+        renewed = details.get('renewed_links') if isinstance(details.get('renewed_links'), list) else []
+        label = HISTORY_UI['operations'][operation]
+        if operation == 'revise' and renewed and not revised:
+            label = HISTORY_UI['links_renewed_one'] if len(renewed) == 1 else HISTORY_UI['links_renewed_many'].replace('{n}', str(len(renewed)))
         entries.append({'at': row.created_at.isoformat() if row.created_at else None, 'operation': operation,
-            'label': HISTORY_UI['operations'][operation], 'version': version if isinstance(version, str) else None,
+            'label': label, 'version': version if isinstance(version, str) else None,
             'topic_count': len(revised),
             'topics': [{'id': key, 'title': nodes[key]['title'] if key in nodes else None} for key in revised[:50]],
             'current': bool(state) and details.get('revision') == state['revision'], 'by': names.get(row.actor_user_id)})

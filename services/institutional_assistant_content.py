@@ -1,6 +1,6 @@
 """Canonical knowledge shared by the application and existing chat channels."""
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import ipaddress
 import json
@@ -349,19 +349,35 @@ def _cite(citations, sources, ref):
         entry['excerpts'].append({'page': quote_page, 'text': _text(ref['quote'], 12000)})
 
 
-def revise_bundle(bundle, changes):
+LINK_REVIEW_DAYS = 180
+
+
+def revise_bundle(bundle, changes, *, now=None):
     """A correction to what is already stored: the words of some answers and of their options.
 
     Every other topic stays exactly as it was, so a fix asked by the organization does not need
     its whole pack again. A correction can also say where it comes from and take back what no
     longer applies: it may add the organization's own note as a source (``sources``), cite it
     on a topic (``cite``), and withdraw a citation (``uncite``), a link (``unlink``) or a
-    source that no topic cites any more (``drop_sources``). Returns the new bundle and the ids
-    of the topics that changed."""
-    _require(isinstance(changes, dict) and not set(changes) - {'version', 'nodes', 'sources', 'drop_sources'})
-    edits = changes.get('nodes')
-    _require(isinstance(edits, dict) and 1 <= len(edits) <= 50)
+    source that no topic cites any more (``drop_sources``). After checking that a link still
+    leads where it says, the team can keep it on show for another six months (``renew_links``):
+    the date is set here, never chosen by the caller. Returns the new bundle and the ids of the
+    topics whose answer changed."""
+    _require(isinstance(changes, dict) and not set(changes) - {'version', 'nodes', 'sources', 'drop_sources', 'renew_links'})
+    renewals = changes.get('renew_links', [])
+    _require(isinstance(renewals, list) and len(renewals) <= 50 and all(isinstance(key, str) for key in renewals)
+             and len(set(renewals)) == len(renewals) and ('renew_links' not in changes or renewals))
+    edits = changes.get('nodes', {} if renewals else None)
+    _require(isinstance(edits, dict) and (1 if not renewals else 0) <= len(edits) <= 50)
     revised = deepcopy(bundle)
+    if renewals:
+        until = ((now or datetime.now(timezone.utc)) + timedelta(days=LINK_REVIEW_DAYS)).astimezone(timezone.utc)
+        stamp = until.replace(microsecond=0).isoformat().replace('+00:00', 'Z')
+        for key in renewals:
+            found = [link for node in revised['nodes'].values() for link in node.get('links', []) if link.get('id') == key]
+            _require(bool(found), 'knowledge_link_unknown')
+            for link in found:
+                link['review_after'] = stamp
     added = changes.get('sources', {})
     _require(isinstance(added, dict) and len(added) <= 5)
     for key, value in added.items():
@@ -410,7 +426,7 @@ def revise_bundle(bundle, changes):
                 actions.append({'code': code, 'label': _text(choice.get('label'), 160), 'target': target})
             node['actions'] = actions
         if node != before: changed.append(node_id)
-    _require(bool(changed), 'knowledge_revision_unchanged')
+    _require(bool(changed) or bool(renewals), 'knowledge_revision_unchanged')
     if 'drop_sources' in changes:
         gone = changes['drop_sources']
         _require(isinstance(gone, list) and 1 <= len(gone) <= 10 and len(set(map(str, gone))) == len(gone))
