@@ -212,7 +212,8 @@ class QuestionMetricsCases:
             'feedback_helpful', 'feedback_unhelpful', 'feedback_rate', 'feedback_by_node', 'feedback_empty',
             'activity', 'activity_detail', 'activity_empty', 'channels', 'channel_web_reader', 'channel_whatsapp',
             'by_day', 'day', 'by_week', 'week', 'improve_open', 'visited_by_node', 'improve', 'improve_description', 'improve_empty', 'improve_uncovered',
-            'improve_unhelpful', 'improve_start', 'details', 'download', 'print', 'period_choice', 'period_option'})
+            'improve_unhelpful', 'improve_start', 'details', 'download', 'print', 'period_choice', 'period_option',
+            'feedback_reasons', 'reason_unclear', 'reason_incomplete', 'reason_off_topic'})
         self.assertTrue(all(isinstance(text, str) and text.strip() and len(text) <= 200 for text in data['ui'].values()))
         self.assertIn('{days}', data['ui']['period'])
         # The administration workspace names the panel before any metric is requested.
@@ -260,7 +261,7 @@ class QuestionMetricsCases:
             for value in (True, False, False)])
         data = self.metrics(client).get_json()
         self.assertEqual(data['feedback'], {'helpful': 1, 'unhelpful': 2, 'helpful_rate': 0.3333,
-            'unhelpful_by_node': [{'node_id': 'requirements', 'count': 2, 'title': 'Requisitos', 'is_start': False}]})
+            'unhelpful_by_node': [{'node_id': 'requirements', 'count': 2, 'title': 'Requisitos', 'is_start': False}], 'reasons': {'unclear': 0, 'incomplete': 0, 'off_topic': 0}})
         self.assertEqual(self.metrics_events(), [])
 
     def test_answer_feedback_rejects_comments_stale_versions_and_unknown_topics(self):
@@ -274,7 +275,7 @@ class QuestionMetricsCases:
     def test_metrics_report_no_feedback_before_anyone_marks_an_answer(self):
         client, _ = self.published()
         self.assertEqual(self.metrics(client).get_json()['feedback'],
-                         {'helpful': 0, 'unhelpful': 0, 'helpful_rate': None, 'unhelpful_by_node': []})
+                         {'helpful': 0, 'unhelpful': 0, 'helpful_rate': None, 'unhelpful_by_node': [], 'reasons': {'unclear': 0, 'incomplete': 0, 'off_topic': 0}})
 
     def test_opening_a_topic_counts_the_topic_and_nobody(self):
         from models import AnalyticsEventV2
