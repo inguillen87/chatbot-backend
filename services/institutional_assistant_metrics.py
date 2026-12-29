@@ -202,11 +202,11 @@ def record_topic_visit(tenant_id, tenant_type, channel, revision, node_id):
         return False
 
 
-def _visits(tenant, since, by_day_keys, offset):
+def _visits(tenant, since, by_day_keys, offset, until=None):
     from models import db, AnalyticsEventV2
     rows = (db.session.query(AnalyticsEventV2.ts, AnalyticsEventV2.channel, AnalyticsEventV2.metadata_payload)
             .filter(AnalyticsEventV2.tenant_id == tenant.id, AnalyticsEventV2.event_name == VISIT_EVENT,
-                    AnalyticsEventV2.ts >= since)
+                    AnalyticsEventV2.ts >= since, *([AnalyticsEventV2.ts < until] if until else []))
             .order_by(AnalyticsEventV2.ts.desc()).limit(MAX_EVENTS + 1).all())
     by_node, by_day, by_channel = Counter(), Counter(), Counter()
     for ts, channel, stored in rows[:MAX_EVENTS]:
@@ -224,11 +224,11 @@ def _visits(tenant, since, by_day_keys, offset):
     return by_node, by_day, by_channel, len(rows) > MAX_EVENTS
 
 
-def _feedback(tenant, since, by_day_keys, offset, ranking):
+def _feedback(tenant, since, by_day_keys, offset, ranking, until=None):
     from models import db, AnalyticsEventV2
     rows = (db.session.query(AnalyticsEventV2.ts, AnalyticsEventV2.channel, AnalyticsEventV2.metadata_payload)
             .filter(AnalyticsEventV2.tenant_id == tenant.id, AnalyticsEventV2.event_name == FEEDBACK_EVENT,
-                    AnalyticsEventV2.ts >= since)
+                    AnalyticsEventV2.ts >= since, *([AnalyticsEventV2.ts < until] if until else []))
             .order_by(AnalyticsEventV2.ts.desc()).limit(MAX_EVENTS).all())
     helpful, unhelpful, by_node = 0, 0, Counter()
     for ts, channel, stored in rows:
@@ -259,9 +259,11 @@ def question_metrics(tenant, state, *, days=DEFAULT_DAYS, utc_offset_minutes=0, 
     last_day = (current + offset).date()
     first_day = last_day - timedelta(days=days - 1)
     since = datetime(first_day.year, first_day.month, first_day.day, tzinfo=timezone.utc) - offset
+    # The period ends with its last day: a past month is read without everything that came after it.
+    until = since + timedelta(days=days)
     rows = (db.session.query(AnalyticsEventV2.ts, AnalyticsEventV2.channel, AnalyticsEventV2.metadata_payload)
             .filter(AnalyticsEventV2.tenant_id == tenant.id, AnalyticsEventV2.event_name == EVENT_NAME,
-                    AnalyticsEventV2.ts >= since)
+                    AnalyticsEventV2.ts >= since, AnalyticsEventV2.ts < until)
             .order_by(AnalyticsEventV2.ts.desc()).limit(MAX_EVENTS + 1).all())
     truncated = len(rows) > MAX_EVENTS
     by_day = {first_day + timedelta(days=index): Counter() for index in range(days)}
@@ -297,8 +299,8 @@ def question_metrics(tenant, state, *, days=DEFAULT_DAYS, utc_offset_minutes=0, 
                  'is_start': node_id == start} for node_id, count in ordered]
 
     interpreted = totals['answered'] + totals['uncovered']
-    visited, visited_by_day, visited_by_channel, visits_cut = _visits(tenant, since, by_day, offset)
-    feedback = _feedback(tenant, since, by_day, offset, ranking)
+    visited, visited_by_day, visited_by_channel, visits_cut = _visits(tenant, since, by_day, offset, until)
+    feedback = _feedback(tenant, since, by_day, offset, ranking, until)
     unhelpful = {row['node_id']: row['count'] for row in feedback['unhelpful_by_node']}
     weak = sorted(set(uncovered) | set(unhelpful), key=lambda key: (-(uncovered[key] + unhelpful.get(key, 0)), key))[:8]
     questions = sum(totals.values())
