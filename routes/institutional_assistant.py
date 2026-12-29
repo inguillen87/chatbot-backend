@@ -141,6 +141,28 @@ def private_knowledge_history(actor, slug):
     from services.institutional_assistant import knowledge_history
     return _reply(knowledge_history(tenant, read_state(tenant), limit=_bounded_integer('limit', 20, 1, 50)))
 
+@institutional_assistant_bp.route('/api/admin/tenants/<slug>/institutional-assistant/report', methods=['GET'])
+@limiter.limit('20 per minute')
+@token_requerido
+@auth_sin_escrituras_implicitas
+def private_monthly_report(actor, slug):
+    """The month of the assistant on one page. Counts only: nothing a person wrote is read."""
+    _origin()
+    if request.content_length:
+        raise ContentError('knowledge_command_invalid', 400)
+    from services import institutional_content_review, institutional_monthly_report
+    tenant = _tenant(slug, actor, optional=('month',))
+    months = request.args.getlist('month')
+    if len(months) > 1 or (months and not re.fullmatch(r'20[0-9]{2}-(0[1-9]|1[0-2])', months[0])):
+        raise ContentError('knowledge_command_invalid', 400)
+    state = read_state(tenant)
+    pending = institutional_content_review.review(tenant, state)['pending'] if state else None
+    result = institutional_monthly_report.report(tenant, state, month=months[0] if months else None, pending_review=pending)
+    if result is None:
+        raise ContentError('knowledge_report_month_unavailable', 404)
+    return _reply(result)
+
+
 @institutional_assistant_bp.route('/api/admin/tenants/<slug>/institutional-assistant/review', methods=['GET'])
 @limiter.limit('30 per minute')
 @token_requerido
