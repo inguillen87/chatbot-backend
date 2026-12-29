@@ -497,6 +497,44 @@ FEEDBACK_CHOICES = ({"action_id": "pref:helpful-yes", "texto": "Sí, me sirvió"
                     {"action_id": "pref:helpful-no", "texto": "No me sirvió"})
 
 
+# After a «no»: one more tap says what was wrong, and each reason gets its own next step.
+# Only the reason is kept, as a fixed word: nothing the person writes.
+FEEDBACK_WHY_PENDING = "institutional_feedback_why"
+FEEDBACK_WHY_TEXT = ("Gracias por avisarnos. ¿Qué pasó con la respuesta?\n"
+                     "1. No la entendí\n2. Faltaba información\n3. Buscaba otra cosa")
+# Labels of twenty characters at most: they are buttons on screen, never cut short.
+FEEDBACK_WHY = (("1", "pref:why-unclear", "unclear", "No la entendí"),
+                ("2", "pref:why-incomplete", "incomplete", "Faltaba información"),
+                ("3", "pref:why-other", "off_topic", "Buscaba otra cosa"))
+FEEDBACK_WHY_ROWS = {row[1]: row[2] for row in FEEDBACK_WHY}
+FEEDBACK_WHY_CHOICES = tuple({"action_id": row[1], "texto": row[3]} for row in FEEDBACK_WHY)
+FEEDBACK_WHY_NEXT = {
+    "unclear": "Anotado. Para que te la explique con palabras más fáciles, escribí MÁS SIMPLE. Para escucharla, escribí ESCUCHAR.",
+    "incomplete": "Anotado: lo vamos a revisar. Para hablar con una oficina, escribí 0 y te muestro los contactos por ciudad.",
+    "off_topic": "Anotado. Contame con otras palabras qué necesitás, o escribí MENÚ para ver todos los temas.",
+}
+
+
+def _feedback_reason(event, context, tenant):
+    """The tap (or 1, 2, 3) after «No me sirvió». Any other message drops the question and goes on."""
+    pending = context.get(FEEDBACK_WHY_PENDING) if isinstance(context, dict) else None
+    tapped = FEEDBACK_WHY_ROWS.get(getattr(event, "selection", None)) if event.content_type == "interactive" else None
+    if tapped is not None and not isinstance(pending, dict):
+        return "Gracias por avisarnos. Escribí MENÚ para ver otros temas.", context, None, ()
+    if not isinstance(pending, dict):
+        return None
+    word = " ".join(str(event.text or "").split()).strip(".") if event.content_type == "text" else ""
+    reason = tapped or next((row[2] for row in FEEDBACK_WHY if word == row[0]), None)
+    if reason is None:
+        return None
+    from services.institutional_assistant_metrics import record_feedback_reason
+    record_feedback_reason(tenant.id, tenant.tipo, "whatsapp", pending.get("revision"), pending.get("node_id"), reason)
+    following = dict(context)
+    following.pop(FEEDBACK_WHY_PENDING, None)
+    # The answer stays in scope, so MÁS SIMPLE and ESCUCHAR act on it.
+    return FEEDBACK_WHY_NEXT[reason], following, None, ()
+
+
 def _answer_feedback(event, context, tenant):
     """A SÍ or NO right after an answer that asked for it: counted once, anonymously.
 
@@ -518,9 +556,8 @@ def _answer_feedback(event, context, tenant):
     next_context.pop(FEEDBACK_PENDING, None)
     if helpful:
         return "Gracias por avisarnos. Escribí MENÚ para ver otros temas.", next_context, None, ()
-    return ("Gracias por avisarnos. Lo vamos a revisar.\n"
-            "Si necesitás hablar con una oficina, escribí 0 para ver los contactos por ciudad, o MENÚ para volver a los temas.",
-            next_context, None, ())
+    next_context[FEEDBACK_WHY_PENDING] = {"revision": pending.get("revision"), "node_id": pending.get("node_id")}
+    return FEEDBACK_WHY_TEXT, next_context, None, FEEDBACK_WHY_CHOICES
 
 
 KEEP_NUMBER_FLAG = "META_TDF_SANDBOX_KEEP_NUMBER_ENABLED"
@@ -651,12 +688,17 @@ LISTEN_ONCE_TEXT = "🔊 Te mando en audio la última respuesta."
 LISTEN_NOTHING_TEXT = ("Todavía no hay una respuesta para escuchar. Hacé tu consulta o escribí MENÚ, "
                        "y después escribí ESCUCHAR.")
 LISTEN_HINT = "🔊 Para escuchar esta respuesta, escribí ESCUCHAR."
+# Someone who asks with a voice note probably prefers to listen too: the answer goes in text
+# and also as a voice note, unless they said SIN AUDIO or use the screen-reader mode.
+VOICE_DECLINED = "voice_declined"
+VOICE_AUTO_TOLD = "voice_auto_told"
+VOICE_AUTO_HINT = "🔊 Como mandaste un audio, te respondo también con un audio. Si no los querés, escribí SIN AUDIO."
 SIMPLE_HINT = "🧩 Para que te la explique con palabras más fáciles, escribí MÁS SIMPLE."
 PREF_ROWS = {"pref:accessible": "accesible", "pref:audio": "audio", "pref:audio-off": "sin audio",
              "pref:listen": "escuchar"}
 SIMPLE_ROW = "pref:simple"
 PREF_ACTIONS = {*PREF_ROWS, SIMPLE_ROW, "pref:style-text", "pref:style-audio", "pref:style-pictos",
-                "pref:style-reader", *FEEDBACK_ROWS}
+                "pref:style-reader", *FEEDBACK_ROWS, *FEEDBACK_WHY_ROWS}
 
 
 _GREETING = re.compile(
@@ -836,10 +878,11 @@ def _accessibility_command(event, context):
         following.pop(ACCESSIBLE_KEY, None)
         return ACCESSIBLE_OFF_TEXT, following, None, ()
     if words in VOICE_ON:
-        return VOICE_ON_TEXT, {**clear_source_scope(context), VOICE_KEY: True}, None, ()
+        return VOICE_ON_TEXT, {**clear_source_scope(context), VOICE_KEY: True, VOICE_DECLINED: False}, None, ()
     if words in VOICE_OFF:
         following = clear_source_scope(context)
         following.pop(VOICE_KEY, None)
+        following[VOICE_DECLINED] = True  # also for the answers to their own voice notes
         return VOICE_OFF_TEXT, following, None, ()
     if words in PICTO_ON:
         return PICTO_ON_TEXT, {**clear_source_scope(context), PICTO_KEY: True}, None, ()
@@ -858,7 +901,7 @@ def _keep_preferences(event, previous, context):
     if context.get(STYLE_JUST_CHOSEN):
         return {key: value for key, value in context.items() if key != STYLE_JUST_CHOSEN}
     words = _command_words(event.text) if event.content_type == "text" else ""
-    for key in (MENU_SEEN, PROFILE_ASKED, HINTS_SEEN):
+    for key in (MENU_SEEN, PROFILE_ASKED, HINTS_SEEN, VOICE_DECLINED, VOICE_AUTO_TOLD):
         if previous.get(key) is True and key not in context:
             context = {**context, key: True}
     if isinstance(previous.get(ACRONYMS_SEEN), list) and ACRONYMS_SEEN not in context:
@@ -1135,6 +1178,13 @@ def _answer(event, context, *, audio_text=None):
     session = SimpleNamespace(tenant_id=TENANT_ID, context_data=context)
     if event.content_type == "other_media":
         return (CANNOT_OPEN, clear_source_scope(context), None, ())
+    reason = _feedback_reason(event, context, tenant)
+    if reason is not None:
+        return reason
+    if isinstance(context, dict) and FEEDBACK_WHY_PENDING in context:
+        # Anything else is a new message: the question about the last answer is not asked twice.
+        context = {key: value for key, value in context.items() if key != FEEDBACK_WHY_PENDING}
+        session.context_data = context
     feedback = _answer_feedback(event, context, tenant)
     if feedback is not None:
         return feedback
@@ -1293,6 +1343,15 @@ def _answer(event, context, *, audio_text=None):
     simpler = (answered and result.get("knowledge_easy_read") is not None
                and result.get("knowledge_easy_read_text") is None)
     hints = ([] if context.get(VOICE_KEY) else [LISTEN_HINT]) + ([SIMPLE_HINT] if simpler else [])
+    spoken = (answered and event.content_type == "audio" and not context.get(VOICE_KEY) and not context.get(ACCESSIBLE_KEY)
+              and context.get(VOICE_DECLINED) is not True)
+    if spoken:
+        session.context_data[VOICE_ONCE_KEY] = True
+        hints = [hint for hint in hints if hint != LISTEN_HINT]
+        if not context.get(VOICE_AUTO_TOLD) and len(body) + len(VOICE_AUTO_HINT) + 2 <= (1024 if len(body) <= 1024 else 4096):
+            # Said once: afterwards the voice note simply arrives.
+            body += "\n\n" + VOICE_AUTO_HINT
+            session.context_data[VOICE_AUTO_TOLD] = True
     if answered and hints:
         hint = "\n".join(hints)
         # Explained once per conversation; afterwards they stay as options of the list

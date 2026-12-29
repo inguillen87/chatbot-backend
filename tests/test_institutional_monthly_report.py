@@ -25,7 +25,7 @@ def _metrics(calls):
                 'totals': {'answered': 40, 'uncovered': 10}, 'interpreted': 50, 'resolution_rate': 0.8 if december else 0.7,
                 'answered_by_node': [_row('pase', 35, 'Pase de transporte'), _row('viejo', 3, None)],
                 'uncovered_by_node': [_row('inicio', 6, 'Inicio', True), _row('turnos', 4, 'Turnos')],
-                'feedback': {'helpful': 12, 'unhelpful': 3}, 'truncated': False}
+                'feedback': {'helpful': 12, 'unhelpful': 3, 'reasons': {'unclear': 2, 'incomplete': 0, 'off_topic': 1}}, 'truncated': False}
     return metrics
 
 
@@ -48,6 +48,7 @@ def test_the_running_month_is_read_up_to_today_and_compared_with_the_whole_previ
     assert [m['value'] for m in data['months']] == ['2026-12', '2026-11', '2026-10', '2026-09', '2026-08', '2026-07']
     assert data['organization'] == 'Organismo Demo' and data['ui']['title'] == 'Informe mensual'
     assert data['work'] == ['Se corrigieron 12 temas.', 'Se confirmó que 3 enlaces siguen funcionando.']
+    assert data['feedback'] == {'helpful': 12, 'unhelpful': 3, 'reasons': [{'label': 'No la entendieron', 'count': 2}, {'label': 'Buscaban otra cosa', 'count': 1}]}
 
 
 def test_the_month_in_words_states_figures_and_never_compares_a_running_month(monkeypatch):

@@ -1639,10 +1639,59 @@ def test_an_answer_asks_if_it_helped_and_counts_one_yes_or_no(environment, monke
     assert body.endswith(pilot.FEEDBACK_HINT)
     assert context[pilot.FEEDBACK_PENDING]["revision"] == revision
     thanks, after, _, buttons = pilot._answer(SimpleNamespace(content_type="text", text="No"), context)
-    assert "Lo vamos a revisar" in thanks and buttons == () and pilot.FEEDBACK_PENDING not in after
+    # A «no» is followed by one more tap: what was wrong with the answer.
+    assert thanks == pilot.FEEDBACK_WHY_TEXT and buttons == pilot.FEEDBACK_WHY_CHOICES and pilot.FEEDBACK_PENDING not in after
     assert recorded == [(pilot.TENANT_ID, "municipio", "whatsapp", revision, context[pilot.FEEDBACK_PENDING]["node_id"], False)]
-    again, _, _, _ = pilot._answer(SimpleNamespace(content_type="text", text="no"), after)
-    assert len(recorded) == 1 and "Lo vamos a revisar" not in again
+    again, later, _, _ = pilot._answer(SimpleNamespace(content_type="text", text="no"), after)
+    assert len(recorded) == 1 and again != pilot.FEEDBACK_WHY_TEXT and pilot.FEEDBACK_WHY_PENDING not in later
+
+
+def test_after_a_no_one_tap_says_what_was_wrong_and_each_reason_gets_its_next_step(environment, monkeypatch):
+    publish_presentation_fixture(environment, public_presentation_fixture())
+    import services.institutional_assistant_metrics as metrics
+    monkeypatch.setattr(metrics, "record_answer_feedback", lambda *args: True)
+    reasons = []
+    monkeypatch.setattr(metrics, "record_feedback_reason", lambda *args: reasons.append(args) or True)
+    action = next(b["action_id"] for b in pilot._answer(SimpleNamespace(content_type="text", text="menu"), {})[3])
+    _, context, revision, _ = pilot._answer(SimpleNamespace(content_type="interactive", selection=action), {})
+    node = context[pilot.FEEDBACK_PENDING]["node_id"]
+
+    def after_no():
+        return pilot._answer(SimpleNamespace(content_type="interactive", selection="pref:helpful-no", text=None), dict(context))[1]
+    asked = after_no()
+    assert asked[pilot.FEEDBACK_WHY_PENDING] == {"revision": revision, "node_id": node}
+    # Typed 2: the same as tapping «Faltaba información».
+    body, following, _, buttons = pilot._answer(SimpleNamespace(content_type="text", text="2"), asked)
+    assert body == pilot.FEEDBACK_WHY_NEXT["incomplete"] and buttons == () and pilot.FEEDBACK_WHY_PENDING not in following
+    body, following, _, _ = pilot._answer(SimpleNamespace(content_type="interactive", selection="pref:why-unclear", text=None), after_no())
+    assert "MÁS SIMPLE" in body and "ESCUCHAR" in body
+    # The answer stays in scope, so those two words act on it.
+    assert following.get(pilot.SOURCE_SCOPE) == context.get(pilot.SOURCE_SCOPE)
+    body, _, _, _ = pilot._answer(SimpleNamespace(content_type="interactive", selection="pref:why-other", text=None), after_no())
+    assert "MENÚ" in body
+    assert reasons == [(pilot.TENANT_ID, "municipio", "whatsapp", revision, node, reason) for reason in ("incomplete", "unclear", "off_topic")]
+    # A tap on an old message is thanked and not counted.
+    late, _, _, _ = pilot._answer(SimpleNamespace(content_type="interactive", selection="pref:why-other", text=None), following)
+    assert late.startswith("Gracias") and len(reasons) == 3
+    # Buttons on screen, never cut short.
+    payload = pilot._reply_payload("5492901000000", pilot.FEEDBACK_WHY_TEXT, pilot.FEEDBACK_WHY_CHOICES, None)
+    assert [b["reply"]["title"] for b in payload["interactive"]["action"]["buttons"]] == ["No la entendí", "Faltaba información", "Buscaba otra cosa"]
+
+
+def test_the_reason_is_stored_as_a_fixed_word_and_counted_on_the_board(environment):
+    import services.institutional_assistant_metrics as metrics
+    from models import AnalyticsEventV2
+    revision = "a" * 64
+    assert metrics.record_feedback_reason(pilot.TENANT_ID, "municipio", "whatsapp", revision, "requirements", "unclear") is True
+    db.session.commit()
+    for bad in ("porque sí", "", None, "UNCLEAR"):
+        assert metrics.record_feedback_reason(pilot.TENANT_ID, "municipio", "whatsapp", revision, "requirements", bad) is False
+    assert metrics.record_feedback_reason(pilot.TENANT_ID, "municipio", "sms", revision, "requirements", "unclear") is False
+    rows = AnalyticsEventV2.query.filter_by(event_name=metrics.FEEDBACK_REASON_EVENT).all()
+    assert [row.metadata_payload for row in rows] == [{"node": "requirements", "revision": "a" * 16, "reason": "unclear"}]
+    tenant = db.session.get(TenantProfile, pilot.TENANT_ID)
+    board = metrics.question_metrics(tenant, None, days=7)
+    assert board["feedback"]["reasons"] == {"unclear": 1, "incomplete": 0, "off_topic": 0}
 
 
 def test_flow_reply_keeps_only_chosen_option_ids():
@@ -2054,6 +2103,34 @@ def test_listen_once_and_the_audio_row_of_the_menu(environment):
     process(text_document("requisitos", "wamid.row-audio-after"), post=post)
     assert [payload["type"] for payload in sent[count:]][0] == "audio"
     assert pilot.LISTEN_HINT not in sent_body(sent[count + 1])
+
+
+def test_a_voice_note_is_answered_with_text_and_also_with_a_voice_note(environment, monkeypatch):
+    """Someone who asks by voice probably prefers to listen: no word to learn first."""
+    environment.app.config["SECRET_KEY"] = "synthetic-secret-key-for-audio-links"
+    monkeypatch.setattr(pilot, "transcribe_meta_voice_note", lambda event, **kwargs: "requisitos")
+    sent = []
+    post = lambda url, **kw: sent.append(deepcopy(kw["json"])) or accepted_post()
+    voice = lambda mid, media: document(mid=mid, content={"type": "audio", "audio": {"id": media, "mime_type": "audio/ogg"}})
+    process(voice("wamid.auto-voice-1", "777001"), post=post)
+    kinds = [payload["type"] for payload in sent if payload.get("type") in ("text", "interactive", "audio")]
+    assert kinds[-1] == "audio" and len(kinds) >= 2
+    first = next(sent_body(payload) for payload in sent if payload.get("type") in ("text", "interactive"))
+    assert "Respuesta institucional de prueba" in first and pilot.VOICE_AUTO_HINT in first and pilot.LISTEN_HINT not in first
+    # Said once; the voice note keeps coming.
+    count = len(sent)
+    process(voice("wamid.auto-voice-2", "777002"), post=post)
+    later = [payload for payload in sent[count:] if payload.get("type") in ("text", "interactive", "audio")]
+    assert later[-1]["type"] == "audio" and pilot.VOICE_AUTO_HINT not in sent_body(later[0])
+    # A typed question gets no voice note it did not ask for.
+    count = len(sent)
+    process(text_document("requisitos", "wamid.auto-voice-typed"), post=post)
+    assert all(payload.get("type") != "audio" for payload in sent[count:])
+    # SIN AUDIO also covers the answers to their own voice notes, until they write AUDIO again.
+    process(text_document("sin audio", "wamid.auto-voice-off"), post=post)
+    count = len(sent)
+    process(voice("wamid.auto-voice-3", "777003"), post=post)
+    assert all(payload.get("type") != "audio" for payload in sent[count:])
 
 
 def test_simpler_and_listen_are_offered_under_answers(environment, monkeypatch):

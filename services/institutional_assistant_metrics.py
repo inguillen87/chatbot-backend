@@ -17,6 +17,8 @@ CONTRACT = 'chatboc.institutional_assistant_metrics.v1'
 EVENT_NAME = 'institutional_assistant.question'
 FEEDBACK_EVENT = 'institutional_assistant.feedback'
 VISIT_EVENT = 'institutional_assistant.visit'
+FEEDBACK_REASON_EVENT = 'institutional_assistant.feedback_reason'
+FEEDBACK_REASONS = ('unclear', 'incomplete', 'off_topic')
 OUTCOMES = ('answered', 'uncovered', 'typed_navigation', 'sources', 'unavailable')
 CHANNELS = ('web_reader', 'whatsapp')
 FEEDBACK_CHANNELS = ('web_reader', 'whatsapp')
@@ -47,6 +49,8 @@ UI = {
     'feedback_rate': 'Respuestas que sirvieron',
     'feedback_by_node': 'Temas con más respuestas que no sirvieron',
     'feedback_empty': 'Todavía nadie valoró una respuesta en este período.',
+    'feedback_reasons': 'Por qué no sirvió', 'reason_unclear': 'No la entendieron', 'reason_incomplete': 'Faltaba información',
+    'reason_off_topic': 'Buscaban otra cosa',
     'activity': 'Consultas en total', 'activity_detail': '{visits} temas abiertos y {questions} preguntas escritas o dictadas.',
     'activity_empty': 'Todavía no hubo consultas en este período.',
     'channels': 'Por dónde consultaron', 'channel_web_reader': 'Página web', 'channel_whatsapp': 'WhatsApp',
@@ -178,6 +182,34 @@ def record_answer_feedback(tenant_id, tenant_type, channel, revision, node_id, h
         return False
 
 
+def record_feedback_reason(tenant_id, tenant_type, channel, revision, node_id, reason):
+    """Why an answer did not help, as one of three fixed words. Best effort, never raises.
+
+    Its own record, apart from the yes/no mark: the topic, the revision prefix and the reason.
+    No text of the person exists in it."""
+    try:
+        if (channel not in FEEDBACK_CHANNELS or type(tenant_id) is not int or tenant_id < 1 or reason not in FEEDBACK_REASONS
+                or not isinstance(node_id, str) or not _NODE_ID.fullmatch(node_id)
+                or not isinstance(revision, str) or not _REVISION_PREFIX.fullmatch(revision[:16])):
+            return False
+        from flask import current_app
+        from cutover_writer_fence import cutover_writer_fence_enabled
+        if cutover_writer_fence_enabled(current_app.config):
+            return False
+        from services.analytics.ingestor import analytics_ingestor
+        return analytics_ingestor.track(tenant_id, FEEDBACK_REASON_EVENT, {
+            'node': node_id, 'revision': revision[:16], 'reason': reason},
+            channel=channel, tenant_type=tenant_type) is not None
+    except Exception:
+        logger.warning('institutional_feedback_reason_not_recorded channel=%s', channel, exc_info=True)
+        try:
+            from models import db
+            db.session.rollback()
+        except Exception:  # pragma: no cover - defensive
+            pass
+        return False
+
+
 def record_topic_visit(tenant_id, tenant_type, channel, revision, node_id):
     """One anonymous «this topic was opened» count: the topic and nothing about who opened it."""
     try:
@@ -246,9 +278,23 @@ def _feedback(tenant, since, by_day_keys, offset, ranking, until=None):
             unhelpful += 1
             by_node[stored['node']] += 1
     total = helpful + unhelpful
+    reasons = Counter()
+    why = (db.session.query(AnalyticsEventV2.ts, AnalyticsEventV2.channel, AnalyticsEventV2.metadata_payload)
+           .filter(AnalyticsEventV2.tenant_id == tenant.id, AnalyticsEventV2.event_name == FEEDBACK_REASON_EVENT,
+                   AnalyticsEventV2.ts >= since, *([AnalyticsEventV2.ts < until] if until else []))
+           .order_by(AnalyticsEventV2.ts.desc()).limit(MAX_EVENTS).all())
+    for ts, channel, stored in why:
+        if channel not in FEEDBACK_CHANNELS or ts is None or not isinstance(stored, dict) or stored.get('reason') not in FEEDBACK_REASONS:
+            continue
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+        if (ts.astimezone(timezone.utc) + offset).date() in by_day_keys:
+            reasons[stored['reason']] += 1
     return {'helpful': helpful, 'unhelpful': unhelpful,
             'helpful_rate': round(helpful / total, 4) if total else None,
-            'unhelpful_by_node': ranking(by_node)}
+            'unhelpful_by_node': ranking(by_node),
+            # Why it did not help, when the person said so with one more tap.
+            'reasons': {reason: reasons.get(reason, 0) for reason in FEEDBACK_REASONS}}
 
 
 def question_metrics(tenant, state, *, days=DEFAULT_DAYS, utc_offset_minutes=0, now=None):
