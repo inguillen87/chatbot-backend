@@ -145,3 +145,22 @@ def test_whatsapp_answers_a_stop_number_before_the_knowledge_base(monkeypatch):
     # Another kind of organization never reaches it.
     other = SimpleNamespace(tenant_profile=SimpleNamespace(tipo='pyme'), owner_user=SimpleNamespace(id=5), session_context=None)
     assert knowledge.try_execute_meta_knowledge(other, sink, 'parada 1234') is False and len(sent) == 1
+
+
+def test_a_location_shared_on_whatsapp_gets_the_closest_stops_only_where_stops_are_connected(monkeypatch):
+    from services import meta_whatsapp_knowledge as knowledge
+    transit._stops_cache.clear()
+    sent = []
+    sink = SimpleNamespace(emit_text=sent.append)
+    here = {'latitude': -32.8903, 'longitude': -68.8400}
+    town = SimpleNamespace(tipo='municipio', configuracion={'transit': {'stops_url': 'https://datos.example.invalid/gtfs/stops.txt'}})
+    monkeypatch.setattr('requests.get', lambda url, timeout: SimpleNamespace(text=STOPS))
+    assert knowledge.try_execute_meta_transit_location(SimpleNamespace(tenant_profile=town, location=here), sink) is True
+    assert sent[0].startswith('La parada más cercana es la g, Sin código de parada, a 20 metros (1 cuadra).')
+    # No stops connected, another kind of organization, or no location: the message keeps its usual path.
+    for turn in (SimpleNamespace(tenant_profile=SimpleNamespace(tipo='municipio', configuracion={}), location=here),
+                 SimpleNamespace(tenant_profile=SimpleNamespace(tipo='pyme', configuracion=town.configuracion), location=here),
+                 SimpleNamespace(tenant_profile=town, location=None)):
+        assert knowledge.try_execute_meta_transit_location(turn, sink) is False
+    assert len(sent) == 1
+    transit._stops_cache.clear()

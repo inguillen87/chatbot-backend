@@ -223,6 +223,9 @@ def _stops_source(tenant):
     return {'url': url, 'credit': _text(raw.get('stops_credit') or '', 80)}
 
 
+stops_source = _stops_source
+
+
 def nearby_stops(tenant, lat, lon, *, fetch=None, clock=time.time):
     """The stops closest to a shared location. Never raises: {ok, reason?, text, stops}. The location is not stored."""
     try:

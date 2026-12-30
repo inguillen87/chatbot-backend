@@ -673,7 +673,7 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
         STATE_KEY as SURVEY_NAVIGATION_KEY, try_execute_meta_survey,
     )
     from services.meta_whatsapp_welcome import try_execute_meta_welcome
-    from services.meta_whatsapp_knowledge import try_execute_meta_knowledge
+    from services.meta_whatsapp_knowledge import try_execute_meta_knowledge, try_execute_meta_transit_location
     from services.meta_whatsapp_my_claims import try_execute_meta_my_claims
     from services.meta_whatsapp_news import try_execute_meta_news
     from services.meta_whatsapp_points import try_execute_meta_points
@@ -867,9 +867,14 @@ def _process_meta_whatsapp_inbound_claim(claim: InboundTurnClaim) -> InboundProc
                         handled_survey = try_execute_meta_survey(turn, sink)
                         if (not handled_survey
                                 and not try_execute_municipal_meta_claim_draft(turn, sink)):
-                            if kind not in {"text", "audio"}:
+                            # A location shared outside a claim: the closest bus stops, only where
+                            # the municipality connected its stops. Anywhere else it stays unsupported.
+                            near_stops = kind == "location" and try_execute_meta_transit_location(turn, sink)
+                            if not near_stops and kind not in {"text", "audio"}:
                                 unit.fail("meta_inbound_worker_kind_unsupported")
-                            if try_execute_meta_claim_rating(turn, sink):
+                            if near_stops:
+                                pass
+                            elif try_execute_meta_claim_rating(turn, sink):
                                 pass  # 1-5 answer to «¿Cómo te atendimos?».
                             elif try_execute_meta_my_claims(turn, sink, turn.message_body):
                                 pass  # «Mis reclamos» / «estado de mi reclamo», typed or spoken.
