@@ -141,7 +141,7 @@ def _llm(value):
 
 
 MODEL_USE_EVENT = 'institutional_assistant.model_use'
-MODEL_USE_PURPOSES = ('easy_read',)
+MODEL_USE_PURPOSES = ('easy_read', 'voice_note')
 
 
 def record_model_use(tenant_id, tenant_type, purpose, usage):
@@ -176,13 +176,15 @@ def llm_usage(tenant_id, *, days=30, now=None):
             .filter(AnalyticsEventV2.tenant_id == tenant_id, AnalyticsEventV2.event_name.in_((EVENT_NAME, MODEL_USE_EVENT)),
                     AnalyticsEventV2.ts >= current - timedelta(days=days))
             .order_by(AnalyticsEventV2.ts.desc()).limit(MAX_EVENTS).all())
-    models, measured, unmeasured, rewrites = {}, 0, 0, 0
+    models, measured, unmeasured, rewrites, voices = {}, 0, 0, 0, 0
     for (stored,) in rows:
         used = _llm(stored.get('llm')) if isinstance(stored, dict) else None
         if used is None:
             unmeasured += 1 if isinstance(stored, dict) and stored.get('selection_performed') else 0
             continue
-        if stored.get('purpose') in MODEL_USE_PURPOSES:
+        if stored.get('purpose') == 'voice_note':
+            voices += 1
+        elif stored.get('purpose') in MODEL_USE_PURPOSES:
             rewrites += 1
         else:
             measured += 1
@@ -192,7 +194,7 @@ def llm_usage(tenant_id, *, days=30, now=None):
         entry['input_tokens'] += used['input_tokens'] or 0
         entry['output_tokens'] += used['output_tokens'] or 0
     by_model = sorted(models.values(), key=lambda entry: -entry['calls'])
-    return {'days': days, 'answers_measured': measured, 'answers_before_measuring': unmeasured, 'easy_reads': rewrites,
+    return {'days': days, 'answers_measured': measured, 'answers_before_measuring': unmeasured, 'easy_reads': rewrites, 'voice_notes': voices,
             'calls': sum(entry['calls'] for entry in by_model), 'input_tokens': sum(entry['input_tokens'] for entry in by_model),
             'output_tokens': sum(entry['output_tokens'] for entry in by_model), 'by_model': by_model}
 

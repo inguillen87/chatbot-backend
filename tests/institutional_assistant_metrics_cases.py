@@ -185,6 +185,24 @@ class QuestionMetricsCases:
             close = client.get(near + '?lat=-32.89&lng=-68.84')
         self.assertEqual((close.status_code, close.get_json()['text']), (200, 'La parada más cercana es la 77, Plaza de ejemplo, a 10 metros (1 cuadra).'))
 
+    def test_a_transcribed_voice_note_counts_for_the_assistant_without_tokens_or_text(self):
+        from models import AnalyticsEventV2
+        from services import institutional_assistant_metrics as metrics
+        tenant_id = self.accounts['acceptance-a']['tenant_id']
+        with self.app.app_context():
+            # As the WhatsApp flow does: noted while answering, saved with the counts after the answer left.
+            with metrics.observe_question_outcomes() as outcomes:
+                outcomes.model_uses.append(('voice_note', {'calls': 1, 'provider': 'openai', 'model': 'modelo-de-voz', 'input_tokens': None, 'output_tokens': None}))
+            metrics.record_question_outcomes(tenant_id, 'municipio', 'whatsapp', outcomes)
+            stored = [row.metadata_payload for row in AnalyticsEventV2.query.filter_by(tenant_id=tenant_id, event_name=metrics.MODEL_USE_EVENT).all()]
+            self.assertEqual(stored, [{'purpose': 'voice_note', 'llm': {'calls': 1, 'provider': 'openai', 'model': 'modelo-de-voz', 'input_tokens': None, 'output_tokens': None}}])
+            usage = metrics.llm_usage(tenant_id)
+            self.assertEqual((usage['calls'], usage['voice_notes'], usage['easy_reads'], usage['answers_measured'], usage['input_tokens']), (1, 1, 0, 0, 0))
+            self.assertEqual(outcomes.model_uses, [])
+            # The cases share one database: leave no consumption behind for the others to count.
+            from models import db
+            AnalyticsEventV2.query.filter_by(tenant_id=tenant_id, event_name=metrics.MODEL_USE_EVENT).delete(); db.session.commit()
+
     def test_each_interpreted_question_records_what_the_model_consumed(self):
         from models import AnalyticsEventV2
         from services.institutional_assistant_metrics import llm_usage

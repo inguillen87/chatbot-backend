@@ -1143,6 +1143,10 @@ def _counted_answer(event, context, **audio):
     from services.institutional_assistant_metrics import observe_question_outcomes
     with observe_question_outcomes() as outcomes:
         reply = _answer(event, context, **audio)
+    # What transcribing the voice note consumed travels with the counts and is saved after the answer left.
+    voice = g.pop("tdf_voice_usage", None)
+    if voice:
+        outcomes.model_uses.append(("voice_note", voice))
     visited = None
     if not outcomes and event.content_type == "interactive" and isinstance(event.selection, str):
         # A topic opened with a tap: «knowledge:<revision>:<topic>».
@@ -1895,10 +1899,14 @@ def process(raw_body, signature, *, config=None, now=None, authority=None, post=
                             or cutover_writer_fence_enabled(current_app.config)):
                         raise TdfAudioError("tdf_audio_binding_invalid")
                     return load()
+                from services.llm_usage_meter import measure_llm_usage, summarize
+                g.tdf_voice_usage = None
                 try:
-                    transcript = transcribe_meta_voice_note(event, cfg=cfg, binding_loader=audio_binding, now=clock,
-                        metadata_request=_graph_request, metadata_parser=_json_response,
-                        expected_sender=load().sender if live else None)
+                    with measure_llm_usage() as voice_calls:
+                        transcript = transcribe_meta_voice_note(event, cfg=cfg, binding_loader=audio_binding, now=clock,
+                            metadata_request=_graph_request, metadata_parser=_json_response,
+                            expected_sender=load().sender if live else None)
+                    g.tdf_voice_usage = summarize(voice_calls)
                 except TdfAudioError as error:
                     body, context, revision, buttons = audio_error_message(str(error)), clear_source_scope(previous), None, ()
                 else:
