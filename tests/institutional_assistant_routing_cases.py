@@ -315,6 +315,23 @@ class ExistingResponderCases:
                 result=responder_chatboc('compartir catalogo',owner_user=owner,tipo_chat='municipio')
             self.assertEqual(result,expected);catalogue.assert_called_once();selector.assert_not_called()
 
+    def test_a_stop_number_is_answered_with_the_next_buses_only_where_transit_is_connected(self):
+        from services.logic import responder_chatboc
+        with self.app.app_context():
+            tenant,owner,state=self.prepare_published_owner()
+            expected={'message_body':'Operational handler response','fuente':'operational'}
+            source={'provider':'onebusaway','base_url':'https://transporte.example.invalid','key':'','city':''}
+            with patch('services.llm_utils.llamar_llm_para_json_estructurado',return_value={'node_ids':[]}),patch('services.logic.maybe_handle_catalog_share',return_value=None),patch('services.municipio_responder.responder_municipio',return_value=expected):
+                # No transit source: the message follows its usual path.
+                usual=responder_chatboc('parada 1234',owner_user=owner,tipo_chat='municipio')
+                self.assertNotIn('colectivos',str(usual))
+                with patch('services.transit_arrivals.read_config',return_value=source),patch('requests.get') as asked:
+                    asked.return_value.json.return_value={'data':{'entry':{'stopId':'X','arrivalsAndDepartures':[]}}}
+                    answered=responder_chatboc('parada 1234',owner_user=owner,tipo_chat='municipio')
+                    claim=responder_chatboc('hay un bache frente a la parada 1234',owner_user=owner,tipo_chat='municipio')
+            self.assertIn('No hay colectivos por llegar a la parada 1234',str(answered))
+            self.assertNotIn('colectivos',str(claim));asked.assert_called_once();self.assertEqual(answered.get('fuente'),'transit')
+
     def test_unmatched_question_reaches_the_existing_municipal_handler(self):
         from services.logic import responder_chatboc
         with self.app.app_context():

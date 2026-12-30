@@ -250,3 +250,40 @@ def nearby_stops(tenant, lat, lon, *, fetch=None, clock=time.time):
         cached = _stops_cache[source['url']] = (clock(), stops)
     found = nearest(cached[1], lat, lon)
     return {'ok': True, 'stops': found, 'text': describe_nearby(found, source['credit'])}
+
+
+_ASKED = re.compile(r'(?:cuando (?:pasa|llega|viene) (?:el |la )?(?:colectivo|micro|bondi)(?: en| por)?(?: la)? )?parada(?: n| nro| numero)? ?([a-z]?\d{2,6})')
+
+
+def stop_asked(question):
+    """The stop a short message asks about («parada 1234», «¿cuándo pasa el colectivo en la parada 1234?»), or None.
+
+    The whole message has to be that question: a claim that merely mentions a stop is not a bus query."""
+    if not isinstance(question, str) or len(question) > 80:
+        return None
+    import unicodedata
+    plain = ''.join(c for c in unicodedata.normalize('NFD', question.lower()) if unicodedata.category(c) != 'Mn')
+    plain = re.sub(r'[^a-z0-9 ]+', ' ', plain)
+    match = _ASKED.fullmatch(re.sub(r'\s+', ' ', plain).strip())
+    return match.group(1).upper() if match else None
+
+
+def maybe_handle_transit_question(question, owner):
+    """Answer «parada 1234» in the chat (web and WhatsApp) for organizations that configured a transit source.
+
+    Returns a reply in the responder's shape, or None so the message follows its usual path."""
+    stop = stop_asked(question)
+    owner_id = getattr(owner, 'id', None)
+    if stop is None or not owner_id:
+        return None
+    from models import TenantProfile, db
+    tenant_id = getattr(owner, 'tenant_id', None)
+    if tenant_id is not None:
+        tenant = db.session.get(TenantProfile, tenant_id)
+    else:
+        # Only an unambiguous owner relationship; a tenant is never guessed from the message.
+        found = TenantProfile.query.filter((TenantProfile.municipio_id == owner_id) | (TenantProfile.pyme_id == owner_id)).limit(2).all()
+        tenant = found[0] if len(found) == 1 else None
+    if tenant is None or owner_id not in (tenant.municipio_id, tenant.pyme_id) or read_config(tenant) is None:
+        return None
+    return {'message_body': arrivals_for_stop(tenant, stop)['text'], 'message_type': 'text', 'botones': [], 'fuente': 'transit'}
