@@ -160,6 +160,24 @@ class QuestionMetricsCases:
         self.assertEqual(len(events), 1)
         self.assertEqual(set(events[0][1]), {'outcome', 'node', 'selected', 'revision', 'selection_performed'})
 
+    def test_next_buses_at_a_stop_answer_only_with_a_configured_source(self):
+        slug = self.accounts['acceptance-a']['tenant_slug'] if 'tenant_slug' in self.accounts['acceptance-a'] else 'acceptance-a'
+        client = self.app.test_client(); base = '/api/public/tenants/' + slug + '/transit/stops/'
+        missing = client.get(base + '1234')
+        self.assertEqual((missing.status_code, missing.get_json()['reason']), (404, 'not_configured'))
+        self.assertEqual(client.get(base + 'a%20b').status_code, 400)
+        source = {'provider': 'onebusaway', 'base_url': 'https://transporte.example.invalid', 'key': '', 'city': ''}
+        arriving = {'data': {'entry': {'stopId': 'X', 'arrivalsAndDepartures': [{'routeShortName': '110', 'tripHeadsign': 'Centro', 'predictedArrivalTime': 4102444800000}]}}}
+        with patch('services.transit_arrivals.read_config', return_value=source), patch('requests.get') as asked:
+            asked.return_value.json.return_value = arriving
+            answered = client.get(base + '1234')
+            self.assertEqual(asked.call_args.args[0], 'https://transporte.example.invalid/api/where/arrivals-and-departures-for-stop/1234.json')
+        self.assertEqual(answered.status_code, 200)
+        self.assertEqual(answered.get_json()['text'], 'No hay colectivos por llegar a la parada 1234 en la próxima hora y media.')
+        with patch('services.transit_arrivals.read_config', return_value=source), patch('requests.get', side_effect=RuntimeError('sin red')):
+            self.assertEqual(client.get(base + '1234').status_code, 503)
+        self.assertEqual(client.get('/api/public/tenants/no-existe/transit/stops/1234').status_code, 404)
+
     def test_each_interpreted_question_records_what_the_model_consumed(self):
         from models import AnalyticsEventV2
         from services.institutional_assistant_metrics import llm_usage
