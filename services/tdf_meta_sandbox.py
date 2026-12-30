@@ -1261,6 +1261,11 @@ def _answer(event, context, *, audio_text=None):
         if phones:
             # «Ayuda», «emergencia»: the phones the organization loaded. Without a list the message keeps its path.
             return help_lines.describe(phones), clear_source_scope(context), None, ()
+    zone_calendar = __import__("services.zone_calendar", fromlist=["read"])  # same reason: no import line
+    zone_text = zone_calendar.answer_text(zone_calendar.read(tenant), question)
+    if zone_text:
+        # «Recolección Centro»: only where the organization loaded its zones. Without them nothing changes.
+        return zone_text, clear_source_scope(context), None, ()
     result = maybe_handle_institutional_question(question, owner, session)
     if result is None:
         # An operational command (for example "iniciar un reclamo") belongs to

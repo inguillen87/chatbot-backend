@@ -74,6 +74,12 @@ def try_execute_meta_knowledge(turn, sink, question) -> bool:
     if phones:
         sink.emit_text(phones["message_body"][:4096])
         return True
+    # «Recolección Centro»: what the municipality does in that zone and when.
+    from services.zone_calendar import maybe_handle_zone_calendar
+    zone = maybe_handle_zone_calendar(question, turn.owner_user)
+    if zone:
+        sink.emit_text(zone["message_body"][:4096])
+        return True
     session = turn.session_context
     result = maybe_handle_institutional_question(question, turn.owner_user, session)
     if not isinstance(result, dict) or not result.get("message_body"):

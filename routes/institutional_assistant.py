@@ -417,6 +417,37 @@ def private_help_lines_save(actor, slug):
     db.session.commit()
     return _reply({'lines': stored, 'ui': help_lines.UI})
 
+@institutional_assistant_bp.route('/api/public/tenants/<slug>/zone-calendar', methods=['GET'])
+@limiter.limit('60 per minute')
+def public_zone_calendar(slug):
+    # What the organization does in each zone and when. Public, anonymous, nothing recorded.
+    from services import zone_calendar
+    return _reply({'zones': zone_calendar.read(_tenant(slug)), 'ui': zone_calendar.UI})
+
+
+@institutional_assistant_bp.route('/api/admin/tenants/<slug>/zone-calendar', methods=['PUT'])
+@limiter.limit('20 per minute')
+@token_requerido
+@auth_sin_escrituras_implicitas
+def private_zone_calendar_save(actor, slug):
+    """The team replaces its zones and what happens in each. An empty list removes them."""
+    _origin()
+    from cutover_writer_fence import cutover_writer_fence_enabled
+    from models import db
+    from services import zone_calendar
+    tenant = _tenant(slug, actor)
+    if cutover_writer_fence_enabled(current_app.config):
+        raise ContentError('knowledge_maintenance', 503)
+    if request.headers.get('X-Chatboc-Knowledge') != '1':
+        raise ContentError('knowledge_confirmation_required', 400)
+    command = _json()
+    stored = zone_calendar.save(tenant, command.get('zones')) if set(command) == {'zones'} else None
+    if stored is None:
+        db.session.rollback()
+        raise ContentError('knowledge_command_invalid', 400)
+    db.session.commit()
+    return _reply({'zones': stored, 'ui': zone_calendar.UI})
+
 @institutional_assistant_bp.route('/api/public/tenants/<slug>/transit/nearby', methods=['GET'])
 @limiter.limit('20 per minute')
 def public_transit_nearby(slug):

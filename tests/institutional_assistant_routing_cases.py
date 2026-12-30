@@ -332,6 +332,22 @@ class ExistingResponderCases:
             self.assertIn('No hay colectivos por llegar a la parada 1234',str(answered))
             self.assertNotIn('colectivos',str(claim));asked.assert_called_once();self.assertEqual(answered.get('fuente'),'transit')
 
+    def test_a_zone_question_is_answered_from_the_calendar_the_organization_loaded_and_only_then(self):
+        from database import db
+        from services import zone_calendar
+        from services.logic import responder_chatboc
+        zones=[{'name':'Centro','lines':[{'service':'Recolección de residuos','when':'lunes y jueves, de noche'}]}]
+        with self.app.app_context():
+            tenant,owner,state=self.prepare_published_owner()
+            with patch('services.llm_utils.llamar_llm_para_json_estructurado',return_value={'node_ids':[]}):
+                before=responder_chatboc('recolección Centro',owner_user=owner,tipo_chat='municipio')
+                self.assertEqual(zone_calendar.save(tenant,zones),zones);db.session.commit()
+                answered=responder_chatboc('recolección Centro',owner_user=owner,tipo_chat='municipio')
+                claim=responder_chatboc('no pasó la recolección en Centro',owner_user=owner,tipo_chat='municipio')
+                self.assertEqual(zone_calendar.save(tenant,[]),[]);db.session.commit()
+            self.assertNotIn('Zona Centro',str(before));self.assertNotIn('Zona Centro',str(claim))
+            self.assertEqual((answered.get('fuente'),answered.get('message_body')),('zone_calendar','Zona Centro.\nRecolección de residuos: lunes y jueves, de noche.\nPara ver el menú, escribí MENÚ.'))
+
     def test_help_is_answered_with_the_phones_the_organization_loaded_and_only_then(self):
         from database import db
         from services import help_lines
