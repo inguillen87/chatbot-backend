@@ -325,6 +325,7 @@ def answer(tenant, command, *, public=False, selector=None, actor=None):
     if called and not navigation and not easy_read:
         chosen = (advertised_choice(bundle, question, [node_id])
                   or (bundle['start'] if is_menu_command(question) else None))
+    consumed = None
     if navigation:
         nodes = []
     elif chosen is not None:
@@ -332,17 +333,21 @@ def answer(tenant, command, *, public=False, selector=None, actor=None):
     elif called:
         located = locality_question(bundle, question, command.get('locality'))
         economy_ids = None
-        if selector is None:
-            from services.llm_utils import llamar_llm_para_json_estructurado
-            selector = llamar_llm_para_json_estructurado
-            economy_ids = _economy_selection(bundle, located, node_id)
-        try:
-            nodes = ([deepcopy(bundle['nodes'][key]) for key in economy_ids] if economy_ids is not None
-                     else select_nodes(bundle, located, node_id, selector))
-        except ContentError as error:
-            if error.code == 'knowledge_interpretation_unavailable':
-                note_question_outcome(state['revision'], node_id, 'unavailable')
-            raise
+        from services.llm_usage_meter import measure_llm_usage, summarize
+        # What interpreting this question consumed: counts of the model calls, nothing of the question.
+        with measure_llm_usage() as model_calls:
+            if selector is None:
+                from services.llm_utils import llamar_llm_para_json_estructurado
+                selector = llamar_llm_para_json_estructurado
+                economy_ids = _economy_selection(bundle, located, node_id)
+            try:
+                nodes = ([deepcopy(bundle['nodes'][key]) for key in economy_ids] if economy_ids is not None
+                         else select_nodes(bundle, located, node_id, selector))
+            except ContentError as error:
+                if error.code == 'knowledge_interpretation_unavailable':
+                    note_question_outcome(state['revision'], node_id, 'unavailable', usage=summarize(model_calls))
+                raise
+        consumed = summarize(model_calls)
         if not nodes and node_id != bundle['start']:
             # Inside a topic the interpreter leans on continuity and can miss a
             # question that names another published topic outright (live, 9/12:
@@ -381,7 +386,7 @@ def answer(tenant, command, *, public=False, selector=None, actor=None):
         # Canonical identifiers of a delivered result only; the question is not kept.
         note_question_outcome(state['revision'], node_id,
             'sources' if navigation else 'typed_navigation' if chosen is not None
-            else 'answered' if nodes else 'uncovered', [node['id'] for node in result['nodes']])
+            else 'answered' if nodes else 'uncovered', [node['id'] for node in result['nodes']], usage=consumed)
     return result
 
 def _channel_source_label(source):

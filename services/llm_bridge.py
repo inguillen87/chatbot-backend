@@ -298,6 +298,13 @@ def llamar_llm_para_generacion_texto(
                     return reserve_text
             raise LLMProviderRequestUncertainError("openai_request_failed") from None
         _validate_completed_response(response)
+        try:
+            # What this call consumed, for whoever is measuring: counts only.
+            from services.openai_bridge import _usage_dict
+            from services.llm_usage_meter import note_llm_usage
+            note_llm_usage("openai", provider_model, _usage_dict(response))
+        except Exception:
+            pass
         result = _response_output_text(response)
         if not result:
             raise LLMProviderRequestUncertainError("openai_empty_response")

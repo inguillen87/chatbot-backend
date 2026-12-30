@@ -26,10 +26,20 @@ def _review(findings=0, expired=0, soon=0):
 
 
 def _fleet(rows, boards, reviews, changes):
-    return fleet_health.fleet(today=TODAY, rows=rows,
+    return fleet_health.fleet(today=TODAY, rows=rows, prices={'modelo-demo': (2.0, 8.0)},
+                              usage=lambda tenant: USAGE.get(tenant.slug, {'days': 30, 'calls': 0, 'input_tokens': 0, 'output_tokens': 0, 'by_model': []}),
                               metrics=lambda tenant, state, **kw: boards[tenant.slug],
                               review=lambda tenant, state, **kw: reviews[tenant.slug],
                               last_change=lambda tenant: changes.get(tenant.slug))
+
+
+USAGE = {
+    'sano': {'days': 30, 'calls': 400, 'input_tokens': 600_000, 'output_tokens': 20_000,
+             'by_model': [{'provider': 'openai', 'model': 'modelo-demo', 'calls': 400, 'input_tokens': 600_000, 'output_tokens': 20_000}]},
+    'urgente': {'days': 30, 'calls': 10, 'input_tokens': 9_000, 'output_tokens': 300,
+                'by_model': [{'provider': 'openai', 'model': 'modelo-demo', 'calls': 8, 'input_tokens': 9_000, 'output_tokens': 300},
+                             {'provider': 'reserva', 'model': 'modelo-sin-precio', 'calls': 2, 'input_tokens': 0, 'output_tokens': 0}]},
+}
 
 
 def test_the_ones_that_need_attention_come_first_with_what_to_look_at():
@@ -50,6 +60,20 @@ def test_the_ones_that_need_attention_come_first_with_what_to_look_at():
     healthy = data['items'][3]
     assert healthy['level'] == 'ok' and healthy['alerts'] == [] and healthy['changed'] == '20 de diciembre de 2026' and healthy['topics'] == 4
     assert data['with_alerts'] == 3 and data['generated'] == '29 de diciembre de 2026' and data['ui']['title'] == 'Salud de los asistentes'
+    # 600.000 input tokens at USD 2 per million plus 20.000 output at USD 8: 1,20 + 0,16.
+    assert healthy['ai'] == {'days': 30, 'calls': 400, 'input_tokens': 600_000, 'output_tokens': 20_000, 'models': ['modelo-demo'], 'cost_usd': 1.36}
+    # One model without a configured price: the tokens are shown, a cost is not invented.
+    assert urgent['ai']['cost_usd'] is None and urgent['ai']['calls'] == 10
+    assert data['items'][1]['ai'] == {'days': 30, 'calls': 0, 'input_tokens': 0, 'output_tokens': 0, 'models': [], 'cost_usd': None}
+
+
+def test_prices_come_from_the_operators_configuration_and_bad_ones_are_ignored(monkeypatch):
+    monkeypatch.setenv('LLM_PRICES_USD_PER_MTOK', '{"modelo-demo": [2, 8], "roto": ["x", 1], "negativo": [-1, 2], "corto": [1]}')
+    assert fleet_health._prices() == {'modelo-demo': (2.0, 8.0)}
+    monkeypatch.setenv('LLM_PRICES_USD_PER_MTOK', 'no es json')
+    assert fleet_health._prices() == {}
+    monkeypatch.delenv('LLM_PRICES_USD_PER_MTOK')
+    assert fleet_health._prices() == {}
 
 
 def test_one_unreadable_assistant_never_hides_the_others_and_inactive_ones_go_last():
