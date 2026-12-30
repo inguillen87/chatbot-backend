@@ -477,7 +477,14 @@ def public_easy_read(slug):
     if not request.content_length or request.content_length > MAX_EASY_READ_COMMAND_BYTES:
         raise ContentError('knowledge_command_invalid', 400)
     tenant = _tenant(slug)
-    return _reply(easy_read_public_node(tenant, _json()))
+    tenant_id, tenant_type = tenant.id, tenant.tipo
+    with observe_question_outcomes() as noted:
+        try:
+            result = easy_read_public_node(tenant, _json())
+        finally:
+            # No outcome is counted here: only what the rewrite consumed, when the model was called.
+            record_question_outcomes(tenant_id, tenant_type, 'web_reader', noted)
+    return _reply(result)
 
 def _source_reply(tenant, source_id, revision, *, public=False, actor=None):
     from services.institutional_assistant_sources import source_document

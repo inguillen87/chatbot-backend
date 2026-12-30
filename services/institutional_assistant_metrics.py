@@ -70,10 +70,18 @@ _REVISION_PREFIX = re.compile(r'[a-f0-9]{16}')
 _observed = ContextVar('institutional_question_outcomes', default=None)
 
 
+class _Outcomes(list):
+    """The outcomes of one exchange, plus the other model work it needed (never more than a few)."""
+
+    def __init__(self):
+        super().__init__()
+        self.model_uses = []
+
+
 @contextmanager
 def observe_question_outcomes():
     """Collect, in memory only, the outcomes produced inside this block."""
-    outcomes = []
+    outcomes = _Outcomes()
     token = _observed.set(outcomes)
     try:
         yield outcomes
@@ -93,6 +101,16 @@ def note_question_outcome(revision, node_id, outcome, selected=(), usage=None):
         outcomes.append({'outcome': outcome, 'node': node_id,
                          'selected': list(selected)[:3], 'revision': revision[:16],
                          **({'llm': usage} if isinstance(usage, dict) else {})})
+    except Exception:  # pragma: no cover - defensive, see docstring
+        pass
+
+
+def note_model_use(purpose, usage):
+    """Remember model work that is not a question (a plain-language version) for the enclosing observer. No I/O, never raises."""
+    outcomes = _observed.get()
+    try:
+        if outcomes is not None and isinstance(usage, dict) and len(outcomes.model_uses) < 5:
+            outcomes.model_uses.append((purpose, usage))
     except Exception:  # pragma: no cover - defensive, see docstring
         pass
 
@@ -122,34 +140,68 @@ def _llm(value):
             'input_tokens': tokens('input_tokens'), 'output_tokens': tokens('output_tokens')}
 
 
+MODEL_USE_EVENT = 'institutional_assistant.model_use'
+MODEL_USE_PURPOSES = ('easy_read',)
+
+
+def record_model_use(tenant_id, tenant_type, purpose, usage):
+    """What a model call outside a question consumed (the plain-language version of a topic). Best effort, never raises.
+
+    Its own record: the fixed purpose and the counts. Nothing about the person or the text."""
+    try:
+        used = _llm(usage)
+        if used is None or purpose not in MODEL_USE_PURPOSES or type(tenant_id) is not int or tenant_id < 1:
+            return False
+        from flask import current_app
+        from cutover_writer_fence import cutover_writer_fence_enabled
+        if cutover_writer_fence_enabled(current_app.config):
+            return False
+        from services.analytics.ingestor import analytics_ingestor
+        return analytics_ingestor.track(tenant_id, MODEL_USE_EVENT, {'purpose': purpose, 'llm': used}, tenant_type=tenant_type) is not None
+    except Exception:
+        logger.warning('institutional_model_use_not_recorded purpose=%s', purpose, exc_info=True)
+        try:
+            from models import db
+            db.session.rollback()
+        except Exception:  # pragma: no cover - defensive
+            pass
+        return False
+
+
 def llm_usage(tenant_id, *, days=30, now=None):
     """How much the language models worked for one assistant: calls and tokens, by model. Read-only."""
     from models import db, AnalyticsEventV2
     current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     rows = (db.session.query(AnalyticsEventV2.metadata_payload)
-            .filter(AnalyticsEventV2.tenant_id == tenant_id, AnalyticsEventV2.event_name == EVENT_NAME,
+            .filter(AnalyticsEventV2.tenant_id == tenant_id, AnalyticsEventV2.event_name.in_((EVENT_NAME, MODEL_USE_EVENT)),
                     AnalyticsEventV2.ts >= current - timedelta(days=days))
             .order_by(AnalyticsEventV2.ts.desc()).limit(MAX_EVENTS).all())
-    models, measured, unmeasured = {}, 0, 0
+    models, measured, unmeasured, rewrites = {}, 0, 0, 0
     for (stored,) in rows:
         used = _llm(stored.get('llm')) if isinstance(stored, dict) else None
         if used is None:
             unmeasured += 1 if isinstance(stored, dict) and stored.get('selection_performed') else 0
             continue
-        measured += 1
+        if stored.get('purpose') in MODEL_USE_PURPOSES:
+            rewrites += 1
+        else:
+            measured += 1
         entry = models.setdefault((used['provider'], used['model']), {'provider': used['provider'], 'model': used['model'],
                                                                          'calls': 0, 'input_tokens': 0, 'output_tokens': 0})
         entry['calls'] += used['calls']
         entry['input_tokens'] += used['input_tokens'] or 0
         entry['output_tokens'] += used['output_tokens'] or 0
     by_model = sorted(models.values(), key=lambda entry: -entry['calls'])
-    return {'days': days, 'answers_measured': measured, 'answers_before_measuring': unmeasured,
+    return {'days': days, 'answers_measured': measured, 'answers_before_measuring': unmeasured, 'easy_reads': rewrites,
             'calls': sum(entry['calls'] for entry in by_model), 'input_tokens': sum(entry['input_tokens'] for entry in by_model),
             'output_tokens': sum(entry['output_tokens'] for entry in by_model), 'by_model': by_model}
 
 
 def record_question_outcomes(tenant_id, tenant_type, channel, outcomes):
     """Persist the collected outcomes. Best effort: failures are logged, never raised."""
+    uses = getattr(outcomes, 'model_uses', None)
+    while uses:
+        record_model_use(tenant_id, tenant_type, *uses.pop())
     try:
         if not outcomes or channel not in CHANNELS or type(tenant_id) is not int or tenant_id < 1:
             return 0

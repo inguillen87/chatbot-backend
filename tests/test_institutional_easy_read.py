@@ -109,6 +109,39 @@ def test_public_route_returns_a_verified_version_once_and_caches_it(client, publ
     assert SOURCE_TEXT in calls[0] and 'Documento de prueba' not in calls[0] and 'PRIVATE' not in calls[0]
 
 
+def test_what_the_rewrite_consumed_is_counted_once_even_when_the_text_is_rejected(client, published, monkeypatch):
+    from models import AnalyticsEventV2
+    from services.institutional_assistant_metrics import MODEL_USE_EVENT, llm_usage
+    from services.llm_usage_meter import note_llm_usage
+    texts = iter([FAITHFUL.replace('2360', '9999'), FAITHFUL])
+    def rewriter(instructions, request):
+        note_llm_usage('openai', 'modelo-demo', {'input_tokens': 900, 'output_tokens': 120})
+        return {'text': next(texts)}
+    monkeypatch.setattr('services.llm_utils.llamar_llm_para_json_estructurado', rewriter)
+    command = {'revision': published['state']['revision'], 'node_id': 'requirements'}
+    statuses = [client.post(_url(published) + '/easy-read', json=command).status_code for _ in range(3)]
+    # Rejected, accepted, then served from the cache without calling the model again.
+    assert statuses == [422, 200, 200]
+    tenant_id = published['tenant'].id
+    stored = [row.metadata_payload for row in AnalyticsEventV2.query.filter_by(tenant_id=tenant_id, event_name=MODEL_USE_EVENT).all()]
+    assert stored == [{'purpose': 'easy_read', 'llm': {'calls': 1, 'provider': 'openai', 'model': 'modelo-demo', 'input_tokens': 900, 'output_tokens': 120}}] * 2
+    assert SOURCE_TEXT not in str(stored) and 'DNI' not in str(stored)
+    usage = llm_usage(tenant_id)
+    assert (usage['calls'], usage['input_tokens'], usage['output_tokens'], usage['easy_reads'], usage['answers_measured']) == (2, 1800, 240, 2, 0)
+
+
+def test_model_work_is_only_noted_for_whoever_observes_the_exchange():
+    from services import institutional_assistant_metrics as metrics
+    used = {'calls': 1, 'provider': 'openai', 'model': 'modelo-demo', 'input_tokens': 5, 'output_tokens': 1}
+    metrics.note_model_use('easy_read', used)  # nobody observing: silent
+    with metrics.observe_question_outcomes() as outcomes:
+        for _ in range(8): metrics.note_model_use('easy_read', used)
+        metrics.note_model_use('easy_read', None)
+    assert outcomes == [] and outcomes.model_uses == [('easy_read', used)] * 5
+    assert metrics.record_model_use(1, 'municipio', 'otra cosa', used) is False
+    assert metrics.record_model_use(1, 'municipio', 'easy_read', {'calls': 0}) is False
+
+
 def test_unverified_rewrite_is_never_returned(client, published, monkeypatch):
     monkeypatch.setattr('services.llm_utils.llamar_llm_para_json_estructurado',
                         lambda *args: {'text': FAITHFUL.replace('2360', '9999')})
