@@ -122,3 +122,26 @@ def test_nearby_stops_ask_the_source_once_and_never_without_a_location_or_a_sour
     def broken(url): raise RuntimeError('sin red')
     assert transit.nearby_stops(place, -32.89, -68.84, fetch=broken)['reason'] == 'unavailable'
     assert transit.nearby_stops(place, -32.89, -68.84, fetch=lambda url: 'no es una tabla')['reason'] == 'unavailable'
+
+
+def test_only_a_message_that_is_the_question_counts_as_a_bus_query():
+    for text, stop in (('parada 1234', '1234'), ('Parada N° 1234', '1234'), ('¿Cuándo pasa el colectivo en la parada M1040?', 'M1040'),
+                       ('cuando llega el micro parada 77', '77'), ('  PARADA   nro 5021 ', '5021')):
+        assert transit.stop_asked(text) == stop
+    for text in ('hay un bache frente a la parada 1234', 'parada', 'parada 1', 'colectivo 110', 'rompieron la parada 1234 anoche', None, 7, 'parada 1234 ' + 'x' * 90):
+        assert transit.stop_asked(text) is None
+    # Without an owner nothing is looked up, and a message that is not a bus query never touches the database.
+    assert transit.maybe_handle_transit_question('parada 1234', None) is None
+    assert transit.maybe_handle_transit_question('hola', SimpleNamespace(id=1, tenant_id=1)) is None
+
+
+def test_whatsapp_answers_a_stop_number_before_the_knowledge_base(monkeypatch):
+    from services import meta_whatsapp_knowledge as knowledge
+    sent = []
+    sink = SimpleNamespace(emit_text=sent.append)
+    turn = SimpleNamespace(tenant_profile=SimpleNamespace(tipo='municipio'), owner_user=SimpleNamespace(id=5), session_context=None)
+    monkeypatch.setattr(transit, 'maybe_handle_transit_question', lambda question, owner: {'message_body': 'Parada 1234.'} if question == 'parada 1234' else None)
+    assert knowledge.try_execute_meta_knowledge(turn, sink, 'parada 1234') is True and sent == ['Parada 1234.']
+    # Another kind of organization never reaches it.
+    other = SimpleNamespace(tenant_profile=SimpleNamespace(tipo='pyme'), owner_user=SimpleNamespace(id=5), session_context=None)
+    assert knowledge.try_execute_meta_knowledge(other, sink, 'parada 1234') is False and len(sent) == 1

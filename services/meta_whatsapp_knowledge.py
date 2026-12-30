@@ -62,6 +62,12 @@ def try_execute_meta_knowledge(turn, sink, question) -> bool:
 
     if turn.tenant_profile.tipo != "municipio" or not isinstance(question, str) or not question.strip():
         return False
+    # «Parada 1234»: the next buses, where the municipality connected its city's transit data.
+    from services.transit_arrivals import maybe_handle_transit_question
+    buses = maybe_handle_transit_question(question, turn.owner_user)
+    if buses:
+        sink.emit_text(buses["message_body"][:4096])
+        return True
     session = turn.session_context
     result = maybe_handle_institutional_question(question, turn.owner_user, session)
     if not isinstance(result, dict) or not result.get("message_body"):
