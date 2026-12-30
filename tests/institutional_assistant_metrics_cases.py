@@ -160,6 +160,20 @@ class QuestionMetricsCases:
         self.assertEqual(len(events), 1)
         self.assertEqual(set(events[0][1]), {'outcome', 'node', 'selected', 'revision', 'selection_performed'})
 
+    def test_the_zone_calendar_is_public_to_read_and_only_the_team_replaces_it(self):
+        client, published = self.published()
+        slug = published['tenant']['slug'] if isinstance(published.get('tenant'), dict) and 'slug' in published['tenant'] else 'acceptance-a'
+        public = self.app.test_client()
+        url = '/api/admin/tenants/' + slug + '/zone-calendar'
+        headers = {'X-Chatboc-Knowledge': '1', 'Origin': 'http://localhost'}
+        zones = [{'name': 'Centro', 'lines': [{'service': 'Recolección de residuos', 'when': 'lunes y jueves, de noche'}]}]
+        self.assertEqual(public.get('/api/public/tenants/' + slug + '/zone-calendar').get_json()['zones'], [])
+        self.assertIn(public.put(url, json={'zones': zones}, headers=headers).status_code, (401, 403))
+        self.assertEqual(client.put(url, json={'zones': [{'name': 'Centro', 'lines': []}]}, headers=headers).status_code, 400)
+        self.assertEqual(client.put(url, json={'zones': zones}, headers=headers).get_json()['zones'], zones)
+        self.assertEqual(public.get('/api/public/tenants/' + slug + '/zone-calendar').get_json()['zones'], zones)
+        self.assertEqual(client.put(url, json={'zones': []}, headers=headers).get_json()['zones'], [])
+
     def test_help_lines_are_public_to_read_and_only_the_team_replaces_them(self):
         client, published = self.published()
         slug = published['tenant']['slug'] if isinstance(published.get('tenant'), dict) and 'slug' in published['tenant'] else 'acceptance-a'
