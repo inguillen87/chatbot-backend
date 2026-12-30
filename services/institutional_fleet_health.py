@@ -29,14 +29,14 @@ UI = {
     'topics': 'Temas', 'changed': 'Último cambio', 'never': 'Sin registro', 'alerts': 'Alertas',
     'unreadable': 'No se pudo leer el contenido de este asistente.',
     'ai': 'IA en 30 días', 'ai_none': 'Todavía sin consumo medido.', 'ai_calls_one': '1 llamada al modelo', 'ai_calls_many': '{n} llamadas al modelo',
-    'ai_tokens': '{input} tokens de entrada y {output} de salida', 'ai_cost': 'Costo estimado: USD {usd}',
+    'ai_tokens': '{input} tokens de entrada y {output} de salida', 'ai_cost': 'Costo estimado a precio de lista: USD {usd}',
     'ai_unpriced': 'Sin precio cargado para estimar el costo.',
 }
 AI_DAYS = 30
 
 
 def _prices():
-    """USD per million tokens by model, as the operator configured them: {"model": [input, output]}. Empty when not set."""
+    """USD per million tokens, as the operator configured them: {"provider:model" or "model": [input, output]}. Empty when not set."""
     import json
     import os
     try:
@@ -49,12 +49,15 @@ def _prices():
 
 def _ai(used, prices):
     """The model consumption of one assistant, with a cost only when every model used has a configured price."""
+    # The same model costs differently at each provider: "provider:model" wins over the bare model name.
+    price = lambda entry: prices.get(entry['provider'] + ':' + entry['model']) or prices.get(entry['model'])
     cost = None
-    if used['by_model'] and all(entry['model'] in prices for entry in used['by_model']):
-        cost = round(sum(entry['input_tokens'] * prices[entry['model']][0] + entry['output_tokens'] * prices[entry['model']][1]
-                         for entry in used['by_model']) / 1_000_000, 2)
+    if used['by_model'] and all(price(entry) for entry in used['by_model']):
+        cost = round(sum(entry['input_tokens'] * price(entry)[0] + entry['output_tokens'] * price(entry)[1]
+                         for entry in used['by_model']) / 1_000_000, 4)
+    named = [(entry['provider'] + ' · ' if entry['provider'] else '') + entry['model'] for entry in used['by_model'] if entry['model']]
     return {'days': used['days'], 'calls': used['calls'], 'input_tokens': used['input_tokens'], 'output_tokens': used['output_tokens'],
-            'models': [entry['model'] for entry in used['by_model'] if entry['model']][:4], 'cost_usd': cost}
+            'models': named[:4], 'cost_usd': cost}
 
 
 def _plural(count, one, many):
