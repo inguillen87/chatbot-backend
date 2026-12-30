@@ -61,10 +61,17 @@ def test_the_ones_that_need_attention_come_first_with_what_to_look_at():
     assert healthy['level'] == 'ok' and healthy['alerts'] == [] and healthy['changed'] == '20 de diciembre de 2026' and healthy['topics'] == 4
     assert data['with_alerts'] == 3 and data['generated'] == '29 de diciembre de 2026' and data['ui']['title'] == 'Salud de los asistentes'
     # 600.000 input tokens at USD 2 per million plus 20.000 output at USD 8: 1,20 + 0,16.
-    assert healthy['ai'] == {'days': 30, 'calls': 400, 'input_tokens': 600_000, 'output_tokens': 20_000, 'models': ['modelo-demo'], 'cost_usd': 1.36}
+    assert healthy['ai'] == {'days': 30, 'calls': 400, 'input_tokens': 600_000, 'output_tokens': 20_000, 'models': ['openai · modelo-demo'], 'cost_usd': 1.36}
     # One model without a configured price: the tokens are shown, a cost is not invented.
     assert urgent['ai']['cost_usd'] is None and urgent['ai']['calls'] == 10
     assert data['items'][1]['ai'] == {'days': 30, 'calls': 0, 'input_tokens': 0, 'output_tokens': 0, 'models': [], 'cost_usd': None}
+
+
+def test_the_price_of_a_provider_wins_over_the_bare_model_and_small_costs_are_not_rounded_away():
+    used = {'days': 30, 'calls': 1, 'input_tokens': 6173, 'output_tokens': 331,
+            'by_model': [{'provider': 'reserva', 'model': 'modelo-demo', 'calls': 1, 'input_tokens': 6173, 'output_tokens': 331}]}
+    assert fleet_health._ai(used, {'modelo-demo': (2.0, 8.0), 'reserva:modelo-demo': (0.15, 0.6)})['cost_usd'] == 0.0011
+    assert fleet_health._ai(used, {'otro:modelo-demo': (0.15, 0.6)})['cost_usd'] is None
 
 
 def test_prices_come_from_the_operators_configuration_and_bad_ones_are_ignored(monkeypatch):
