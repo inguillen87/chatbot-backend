@@ -31,3 +31,15 @@ def test_the_answer_puts_the_number_first_and_reads_well_aloud():
 def test_nothing_is_answered_without_an_owner_or_for_another_kind_of_message():
     assert help_lines.maybe_handle_help_lines('ayuda', None) is None
     assert help_lines.maybe_handle_help_lines('hola', SimpleNamespace(id=1, tenant_id=1)) is None
+
+
+def test_the_institutional_whatsapp_flow_answers_help_only_with_a_loaded_list_and_before_the_knowledge_base():
+    """A guard on the wiring of the live flow: phones first, and nothing changes when no list is loaded."""
+    import inspect
+    from services import tdf_meta_sandbox
+    flow = inspect.getsource(tdf_meta_sandbox._answer)
+    asked, phones, knowledge = flow.index('help_lines.asked(question)'), flow.index('if phones:'), flow.index('maybe_handle_institutional_question(question, owner, session)')
+    assert asked < phones < knowledge
+    assert 'return help_lines.describe(phones), clear_source_scope(context), None, ()' in flow
+    # With no list the same message is not a help request for the flow: it reaches the knowledge base as before.
+    assert help_lines.read(SimpleNamespace(configuracion={})) == [] and help_lines.describe([{'name': 'A', 'phone': '107'}]).endswith('Para ver el menú, escribí MENÚ.')

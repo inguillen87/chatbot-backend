@@ -1255,6 +1255,12 @@ def _answer(event, context, *, audio_text=None):
         return body + "\n\nEscribí MENÚ para volver a los temas.", next_context, revision, ()
     if is_greeting(question):
         question = "menu"
+    help_lines = __import__("services.help_lines", fromlist=["asked"])  # no import line: this file is also read with them removed
+    if help_lines.asked(question):
+        phones = help_lines.read(tenant)
+        if phones:
+            # «Ayuda», «emergencia»: the phones the organization loaded. Without a list the message keeps its path.
+            return help_lines.describe(phones), clear_source_scope(context), None, ()
     result = maybe_handle_institutional_question(question, owner, session)
     if result is None:
         # An operational command (for example "iniciar un reclamo") belongs to
