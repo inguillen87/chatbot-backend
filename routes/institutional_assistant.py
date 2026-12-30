@@ -377,6 +377,15 @@ def public_workspace(slug):
     tenant = _tenant(slug)
     return _reply(workspace(tenant, read_state(tenant, public=True), public=True))
 
+@institutional_assistant_bp.route('/api/public/tenants/<slug>/transit/stops/<stop>', methods=['GET'])
+@limiter.limit('20 per minute')
+def public_transit_stop(slug, stop):
+    # «¿Cuándo pasa el colectivo?» Public and anonymous: a stop number in, the next arrivals out.
+    # Answers only when the organization configured a transit source it is authorized to use.
+    from services.transit_arrivals import arrivals_for_stop
+    result = arrivals_for_stop(_tenant(slug), stop)
+    return _reply(result, {None: 200, 'invalid_stop': 400, 'not_configured': 404, 'unavailable': 503}[result.get('reason')])
+
 @institutional_assistant_bp.route('/api/public/tenants/<slug>/institutional-assistant/answer', methods=['POST'])
 @limiter.limit('20 per minute')
 def public_answer(slug):
