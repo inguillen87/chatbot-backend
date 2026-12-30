@@ -86,3 +86,16 @@ def try_execute_meta_knowledge(turn, sink, question) -> bool:
         if rows:
             emit_rows(sink, "Más opciones sobre este tema:", rows)
     return True
+
+
+def try_execute_meta_transit_location(turn, sink) -> bool:
+    """A location shared outside a claim: the closest bus stops, where the municipality connected its stops.
+
+    False everywhere else, so the message keeps the path it had. The location is used and not stored."""
+    from services.transit_arrivals import nearby_stops, stops_source
+    location = turn.location if isinstance(getattr(turn, "location", None), dict) else None
+    tenant = turn.tenant_profile
+    if tenant.tipo != "municipio" or location is None or stops_source(tenant) is None:
+        return False
+    sink.emit_text(nearby_stops(tenant, location.get("latitude"), location.get("longitude"))["text"][:4096])
+    return True
