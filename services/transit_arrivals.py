@@ -271,22 +271,29 @@ def stop_asked(question):
     return match.group(1).upper() if match else None
 
 
+def tenant_of_owner(owner):
+    """The organization an owner user answers for, only through an unambiguous relationship; never guessed."""
+    from models import TenantProfile, db
+    owner_id = getattr(owner, 'id', None)
+    if not owner_id:
+        return None
+    tenant_id = getattr(owner, 'tenant_id', None)
+    if tenant_id is not None:
+        tenant = db.session.get(TenantProfile, tenant_id)
+    else:
+        found = TenantProfile.query.filter((TenantProfile.municipio_id == owner_id) | (TenantProfile.pyme_id == owner_id)).limit(2).all()
+        tenant = found[0] if len(found) == 1 else None
+    return tenant if tenant is not None and owner_id in (tenant.municipio_id, tenant.pyme_id) else None
+
+
 def maybe_handle_transit_question(question, owner):
     """Answer «parada 1234» in the chat (web and WhatsApp) for organizations that configured a transit source.
 
     Returns a reply in the responder's shape, or None so the message follows its usual path."""
     stop = stop_asked(question)
-    owner_id = getattr(owner, 'id', None)
-    if stop is None or not owner_id:
+    if stop is None or not getattr(owner, 'id', None):
         return None
-    from models import TenantProfile, db
-    tenant_id = getattr(owner, 'tenant_id', None)
-    if tenant_id is not None:
-        tenant = db.session.get(TenantProfile, tenant_id)
-    else:
-        # Only an unambiguous owner relationship; a tenant is never guessed from the message.
-        found = TenantProfile.query.filter((TenantProfile.municipio_id == owner_id) | (TenantProfile.pyme_id == owner_id)).limit(2).all()
-        tenant = found[0] if len(found) == 1 else None
-    if tenant is None or owner_id not in (tenant.municipio_id, tenant.pyme_id) or read_config(tenant) is None:
+    tenant = tenant_of_owner(owner)
+    if tenant is None or read_config(tenant) is None:
         return None
     return {'message_body': arrivals_for_stop(tenant, stop)['text'], 'message_type': 'text', 'botones': [], 'fuente': 'transit'}

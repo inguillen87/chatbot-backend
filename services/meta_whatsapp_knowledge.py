@@ -68,6 +68,12 @@ def try_execute_meta_knowledge(turn, sink, question) -> bool:
     if buses:
         sink.emit_text(buses["message_body"][:4096])
         return True
+    # «Ayuda», «emergencia»: the phones this municipality loaded, when it loaded any.
+    from services.help_lines import maybe_handle_help_lines
+    phones = maybe_handle_help_lines(question, turn.owner_user)
+    if phones:
+        sink.emit_text(phones["message_body"][:4096])
+        return True
     session = turn.session_context
     result = maybe_handle_institutional_question(question, turn.owner_user, session)
     if not isinstance(result, dict) or not result.get("message_body"):

@@ -332,6 +332,23 @@ class ExistingResponderCases:
             self.assertIn('No hay colectivos por llegar a la parada 1234',str(answered))
             self.assertNotIn('colectivos',str(claim));asked.assert_called_once();self.assertEqual(answered.get('fuente'),'transit')
 
+    def test_help_is_answered_with_the_phones_the_organization_loaded_and_only_then(self):
+        from database import db
+        from services import help_lines
+        from services.logic import responder_chatboc
+        with self.app.app_context():
+            tenant,owner,state=self.prepare_published_owner()
+            with patch('services.llm_utils.llamar_llm_para_json_estructurado',return_value={'node_ids':[]}):
+                before=responder_chatboc('ayuda',owner_user=owner,tipo_chat='municipio')
+                self.assertNotIn('Teléfonos de ayuda',str(before))
+                self.assertEqual(help_lines.save(tenant,[{'name':'Emergencias médicas','phone':'107'}]),[{'name':'Emergencias médicas','phone':'107'}])
+                db.session.commit()
+                answered=responder_chatboc('ayuda',owner_user=owner,tipo_chat='municipio')
+                claim=responder_chatboc('ayuda con mi reclamo',owner_user=owner,tipo_chat='municipio')
+                self.assertEqual(help_lines.save(tenant,[]),[]);db.session.commit()
+            self.assertEqual((answered.get('fuente'),answered.get('message_body')),('help_lines','Teléfonos de ayuda.\n107: Emergencias médicas.\nSi alguien está en peligro ahora, llamá ya.\nPara ver el menú, escribí MENÚ.'))
+            self.assertNotIn('Teléfonos de ayuda',str(claim));self.assertNotIn('help_lines',tenant.configuracion)
+
     def test_unmatched_question_reaches_the_existing_municipal_handler(self):
         from services.logic import responder_chatboc
         with self.app.app_context():

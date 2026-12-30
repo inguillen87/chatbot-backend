@@ -185,6 +185,10 @@ def responder_chatboc(
         from services.transit_arrivals import maybe_handle_transit_question
         knowledge_response = maybe_handle_transit_question(pregunta, effective_owner_user)
         if knowledge_response is None:
+            # «Ayuda», «emergencia»: the phones this organization loaded, when it loaded any.
+            from services.help_lines import maybe_handle_help_lines
+            knowledge_response = maybe_handle_help_lines(pregunta, effective_owner_user)
+        if knowledge_response is None:
             knowledge_response = maybe_handle_institutional_question(knowledge_input, effective_owner_user, chat_db_context,
                 audio_question=kwargs.get('source_is_audio_request') is True)
 

@@ -160,6 +160,21 @@ class QuestionMetricsCases:
         self.assertEqual(len(events), 1)
         self.assertEqual(set(events[0][1]), {'outcome', 'node', 'selected', 'revision', 'selection_performed'})
 
+    def test_help_lines_are_public_to_read_and_only_the_team_replaces_them(self):
+        client, published = self.published()
+        slug = published['tenant']['slug'] if isinstance(published.get('tenant'), dict) and 'slug' in published['tenant'] else 'acceptance-a'
+        public = self.app.test_client()
+        self.assertEqual(public.get('/api/public/tenants/' + slug + '/help-lines').get_json()['lines'], [])
+        url = '/api/admin/tenants/' + slug + '/help-lines'
+        headers = {'X-Chatboc-Knowledge': '1', 'Origin': 'http://localhost'}
+        self.assertIn(public.put(url, json={'lines': []}, headers=headers).status_code, (401, 403))
+        self.assertEqual(client.put(url, json={'lines': [{'name': 'Sin teléfono'}]}, headers=headers).status_code, 400)
+        saved = client.put(url, json={'lines': [{'name': 'Emergencias médicas', 'phone': '107'}]}, headers=headers)
+        self.assertEqual((saved.status_code, saved.get_json()['lines']), (200, [{'name': 'Emergencias médicas', 'phone': '107'}]))
+        self.assertEqual(public.get('/api/public/tenants/' + slug + '/help-lines').get_json()['lines'], [{'name': 'Emergencias médicas', 'phone': '107'}])
+        self.assertEqual(client.put(url, json={'lines': []}, headers=headers).get_json()['lines'], [])
+        self.assertEqual(public.get('/api/public/tenants/' + slug + '/help-lines').get_json()['lines'], [])
+
     def test_next_buses_at_a_stop_answer_only_with_a_configured_source(self):
         slug = self.accounts['acceptance-a']['tenant_slug'] if 'tenant_slug' in self.accounts['acceptance-a'] else 'acceptance-a'
         client = self.app.test_client(); base = '/api/public/tenants/' + slug + '/transit/stops/'
