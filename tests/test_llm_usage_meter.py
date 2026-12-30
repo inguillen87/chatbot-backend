@@ -73,3 +73,14 @@ def test_the_bridge_notes_what_the_provider_reports(monkeypatch):
         with measure_llm_usage() as blind:
             assert llamar_llm_para_generacion_texto('Hola.', 'hola') == 'ok'
     assert summarize(blind)['calls'] == 1 and summarize(blind)['input_tokens'] is None
+
+
+def test_the_whatsapp_flow_measures_the_voice_note_and_saves_it_with_the_counts():
+    """A guard on the wiring: transcription is measured where it happens and travels with the outcomes."""
+    import inspect
+    from services import audio_transcription_service, tdf_meta_sandbox
+    assert 'note_llm_usage("openai", model, document.get("usage"))' in inspect.getsource(audio_transcription_service.transcribe_private_audio_bytes)
+    flow = inspect.getsource(tdf_meta_sandbox)
+    assert 'g.tdf_voice_usage = summarize(voice_calls)' in flow
+    counted = inspect.getsource(tdf_meta_sandbox._counted_answer)
+    assert 'outcomes.model_uses.append(("voice_note", voice))' in counted and counted.index('_on_live_number') < counted.index('voice_note')

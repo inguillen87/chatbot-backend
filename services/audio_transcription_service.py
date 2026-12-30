@@ -443,6 +443,12 @@ def transcribe_private_audio_bytes(audio_bytes: bytes, mime_type: str, *,
                         text = text.strip()
                         if len(text) > max_text_chars:
                             raise PrivateAudioTranscriptionError("private_audio_question_too_long")
+                        try:
+                            # Counts for whoever is measuring this exchange: the provider's own figures, never the audio or the text.
+                            from services.llm_usage_meter import note_llm_usage
+                            note_llm_usage("openai", model, document.get("usage"))
+                        except Exception:  # pragma: no cover - measuring never breaks a transcription
+                            pass
                         return text
     except PrivateAudioTranscriptionError:
         raise
