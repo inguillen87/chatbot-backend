@@ -177,6 +177,13 @@ class QuestionMetricsCases:
         with patch('services.transit_arrivals.read_config', return_value=source), patch('requests.get', side_effect=RuntimeError('sin red')):
             self.assertEqual(client.get(base + '1234').status_code, 503)
         self.assertEqual(client.get('/api/public/tenants/no-existe/transit/stops/1234').status_code, 404)
+        near = '/api/public/tenants/' + slug + '/transit/nearby'
+        self.assertEqual((client.get(near + '?lat=-32.89&lng=-68.84').status_code, client.get(near).status_code), (404, 400))
+        self.assertEqual(client.get(near + '?lat=-32.89&lng=-68.84&otra=1').status_code, 400)
+        with patch('services.transit_arrivals._stops_source', return_value={'url': 'https://datos.example.invalid/stops.txt', 'credit': ''}), patch('requests.get') as asked:
+            asked.return_value.text = 'stop_code,stop_name,stop_lat,stop_lon\n77,Plaza de ejemplo,-32.8901,-68.8400\n'
+            close = client.get(near + '?lat=-32.89&lng=-68.84')
+        self.assertEqual((close.status_code, close.get_json()['text']), (200, 'La parada más cercana es la 77, Plaza de ejemplo, a 10 metros (1 cuadra).'))
 
     def test_each_interpreted_question_records_what_the_model_consumed(self):
         from models import AnalyticsEventV2

@@ -386,6 +386,14 @@ def public_transit_stop(slug, stop):
     result = arrivals_for_stop(_tenant(slug), stop)
     return _reply(result, {None: 200, 'invalid_stop': 400, 'not_configured': 404, 'unavailable': 503}[result.get('reason')])
 
+@institutional_assistant_bp.route('/api/public/tenants/<slug>/transit/nearby', methods=['GET'])
+@limiter.limit('20 per minute')
+def public_transit_nearby(slug):
+    # «¿Qué parada tengo cerca?» A shared location in, the closest stops out. The location is used and forgotten.
+    from services.transit_arrivals import nearby_stops
+    result = nearby_stops(_tenant(slug, optional=('lat', 'lng')), request.args.get('lat'), request.args.get('lng'))
+    return _reply(result, {None: 200, 'invalid_location': 400, 'not_configured': 404, 'unavailable': 503}[result.get('reason')])
+
 @institutional_assistant_bp.route('/api/public/tenants/<slug>/institutional-assistant/answer', methods=['POST'])
 @limiter.limit('20 per minute')
 def public_answer(slug):

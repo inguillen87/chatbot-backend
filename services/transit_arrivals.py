@@ -6,8 +6,12 @@ Nothing here is tied to a city, and nothing is asked to a provider unless the or
 one it is authorized to use: `tenant.configuracion['transit'] = {provider, base_url, key_env?, city?}`.
 The key is read from the environment variable it names; it is never stored with the organization.
 """
+import csv
+import io
+import math
 import os
 import re
+import time
 from datetime import datetime, timedelta, timezone
 
 PROVIDERS = ('onebusaway', 'gtfs_rt_json')
@@ -27,7 +31,17 @@ UI = {
     'now': 'está llegando', 'one': 'llega en 1 minuto', 'many': 'llega en {n} minutos',
     'scheduled': 'pasa a las {time} según el horario (sin seguimiento en vivo)',
     'footer': 'Los minutos son una estimación y pueden cambiar.',
+    'near_none': 'No encontré paradas a menos de {m} metros de donde estás.',
+    'near_first': 'La parada más cercana es la {code}{name}, a {m} metros ({blocks}).',
+    'near_other': 'También tenés la {code}{name}, a {m} metros.',
+    'near_block_one': '1 cuadra', 'near_block_many': 'unas {n} cuadras',
+    'near_invalid': 'No pude leer tu ubicación. Mandala de nuevo desde el clip de WhatsApp, opción «Ubicación».',
+    'near_source': 'Paradas: datos abiertos de {source}.',
 }
+NEAR_RADIUS_M = 600
+NEAR_LIMIT = 3
+STOPS_TTL_S = 6 * 3600
+_stops_cache = {}
 
 
 def read_config(tenant):
@@ -155,3 +169,84 @@ def arrivals_for_stop(tenant, stop_code, *, fetch=None, now=None):
     except Exception:
         return {'ok': False, 'reason': 'unavailable', 'text': UI['unavailable'], 'arrivals': []}
     return {'ok': True, 'stop': stop, 'name': name, 'arrivals': found, 'text': describe(stop, name, found)}
+
+
+def parse_gtfs_stops(text):
+    """Stops from a GTFS «stops.txt» (the format transit agencies publish everywhere): code, name and position."""
+    stops = []
+    try:
+        rows = csv.DictReader(io.StringIO(text.lstrip('\ufeff'))) if isinstance(text, str) else []
+        for row in rows:
+            try:
+                lat, lon = float(row.get('stop_lat') or ''), float(row.get('stop_lon') or '')
+            except ValueError:
+                continue
+            code = _text(row.get('stop_code') or row.get('stop_id') or '', 30)
+            if code and -90 <= lat <= 90 and -180 <= lon <= 180 and (lat or lon):
+                stops.append({'code': code, 'name': _text(row.get('stop_name') or '', 80), 'lat': lat, 'lon': lon})
+            if len(stops) >= 30000:
+                break
+    except csv.Error:
+        return []
+    return stops
+
+
+def _metres(lat1, lon1, lat2, lon2):
+    a = math.sin(math.radians(lat2 - lat1) / 2) ** 2 + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
+    return 6371000 * 2 * math.asin(math.sqrt(a))
+
+
+def nearest(stops, lat, lon, *, limit=NEAR_LIMIT, radius_m=NEAR_RADIUS_M):
+    """The closest stops within walking distance, nearest first. Distances rounded to 10 m: nobody needs more."""
+    found = sorted(({**stop, 'metres': _metres(lat, lon, stop['lat'], stop['lon'])} for stop in stops), key=lambda stop: stop['metres'])
+    return [{'code': stop['code'], 'name': stop['name'], 'metres': max(10, int(round(stop['metres'] / 10) * 10))} for stop in found[:limit] if stop['metres'] <= radius_m]
+
+
+def describe_nearby(found, source=''):
+    """Where to walk to, in words: the closest stop first, with metres and blocks."""
+    if not found:
+        return UI['near_none'].format(m=NEAR_RADIUS_M)
+    named = lambda stop: ', ' + stop['name'] if stop['name'] else ''
+    blocks = max(1, round(found[0]['metres'] / 100))
+    lines = [UI['near_first'].format(code=found[0]['code'], name=named(found[0]), m=found[0]['metres'],
+                                     blocks=UI['near_block_one'] if blocks == 1 else UI['near_block_many'].format(n=blocks))]
+    lines += [UI['near_other'].format(code=stop['code'], name=named(stop), m=stop['metres']) for stop in found[1:]]
+    return '\n'.join(lines + ([UI['near_source'].format(source=source)] if source else []))
+
+
+def _stops_source(tenant):
+    """Where this organization's stops are published, when it configured an HTTPS source it may use."""
+    raw = (getattr(tenant, 'configuracion', None) or {}).get('transit')
+    url = str(raw.get('stops_url') or '').strip() if isinstance(raw, dict) else ''
+    if not re.fullmatch(r'https://[A-Za-z0-9.-]{4,120}/[A-Za-z0-9._~/-]{1,300}', url):
+        return None
+    return {'url': url, 'credit': _text(raw.get('stops_credit') or '', 80)}
+
+
+def nearby_stops(tenant, lat, lon, *, fetch=None, clock=time.time):
+    """The stops closest to a shared location. Never raises: {ok, reason?, text, stops}. The location is not stored."""
+    try:
+        lat, lon = float(lat), float(lon)
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180) or math.isnan(lat) or math.isnan(lon):
+            raise ValueError
+    except (TypeError, ValueError):
+        return {'ok': False, 'reason': 'invalid_location', 'text': UI['near_invalid'], 'stops': []}
+    source = _stops_source(tenant)
+    if source is None:
+        return {'ok': False, 'reason': 'not_configured', 'text': UI['not_configured'], 'stops': []}
+    cached = _stops_cache.get(source['url'])
+    if cached is None or clock() - cached[0] > STOPS_TTL_S:
+        try:
+            if fetch is None:
+                import requests
+                fetch = lambda url: requests.get(url, timeout=8).text
+            stops = parse_gtfs_stops(fetch(source['url']))
+        except Exception:
+            stops = []
+        if not stops:
+            return {'ok': False, 'reason': 'unavailable', 'text': UI['unavailable'], 'stops': []}
+        if len(_stops_cache) > 20:
+            _stops_cache.clear()
+        cached = _stops_cache[source['url']] = (clock(), stops)
+    found = nearest(cached[1], lat, lon)
+    return {'ok': True, 'stops': found, 'text': describe_nearby(found, source['credit'])}
