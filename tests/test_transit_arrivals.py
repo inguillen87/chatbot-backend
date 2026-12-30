@@ -76,3 +76,49 @@ def test_a_provider_that_fails_gives_a_calm_answer_and_never_raises():
     good = tenant(provider='gtfs_rt_json', base_url='https://transporte.example.invalid/feed.json')
     assert transit.arrivals_for_stop(good, 'P7', fetch=broken) == {'ok': False, 'reason': 'unavailable', 'text': transit.UI['unavailable'], 'arrivals': []}
     assert transit.arrivals_for_stop(good, 'P7', fetch=lambda url, params: 'no es json', now=NOW)['text'] == 'No hay colectivos por llegar a la parada P7 en la próxima hora y media.'
+
+
+STOPS = ('\ufeffstop_id,stop_code,stop_name,stop_lat,stop_lon\n'
+         'a,1001,Av. Ejemplo y Calle Uno,-32.8900,-68.8400\n'
+         'b,1002,Plaza de ejemplo,-32.8912,-68.8400\n'
+         'c,1003,,-32.8950,-68.8400\n'
+         'd,1004,Lejos,-33.5000,-68.8400\n'
+         'e,1005,Sin posición,,\n'
+         'f,1006,Mal,noventa,-68.84\n'
+         'g,,Sin código de parada,-32.8901,-68.8401\n')
+
+
+def test_gtfs_stops_are_read_and_the_closest_come_first_with_metres_and_blocks():
+    stops = transit.parse_gtfs_stops(STOPS)
+    assert [s['code'] for s in stops] == ['1001', '1002', '1003', '1004', 'g'] and transit.parse_gtfs_stops(None) == []
+    found = transit.nearest(stops, -32.8903, -68.8400)
+    assert [(s['code'], s['metres']) for s in found] == [('g', 20), ('1001', 30), ('1002', 100)]
+    assert transit.describe_nearby(found, 'la Ciudad de Ejemplo') == (
+        'La parada más cercana es la g, Sin código de parada, a 20 metros (1 cuadra).\n'
+        'También tenés la 1001, Av. Ejemplo y Calle Uno, a 30 metros.\n'
+        'También tenés la 1002, Plaza de ejemplo, a 100 metros.\n'
+        'Paradas: datos abiertos de la Ciudad de Ejemplo.')
+    assert transit.describe_nearby(transit.nearest(stops, -32.8953, -68.8400)[:1]) == 'La parada más cercana es la 1003, a 30 metros (1 cuadra).'
+    assert '(unas 4 cuadras)' in transit.describe_nearby([{'code': '9', 'name': '', 'metres': 420}])
+    assert transit.describe_nearby(transit.nearest(stops, -31.0, -68.84)) == 'No encontré paradas a menos de 600 metros de donde estás.'
+
+
+def test_nearby_stops_ask_the_source_once_and_never_without_a_location_or_a_source():
+    transit._stops_cache.clear()
+    asked = []
+    fetch = lambda url: asked.append(url) or STOPS
+    place = tenant(stops_url='https://datos.example.invalid/gtfs/stops.txt', stops_credit='la Ciudad de Ejemplo')
+    for bad in ((None, None), ('norte', '1'), (91, 0), (0, 181), (float('nan'), 1)):
+        assert transit.nearby_stops(place, *bad, fetch=fetch)['reason'] == 'invalid_location'
+    for config in ({}, {'stops_url': 'http://sin-cifrar.example.invalid/stops.txt'}, {'stops_url': 'https://datos.example.invalid/stops.txt?x=1'}):
+        assert transit.nearby_stops(tenant(**config) if config else tenant(), -32.89, -68.84, fetch=fetch)['reason'] == 'not_configured'
+    assert asked == []
+    first = transit.nearby_stops(place, '-32.8903', '-68.8400', fetch=fetch, clock=lambda: 1000)
+    again = transit.nearby_stops(place, -32.8912, -68.8400, fetch=fetch, clock=lambda: 2000)
+    assert first['ok'] and first['stops'][0]['code'] == 'g' and again['stops'][0]['code'] == '1002' and len(asked) == 1
+    transit.nearby_stops(place, -32.8912, -68.8400, fetch=fetch, clock=lambda: 1000 + transit.STOPS_TTL_S + 1)
+    assert len(asked) == 2
+    transit._stops_cache.clear()
+    def broken(url): raise RuntimeError('sin red')
+    assert transit.nearby_stops(place, -32.89, -68.84, fetch=broken)['reason'] == 'unavailable'
+    assert transit.nearby_stops(place, -32.89, -68.84, fetch=lambda url: 'no es una tabla')['reason'] == 'unavailable'
