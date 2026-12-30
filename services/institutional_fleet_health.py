@@ -28,7 +28,33 @@ UI = {
     'activity': 'Consultas en 7 días', 'resolution': 'Resueltas', 'unanswered': 'Sin respuesta',
     'topics': 'Temas', 'changed': 'Último cambio', 'never': 'Sin registro', 'alerts': 'Alertas',
     'unreadable': 'No se pudo leer el contenido de este asistente.',
+    'ai': 'IA en 30 días', 'ai_none': 'Todavía sin consumo medido.', 'ai_calls_one': '1 llamada al modelo', 'ai_calls_many': '{n} llamadas al modelo',
+    'ai_tokens': '{input} tokens de entrada y {output} de salida', 'ai_cost': 'Costo estimado: USD {usd}',
+    'ai_unpriced': 'Sin precio cargado para estimar el costo.',
 }
+AI_DAYS = 30
+
+
+def _prices():
+    """USD per million tokens by model, as the operator configured them: {"model": [input, output]}. Empty when not set."""
+    import json
+    import os
+    try:
+        raw = json.loads(os.environ.get('LLM_PRICES_USD_PER_MTOK') or '{}')
+        return {str(model): (float(pair[0]), float(pair[1])) for model, pair in raw.items()
+                if isinstance(pair, list) and len(pair) == 2 and all(isinstance(v, (int, float)) and 0 <= v < 10_000 for v in pair)}
+    except (ValueError, TypeError, AttributeError):
+        return {}
+
+
+def _ai(used, prices):
+    """The model consumption of one assistant, with a cost only when every model used has a configured price."""
+    cost = None
+    if used['by_model'] and all(entry['model'] in prices for entry in used['by_model']):
+        cost = round(sum(entry['input_tokens'] * prices[entry['model']][0] + entry['output_tokens'] * prices[entry['model']][1]
+                         for entry in used['by_model']) / 1_000_000, 2)
+    return {'days': used['days'], 'calls': used['calls'], 'input_tokens': used['input_tokens'], 'output_tokens': used['output_tokens'],
+            'models': [entry['model'] for entry in used['by_model'] if entry['model']][:4], 'cost_usd': cost}
 
 
 def _plural(count, one, many):
@@ -58,7 +84,7 @@ def _alerts(item, review, days_quiet):
     return [{'level': level, 'text': text} for level, text in alerts]
 
 
-def fleet(*, today=None, metrics=None, review=None, rows=None, last_change=None):
+def fleet(*, today=None, metrics=None, review=None, rows=None, last_change=None, usage=None, prices=None):
     """The health of every institutional assistant, the ones that need attention first."""
     from models import AuditEvent, TenantConfig, TenantProfile, db
     from services.institutional_assistant import CHANNEL, KEY
@@ -67,6 +93,10 @@ def fleet(*, today=None, metrics=None, review=None, rows=None, last_change=None)
     if review is None:
         from services.institutional_content_review import review
     today = (today or datetime.now(ART)).astimezone(ART)
+    if usage is None:
+        from services.institutional_assistant_metrics import llm_usage
+        usage = lambda tenant: llm_usage(tenant.id, days=AI_DAYS, now=today)
+    prices = _prices() if prices is None else prices
     if rows is None:
         rows = [(db.session.get(TenantProfile, row.tenant_id), row.json_value)
                 for row in TenantConfig.query.filter_by(key=KEY, channel=CHANNEL).limit(MAX_ORGANIZATIONS).all()]
@@ -98,11 +128,12 @@ def fleet(*, today=None, metrics=None, review=None, rows=None, last_change=None)
             else:
                 item['changed'] = None
             item['pending_review'] = checked['pending']
+            item['ai'] = _ai(usage(tenant), prices)
             item['alerts'] = _alerts(item, checked, days_quiet) if base['active'] else []
         except Exception:
             # One assistant that cannot be read never hides the others.
             item = {**base, 'visibility': None, 'version': '', 'topics': 0, 'activity': 0, 'unanswered': 0, 'resolution': None,
-                    'changed': None, 'pending_review': 0, 'alerts': [{'level': 'high', 'text': UI['unreadable']}]}
+                    'changed': None, 'pending_review': 0, 'ai': None, 'alerts': [{'level': 'high', 'text': UI['unreadable']}]}
         item['level'] = 'high' if any(a['level'] == 'high' for a in item['alerts']) else 'medium' if item['alerts'] else 'ok'
         items.append(item)
     order = {'high': 0, 'medium': 1, 'ok': 2}

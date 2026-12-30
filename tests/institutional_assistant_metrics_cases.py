@@ -160,6 +160,29 @@ class QuestionMetricsCases:
         self.assertEqual(len(events), 1)
         self.assertEqual(set(events[0][1]), {'outcome', 'node', 'selected', 'revision', 'selection_performed'})
 
+    def test_each_interpreted_question_records_what_the_model_consumed(self):
+        from models import AnalyticsEventV2
+        from services.institutional_assistant_metrics import llm_usage
+        from services.llm_usage_meter import note_llm_usage
+        client, published = self.published()
+        tenant_id = self.accounts['acceptance-a']['tenant_id']
+        def model(*args, **kwargs):
+            # A model call notes its own consumption, as the real bridge does.
+            note_llm_usage('openai', 'modelo-demo', {'input_tokens': 1500, 'output_tokens': 30})
+            return {'node_ids': ['requirements']}
+        with patch(MODEL, side_effect=model):
+            for _ in range(2): self.assertEqual(self.ask(published, 'Con respuesta').status_code, 200)
+        with patch(MODEL, return_value={'node_ids': []}):
+            self.assertEqual(self.ask(published, 'Sin medir').status_code, 200)
+        with self.app.app_context():
+            rows = [row.metadata_payload for row in AnalyticsEventV2.query.filter_by(tenant_id=tenant_id, event_name='institutional_assistant.question').all()]
+            measured = [row['llm'] for row in rows if 'llm' in row]
+            self.assertEqual(measured, [{'calls': 1, 'provider': 'openai', 'model': 'modelo-demo', 'input_tokens': 1500, 'output_tokens': 30}] * 2)
+            self.assertNotIn('Con respuesta', str(rows))
+            usage = llm_usage(tenant_id)
+            self.assertEqual((usage['calls'], usage['input_tokens'], usage['output_tokens'], usage['answers_measured'], usage['answers_before_measuring']), (2, 3000, 60, 2, 1))
+            self.assertEqual(usage['by_model'], [{'provider': 'openai', 'model': 'modelo-demo', 'calls': 2, 'input_tokens': 3000, 'output_tokens': 60}])
+            self.assertEqual(llm_usage(self.accounts['acceptance-b']['tenant_id'])['calls'], 0)
     def test_metrics_endpoint_aggregates_for_tenant_administrators_only(self):
         from database import db
         from models import AnalyticsEventV2

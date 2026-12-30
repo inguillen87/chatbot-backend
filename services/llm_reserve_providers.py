@@ -100,12 +100,19 @@ def generate_reserve_text(system_prompt: str, user_prompt: str, *, temperature: 
                     if status in (400, 404, 413, 429):
                         continue  # retired, too small for this request or over its own rate limit: try the next model
                     break
-                text = response.json()['choices'][0]['message']['content']
+                answered = response.json()
+                text = answered['choices'][0]['message']['content']
             except Exception as error:
                 logger.warning('Reserve LLM provider=%s outcome=%s', name, type(error).__name__)
                 break
             if isinstance(text, str) and text.strip():
                 logger.info('Reserve LLM provider=%s model_position=%s outcome=answered', name, position)
+                try:
+                    from services.llm_usage_meter import note_llm_usage
+                    note_llm_usage(name, answered.get('model') if isinstance(answered, dict) else None,
+                                   answered.get('usage') if isinstance(answered, dict) else None)
+                except Exception:
+                    pass
                 return text.strip()[:MAX_OUTPUT_CHARS]
             logger.warning('Reserve LLM provider=%s outcome=empty', name)
             break

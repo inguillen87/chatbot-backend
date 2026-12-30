@@ -81,7 +81,7 @@ def observe_question_outcomes():
         _observed.reset(token)
 
 
-def note_question_outcome(revision, node_id, outcome, selected=()):
+def note_question_outcome(revision, node_id, outcome, selected=(), usage=None):
     """Remember one typed-question outcome for the enclosing observer.
 
     Performs no I/O and never raises: an answer must not depend on a metric.
@@ -91,7 +91,8 @@ def note_question_outcome(revision, node_id, outcome, selected=()):
         return
     try:
         outcomes.append({'outcome': outcome, 'node': node_id,
-                         'selected': list(selected)[:3], 'revision': revision[:16]})
+                         'selected': list(selected)[:3], 'revision': revision[:16],
+                         **({'llm': usage} if isinstance(usage, dict) else {})})
     except Exception:  # pragma: no cover - defensive, see docstring
         pass
 
@@ -107,7 +108,44 @@ def _payload(item):
             or not all(isinstance(value, str) and _NODE_ID.fullmatch(value) for value in selected)):
         return None
     return {'outcome': item['outcome'], 'node': node, 'selected': list(selected), 'revision': revision,
-            'selection_performed': item['outcome'] in ('answered', 'uncovered', 'unavailable')}
+            'selection_performed': item['outcome'] in ('answered', 'uncovered', 'unavailable'),
+            **({'llm': _llm(item['llm'])} if _llm(item.get('llm')) else {})}
+
+
+def _llm(value):
+    """The model usage behind an answer, rebuilt field by field: counts and names, nothing else."""
+    if not isinstance(value, dict) or type(value.get('calls')) is not int or not 1 <= value['calls'] <= 20:
+        return None
+    tokens = lambda key: value[key] if type(value.get(key)) is int and 0 <= value[key] < 200_000_000 else None
+    name = lambda key, limit: value[key][:limit] if isinstance(value.get(key), str) and re.fullmatch(r'[A-Za-z0-9._:/-]{0,80}', value[key]) else ''
+    return {'calls': value['calls'], 'provider': name('provider', 20), 'model': name('model', 60),
+            'input_tokens': tokens('input_tokens'), 'output_tokens': tokens('output_tokens')}
+
+
+def llm_usage(tenant_id, *, days=30, now=None):
+    """How much the language models worked for one assistant: calls and tokens, by model. Read-only."""
+    from models import db, AnalyticsEventV2
+    current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    rows = (db.session.query(AnalyticsEventV2.metadata_payload)
+            .filter(AnalyticsEventV2.tenant_id == tenant_id, AnalyticsEventV2.event_name == EVENT_NAME,
+                    AnalyticsEventV2.ts >= current - timedelta(days=days))
+            .order_by(AnalyticsEventV2.ts.desc()).limit(MAX_EVENTS).all())
+    models, measured, unmeasured = {}, 0, 0
+    for (stored,) in rows:
+        used = _llm(stored.get('llm')) if isinstance(stored, dict) else None
+        if used is None:
+            unmeasured += 1 if isinstance(stored, dict) and stored.get('selection_performed') else 0
+            continue
+        measured += 1
+        entry = models.setdefault((used['provider'], used['model']), {'provider': used['provider'], 'model': used['model'],
+                                                                         'calls': 0, 'input_tokens': 0, 'output_tokens': 0})
+        entry['calls'] += used['calls']
+        entry['input_tokens'] += used['input_tokens'] or 0
+        entry['output_tokens'] += used['output_tokens'] or 0
+    by_model = sorted(models.values(), key=lambda entry: -entry['calls'])
+    return {'days': days, 'answers_measured': measured, 'answers_before_measuring': unmeasured,
+            'calls': sum(entry['calls'] for entry in by_model), 'input_tokens': sum(entry['input_tokens'] for entry in by_model),
+            'output_tokens': sum(entry['output_tokens'] for entry in by_model), 'by_model': by_model}
 
 
 def record_question_outcomes(tenant_id, tenant_type, channel, outcomes):
