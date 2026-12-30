@@ -1149,7 +1149,7 @@ def _counted_answer(event, context, **audio):
         parts = event.selection.split(":", 2)
         if len(parts) == 3 and parts[0] == "knowledge":
             visited = (reply[2] or parts[1], parts[2])
-    g.tdf_outcomes = (list(outcomes), visited)
+    g.tdf_outcomes = (outcomes, visited)
     return reply
 
 
@@ -1162,9 +1162,10 @@ def _record_counted(delivered):
     outcomes, visited = counted
     tenant = db.session.get(TenantProfile, TENANT_ID)
     tenant_type = getattr(tenant, "tipo", None)
-    if outcomes:
+    if outcomes or getattr(outcomes, "model_uses", None):
+        # Also what a plain-language version consumed, when nothing else was counted.
         record_question_outcomes(TENANT_ID, tenant_type, "whatsapp", outcomes)
-    elif visited:
+    if visited and not outcomes:
         record_topic_visit(TENANT_ID, tenant_type, "whatsapp", *visited)
 
 

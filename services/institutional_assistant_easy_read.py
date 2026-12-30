@@ -216,11 +216,18 @@ def easy_read_node(tenant, state, node_id, *, rewriter=None):
         rewriter = llamar_llm_para_json_estructurado
     _consume_budget(tenant.id)
     request = json.dumps({'titulo': node['title'], 'texto': node['text']}, ensure_ascii=False)
-    try:
-        result = rewriter(INSTRUCTIONS, request)
-    except Exception as error:
-        current_app.logger.warning('Institutional easy-read rewrite unavailable')
-        raise ContentError('knowledge_easy_read_unavailable', 503) from error
+    from services.institutional_assistant_metrics import note_model_use
+    from services.llm_usage_meter import measure_llm_usage, summarize
+    with measure_llm_usage() as model_calls:
+        try:
+            result = rewriter(INSTRUCTIONS, request)
+        except Exception as error:
+            current_app.logger.warning('Institutional easy-read rewrite unavailable')
+            raise ContentError('knowledge_easy_read_unavailable', 503) from error
+        finally:
+            # What the rewrite consumed counts whether or not the text is accepted. Only noted here:
+            # whoever is observing this exchange saves it after the answer left.
+            note_model_use('easy_read', summarize(model_calls))
     text = verified_easy_read(source, result)
     if text is None:
         # Never shown: an unverifiable rewrite keeps the original answer.
