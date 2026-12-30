@@ -386,6 +386,37 @@ def public_transit_stop(slug, stop):
     result = arrivals_for_stop(_tenant(slug), stop)
     return _reply(result, {None: 200, 'invalid_stop': 400, 'not_configured': 404, 'unavailable': 503}[result.get('reason')])
 
+@institutional_assistant_bp.route('/api/public/tenants/<slug>/help-lines', methods=['GET'])
+@limiter.limit('60 per minute')
+def public_help_lines(slug):
+    # The emergency and assistance phones this organization loaded. Public, anonymous, nothing recorded.
+    from services import help_lines
+    return _reply({'lines': help_lines.read(_tenant(slug)), 'ui': help_lines.UI})
+
+
+@institutional_assistant_bp.route('/api/admin/tenants/<slug>/help-lines', methods=['PUT'])
+@limiter.limit('20 per minute')
+@token_requerido
+@auth_sin_escrituras_implicitas
+def private_help_lines_save(actor, slug):
+    """The team replaces its list of help phones. An empty list removes them."""
+    _origin()
+    from cutover_writer_fence import cutover_writer_fence_enabled
+    from models import db
+    from services import help_lines
+    tenant = _tenant(slug, actor)
+    if cutover_writer_fence_enabled(current_app.config):
+        raise ContentError('knowledge_maintenance', 503)
+    if request.headers.get('X-Chatboc-Knowledge') != '1':
+        raise ContentError('knowledge_confirmation_required', 400)
+    command = _json()
+    stored = help_lines.save(tenant, command.get('lines')) if set(command) == {'lines'} else None
+    if stored is None:
+        db.session.rollback()
+        raise ContentError('knowledge_command_invalid', 400)
+    db.session.commit()
+    return _reply({'lines': stored, 'ui': help_lines.UI})
+
 @institutional_assistant_bp.route('/api/public/tenants/<slug>/transit/nearby', methods=['GET'])
 @limiter.limit('20 per minute')
 def public_transit_nearby(slug):
