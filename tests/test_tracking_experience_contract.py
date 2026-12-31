@@ -189,7 +189,7 @@ class TrackingExperienceContractTest(unittest.TestCase):
         self.assertEqual(payload["support"]["ui"]["queue_state_label"], "El equipo esta al dia con este reclamo")
         self.assertEqual(payload["support"]["ui"]["channel_binding_label"], "Canal interno del ticket")
         self.assertEqual(payload["support"]["ui"]["no_external_redirect_label"], "Sin redireccion externa")
-        self.assertIn("Actualizacion cada", payload["support"]["ui"]["polling_label"])
+        self.assertIn("Actualización cada", payload["support"]["ui"]["polling_label"])
         sla_target_minutes = payload["support"]["operator_queue"]["sla_target_minutes"]
         expected_response_label = (
             f"Respuesta esperada en hasta {sla_target_minutes} min"

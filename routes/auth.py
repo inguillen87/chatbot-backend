@@ -2376,7 +2376,7 @@ def login():
 
     if user and is_clerk_managed_user(user):
         resp = jsonify({
-            "error": "Esta cuenta debe iniciar sesion con Clerk.",
+            "error": "Esta cuenta debe iniciar sesión con Clerk.",
             "reason_code": "clerk_required",
         })
         resp, _ = _finalize_auth_response(resp)
@@ -2384,7 +2384,7 @@ def login():
 
     if user and is_super_admin_role(getattr(user, "rol", None)):
         resp = jsonify({
-            "error": "El superadmin debe iniciar sesion con Clerk.",
+            "error": "El superadmin debe iniciar sesión con Clerk.",
             "reason_code": "clerk_required",
         })
         resp, _ = _finalize_auth_response(resp)
@@ -2667,13 +2667,13 @@ def google_login():
 
         if is_clerk_managed_user(user):
             return jsonify({
-                "error": "Esta cuenta debe iniciar sesion con Clerk.",
+                "error": "Esta cuenta debe iniciar sesión con Clerk.",
                 "reason_code": "clerk_required",
             }), 403
 
         if is_super_admin_role(getattr(user, "rol", None)):
             return jsonify({
-                "error": "El superadmin debe iniciar sesion con Clerk.",
+                "error": "El superadmin debe iniciar sesión con Clerk.",
                 "reason_code": "clerk_required",
             }), 403
 
@@ -2683,11 +2683,11 @@ def google_login():
                 "[auth.google_login] Tenant gate rejected authentication for user_id=%s",
                 user.id,
             )
-            return jsonify({"error": "No se pudo iniciar sesion."}), 401
+            return jsonify({"error": "No se pudo iniciar sesión."}), 401
 
         if not bool(getattr(user, "acepto_terminos", False)):
             return jsonify({
-                "error": "Debes aceptar los Terminos y la Politica de Privacidad antes de continuar.",
+                "error": "Debes aceptar los Terminos y la Política de Privacidad antes de continuar.",
                 "reason_code": "terms_required",
                 "auth_provider": "clerk" if clerk_enabled() else "legacy_google",
                 "token": None,
@@ -4119,7 +4119,7 @@ def refresh_token_endpoint():
             or payload.get("demo_mode")
         ):
             return jsonify({
-                "error": "Esta sesion debe renovarse con su proveedor de identidad.",
+                "error": "Esta sesión debe renovarse con su proveedor de identidad.",
                 "reason_code": "provider_resync_required",
             }), 401
         user_id = payload.get('user_id')
@@ -4128,7 +4128,7 @@ def refresh_token_endpoint():
             return jsonify({"error": "Usuario no encontrado"}), 401
         if is_clerk_managed_user(user) or is_super_admin_role(getattr(user, "rol", None)):
             return jsonify({
-                "error": "Esta sesion debe renovarse con su proveedor de identidad.",
+                "error": "Esta sesión debe renovarse con su proveedor de identidad.",
                 "reason_code": "provider_resync_required",
             }), 401
 
@@ -4207,13 +4207,13 @@ def admin_login():
 
     if is_clerk_managed_user(user):
         return jsonify({
-            "error": "Esta cuenta debe iniciar sesion con Clerk.",
+            "error": "Esta cuenta debe iniciar sesión con Clerk.",
             "reason_code": "clerk_required",
         }), 403
 
     if is_super_admin_role(getattr(user, "rol", None)):
         return jsonify({
-            "error": "El superadmin debe iniciar sesion con Clerk.",
+            "error": "El superadmin debe iniciar sesión con Clerk.",
             "reason_code": "clerk_required",
         }), 403
 

@@ -661,7 +661,7 @@ def send_public_claim_tracking_message(ticket_id):
         )
     if not getattr(ticket, "consulta_pin", None) or str(ticket.consulta_pin) != str(pin):
         return _tracking_error(
-            "PIN invalido.",
+            "PIN inválido.",
             403,
             "tracking_pin_invalid",
             "send_valid_pin",
@@ -1053,7 +1053,7 @@ def send_claim_message():
     if not ticket:
         return jsonify({'error': 'Ticket no encontrado'}), 404
     if getattr(ticket, 'consulta_pin', None) and str(ticket.consulta_pin) != str(pin):
-        return jsonify({'error': 'PIN invalido'}), 403
+        return jsonify({'error': 'PIN inválido'}), 403
 
     payload = _persist_public_claim_tracking_message(ticket, mensaje)
     payload["legacy_contract_version"] = "tracking.claim_message.v1"

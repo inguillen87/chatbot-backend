@@ -18,7 +18,7 @@ def _lead_capture_contract() -> dict[str, Any]:
         "description": "Pedimos solo lo necesario para retomar tu demo con contexto y contactarte desde el equipo comercial.",
         "fields": [
             {"id": "name", "label": "Nombre", "type": "text", "required": True, "autocomplete": "name"},
-            {"id": "phone", "label": "WhatsApp o telefono", "type": "tel", "required": False, "autocomplete": "tel"},
+            {"id": "phone", "label": "WhatsApp o teléfono", "type": "tel", "required": False, "autocomplete": "tel"},
             {"id": "email", "label": "Email", "type": "email", "required": False, "autocomplete": "email"},
             {"id": "message", "label": "¿Qué querés probar?", "type": "textarea", "required": False},
         ],
@@ -486,15 +486,15 @@ def _hero_conversation_demo(kind: str) -> dict[str, Any]:
                 },
             ],
             "action": {
-                "label": "Participacion registrada",
+                "label": "Participación registrada",
                 "detail": "Respuesta con resultados en vivo, comentario moderable y segmento territorial cuando hay ubicación.",
                 "status": "Listo para analizar",
                 "creates": "survey_response",
                 "fields": [
-                    {"label": "Participacion", "value": "Voto y comentario"},
+                    {"label": "Participación", "value": "Voto y comentario"},
                     {"label": "Segmento", "value": "Zona"},
                     {"label": "Resultados", "value": "En vivo si está habilitado"},
-                    {"label": "Moderacion", "value": "Comentario revisable"},
+                    {"label": "Moderación", "value": "Comentario revisable"},
                 ],
                 "metadata": {
                     "requires_survey": True,
@@ -504,10 +504,10 @@ def _hero_conversation_demo(kind: str) -> dict[str, Any]:
                 "summary_items": ["voto", "comentario", "segmento", "resultados"],
                 "facts": [
                     {"label": "Entrada", "value": "Voto, comentario y zona"},
-                    {"label": "Salida operativa", "value": "Participacion segmentada"},
+                    {"label": "Salida operativa", "value": "Participación segmentada"},
                 ],
                 "details": {
-                    "operational_summary": "Participacion ciudadana con resultados, comentarios y segmento territorial.",
+                    "operational_summary": "Participación ciudadana con resultados, comentarios y segmento territorial.",
                     "panel_target": "surveys",
                 },
                 "attributes": {

@@ -464,7 +464,7 @@ def _inbox_live_chat_contract(
         "state": channel_state,
         "base_state": base_state,
         "label": {
-            "online": "Atencion en vivo disponible",
+            "online": "Atención en vivo disponible",
             "offline": "Mesa de ayuda fuera de horario",
             "queued": "Mensaje en cola para el equipo",
         }.get(channel_state, channel_state),
@@ -493,7 +493,7 @@ def _inbox_live_chat_contract(
     status["actions"] = [
         {
             "id": "open_live_chat_thread" if channel_state == "online" else "open_offline_queue_thread",
-            "label": "Abrir hilo de atencion" if channel_state == "online" else "Responder mensaje en cola",
+            "label": "Abrir hilo de atención" if channel_state == "online" else "Responder mensaje en cola",
             "href": admin_route,
             "frontend_path": admin_route,
             "ui_hint": "focus_reply_composer" if queued else "focus_ticket_conversation",
@@ -1105,7 +1105,7 @@ def _admin_modules_payload(tenant: TenantProfile, *, education_profile: dict[str
         },
         {
             "id": "analytics",
-            "label": "Metricas y mapas",
+            "label": "Métricas y mapas",
             "route": f"{base}/analytics",
             "endpoint": "/api/v2/analytics/operations/dashboard",
             "secondary_endpoints": ["/api/v2/analytics/operations/heatmap", "/api/v2/analytics/operations/freshness"],
@@ -1129,7 +1129,7 @@ def _admin_modules_payload(tenant: TenantProfile, *, education_profile: dict[str
         },
         {
             "id": "marketplace",
-            "label": "Marketplace y catalogo",
+            "label": "Marketplace y catálogo",
             "route": f"{base}/marketplace",
             "endpoint": f"/api/admin/tenants/{tenant.slug}/catalog/items",
             "secondary_endpoints": ["/api/v2/catalog/quality", "/api/admin/catalogo/importar", "/api/admin/catalog/import", f"/api/admin/tenants/{tenant.slug}/orders"],
@@ -1164,7 +1164,7 @@ def _admin_modules_payload(tenant: TenantProfile, *, education_profile: dict[str
         modules.append(
             {
                 "id": "education",
-                "label": "Operacion colegio",
+                "label": "Operación colegio",
                 "route": f"{base}/educacion",
                 "endpoint": "/api/v1/education/admin/menu",
                 "secondary_endpoints": ["/api/v1/education/operations/summary", "/api/v1/education/cases?envelope=1"],
@@ -1271,7 +1271,7 @@ def _admin_panel_widgets_payload(tenant: TenantProfile, *, dashboard: dict[str, 
             },
             {
                 "id": "location_widget",
-                "label": "Ubicacion y cobertura",
+                "label": "Ubicación y cobertura",
                 "render_as": "location_coverage",
                 "endpoint": "/api/v2/analytics/operations/heatmap",
                 "map_style_endpoint": "/api/map/config",
@@ -1279,7 +1279,7 @@ def _admin_panel_widgets_payload(tenant: TenantProfile, *, dashboard: dict[str, 
             },
             {
                 "id": "employee_assignment",
-                "label": "Equipo y asignacion",
+                "label": "Equipo y asignación",
                 "render_as": "assignment_queue",
                 "endpoint": "/api/v2/employee-routing",
                 "summary": {
@@ -1869,7 +1869,7 @@ def _build_superadmin_command_center_payload(
             {
                 "kind": "standardize_profile_modules",
                 "priority": "medium",
-                "message": "Usar admin-experience como fuente unica para perfil, panel operativo y modulos.",
+                "message": "Usar admin-experience como fuente única para perfil, panel operativo y modulos.",
             },
         ],
         "frontend_contract": {
@@ -2318,7 +2318,7 @@ def tenant_admin_experience_v2(current_user, tenant_slug: str | None = None):
             },
             {
                 "id": "analytics",
-                "label": "Metricas y mapas",
+                "label": "Métricas y mapas",
                 "route": f"/t/{tenant.slug}/analytics",
                 "endpoint": "/api/v2/analytics/operations/dashboard",
                 "audience": "admin",
@@ -3062,7 +3062,7 @@ def whatsapp_tech_provider_smoke_test_v2(current_user, test_id: str, tenant_slug
                 next_action="confirm_real_message_required",
                 details={
                     "reason_code": "confirmation_required",
-                    "message": "Esta prueba enviaria un mensaje real y requiere confirmacion explicita.",
+                    "message": "Esta prueba enviaria un mensaje real y requiere confirmación explicita.",
                 },
             ),
             409,
@@ -3934,8 +3934,8 @@ def whatsapp_sandbox_setup_v2(current_user, tenant_slug: str | None = None):
                 "wa_deeplink": f"https://wa.me/{wa_number}?text={quote_plus(join_phrase)}",
                 "qr_url": f"https://api.qrserver.com/v1/create-qr-code/?size=220x220&data={quote_plus(f'https://wa.me/{wa_number}?text={join_phrase}')}",
                 "instructions": [
-                    {"id": "save_number", "label": "Guarda el numero de prueba"},
-                    {"id": "send_phrase", "label": "Envia la frase de activacion"},
+                    {"id": "save_number", "label": "Guarda el número de prueba"},
+                    {"id": "send_phrase", "label": "Envia la frase de activación"},
                     {"id": "try_menu", "label": "Proba el menu del tenant"},
                 ],
             },
@@ -5862,7 +5862,7 @@ def _next_steps(ticket: TenantTicket, extra: Mapping[str, Any]) -> list[dict[str
     if str(ticket.estado or "").lower() not in _CLOSED_TICKET_STATES:
         steps.append({"id": "reply_customer", "label": "Responder al contacto", "action": "reply", "priority": "medium"})
     if ticket.latitud is None and ticket.longitud is None and not extra.get("address"):
-        steps.append({"id": "collect_location", "label": "Pedir ubicacion si aplica", "action": "reply", "priority": "low"})
+        steps.append({"id": "collect_location", "label": "Pedir ubicación si aplica", "action": "reply", "priority": "low"})
     if _ticket_channel(ticket) == "whatsapp":
         steps.append({"id": "whatsapp_followup", "label": "Continuar por WhatsApp", "action": "reply", "priority": "medium"})
     return steps[:4]
@@ -6175,7 +6175,7 @@ def _legacy_claim_allowed_actions(
     actions.append(
         {
             "id": "open_tracking",
-            "label": "Ver seguimiento publico",
+            "label": "Ver seguimiento público",
             "method": "GET",
             "endpoint": tracking_links["endpoint"],
             "href": tracking_links["href"],
@@ -6214,7 +6214,7 @@ def _legacy_claim_next_steps(ticket: MunicipioTicket) -> list[dict[str, Any]]:
     if str(ticket.estado or "").lower() not in _CLOSED_TICKET_STATES:
         steps.append({"id": "reply_citizen", "label": "Responder al vecino", "action": "reply", "priority": "high"})
     if ticket.latitud is None and ticket.longitud is None and not ticket.direccion:
-        steps.append({"id": "collect_location", "label": "Pedir ubicacion o referencia", "action": "reply", "priority": "medium"})
+        steps.append({"id": "collect_location", "label": "Pedir ubicación o referencia", "action": "reply", "priority": "medium"})
     return steps[:4]
 
 

@@ -112,8 +112,8 @@ def _build_customer_confirmation_state(
         blocking_reasons.append(
             {
                 "id": "items_need_review",
-                "label": "Hay articulos para revisar",
-                "description": "Algunos renglones no se pudieron asociar al catalogo con seguridad.",
+                "label": "Hay artículos para revisar",
+                "description": "Algunos renglones no se pudieron asociar al catálogo con seguridad.",
             }
         )
     if not has_contact:
@@ -128,7 +128,7 @@ def _build_customer_confirmation_state(
         blocking_reasons.append(
             {
                 "id": "operator_review_required",
-                "label": "Requiere validacion",
+                "label": "Requiere validación",
                 "description": "El equipo confirma stock, precio y datos antes de avanzar.",
             }
         )
@@ -165,7 +165,7 @@ def _build_customer_confirmation_state(
         "status": status,
         "status_label": {
             "manual_review_required": "Revision manual",
-            "operator_review_required": "Revision del equipo necesaria",
+            "operator_review_required": "Revisión del equipo necesaria",
             "ready_for_customer_confirmation": "Listo para confirmar",
         }[status],
         "headline": headline,
@@ -365,26 +365,26 @@ def _build_pipeline(
         },
         {
             "id": "ai_parse",
-            "label": "Lectura automatica",
+            "label": "Lectura automática",
             "description": "Texto separado en renglones de pedido, cantidades y unidades.",
             "status": "done" if detected_count else "pending_review",
         },
         {
             "id": "catalog_match",
-            "label": "Cruce con catalogo",
-            "description": "Cruce de productos detectados contra el catalogo del equipo.",
+            "label": "Cruce con catálogo",
+            "description": "Cruce de productos detectados contra el catálogo del equipo.",
             "status": catalog_status,
         },
         {
             "id": "crm_handoff",
             "label": "Listo para el equipo",
-            "description": "Pedido, faltantes y proximo paso quedan listos para revisar.",
+            "description": "Pedido, faltantes y próximo paso quedan listos para revisar.",
             "status": "pending_review" if needs_operator_review else "ready",
         },
         {
             "id": "contact",
             "label": "Contacto",
-            "description": "Continuidad por WhatsApp, widget, email, telefono o canal de origen.",
+            "description": "Continuidad por WhatsApp, widget, email, teléfono o canal de origen.",
             "status": "done" if customer_has_contact else "pending_review",
         },
     ]
@@ -514,20 +514,20 @@ def _build_intake_experience(
             },
             {
                 "id": "catalog_candidate_matching",
-                "label": "Candidatos de catalogo",
-                "description": "Propone articulos similares cuando no hay match exacto.",
+                "label": "Candidatos de catálogo",
+                "description": "Propone artículos similares cuando no hay match exacto.",
                 "status": "enabled" if catalog_matching else "available_for_catalogs",
             },
             {
                 "id": "crm_operator_pack",
                 "label": "Resumen para el equipo",
-                "description": "Incluye resumen, faltantes y proximos pasos.",
+                "description": "Incluye resumen, faltantes y próximos pasos.",
                 "status": "enabled",
             },
             {
                 "id": "omnichannel_reply",
                 "label": "Respuesta omnicanal",
-                "description": "Continuidad por WhatsApp, widget, email, telefono o canal de origen.",
+                "description": "Continuidad por WhatsApp, widget, email, teléfono o canal de origen.",
                 "status": "enabled",
             },
         ],

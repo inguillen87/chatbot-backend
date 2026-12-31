@@ -70,7 +70,7 @@ ONBOARDING_STARTER_MODULES = [
     {
         "id": "whatsapp_widget",
         "label": "WhatsApp y widget",
-        "description": "Canales listos para conectar IA, atencion humana y seguimiento por ticket.",
+        "description": "Canales listos para conectar IA, atención humana y seguimiento por ticket.",
     },
     {
         "id": "marketplace_catalogo",
@@ -79,8 +79,8 @@ ONBOARDING_STARTER_MODULES = [
     },
     {
         "id": "analytics_heatmaps",
-        "label": "Analitica y mapas",
-        "description": "Metricas iniciales para encuestas, reclamos, zonas calientes y actividad del canal.",
+        "label": "Analítica y mapas",
+        "description": "Métricas iniciales para encuestas, reclamos, zonas calientes y actividad del canal.",
     },
 ]
 ONBOARDING_VERTICAL_PRESETS = {
@@ -124,7 +124,7 @@ ONBOARDING_VERTICAL_PRESETS = {
         "rubro": "turnos y pacientes",
         "primary_goal": "whatsapp_ai",
         "preferred_channels": ["whatsapp", "webchat", "email"],
-        "headline": "Turnos, recordatorios, admision y soporte al paciente",
+        "headline": "Turnos, recordatorios, admisión y soporte al paciente",
         "recommended_modules": ["crm_operativo", "whatsapp_widget", "analytics_heatmaps"],
         "starter_questions": [
             "Que especialidades o profesionales deben ofrecer turnos?",
@@ -160,7 +160,7 @@ ONBOARDING_VERTICAL_PRESETS = {
         "rubro": "operacion general",
         "primary_goal": "whatsapp_ai",
         "preferred_channels": ["whatsapp", "webchat"],
-        "headline": "Atencion omnicanal, CRM y analitica inicial",
+        "headline": "Atención omnicanal, CRM y analítica inicial",
         "recommended_modules": ["crm_operativo", "whatsapp_widget", "analytics_heatmaps"],
         "starter_questions": [
             "Que quiere resolver primero con Chatboc?",
@@ -1396,7 +1396,7 @@ def build_onboarding_contract(user: User, tenant: Optional[TenantProfile] = None
                 },
                 {
                     "id": "analytics",
-                    "label": "Metricas accionables",
+                    "label": "Métricas accionables",
                     "description": "Dejamos preparado el tablero para reclamos, pedidos, encuestas y mapas.",
                 },
             ],
@@ -1405,7 +1405,7 @@ def build_onboarding_contract(user: User, tenant: Optional[TenantProfile] = None
             "steps": [
                 {
                     "id": "organization",
-                    "title": "Organizacion",
+                    "title": "Organización",
                     "fields": [
                         {"name": "tenant_name", "type": "text", "required": True},
                         {"name": "vertical", "type": "select", "required": True},
@@ -1423,7 +1423,7 @@ def build_onboarding_contract(user: User, tenant: Optional[TenantProfile] = None
                 },
                 {
                     "id": "setup",
-                    "title": "Operacion",
+                    "title": "Operación",
                     "fields": [
                         {"name": "primary_goal", "type": "select", "required": False},
                         {"name": "team_size", "type": "select", "required": False},
@@ -1444,7 +1444,7 @@ def build_onboarding_contract(user: User, tenant: Optional[TenantProfile] = None
                 {"value": "whatsapp_ai", "label": "Atender WhatsApp con IA"},
                 {"value": "crm_reclamos", "label": "Gestionar reclamos/tickets"},
                 {"value": "ventas", "label": "Vender y tomar pedidos"},
-                {"value": "encuestas", "label": "Encuestas y analitica"},
+                {"value": "encuestas", "label": "Encuestas y analítica"},
                 {"value": "marketplace", "label": "Publicar catalogo / marketplace"},
                 {"value": "omnicanal", "label": "Centralizar conversaciones"},
             ],
@@ -1471,14 +1471,14 @@ def build_onboarding_contract(user: User, tenant: Optional[TenantProfile] = None
                 "requested_plan_allowed": False,
                 "productive_plan": "full",
                 "upgrade_requires": "superadmin_or_commercial_approval",
-                "message": "El registro publico siempre crea un espacio Free. El plan Full se solicita para revision comercial y solo se concede desde administracion.",
+                "message": "El registro público siempre crea un espacio Free. El plan Full se solicita para revisión comercial y solo se concede desde administración.",
             },
             "terms": {
                 "required": True,
                 "version": _current_terms_version(),
                 "terms_url": "/terminos",
                 "privacy_url": "/privacidad",
-                "label": "Acepto los Terminos y la Politica de Privacidad",
+                "label": "Acepto los Terminos y la Política de Privacidad",
             },
             "profile_picture_policy": "consented_upload_or_social_only",
         },

@@ -362,7 +362,7 @@ def _recommended_actions(summary: Mapping[str, Any]) -> list[dict[str, Any]]:
         actions.append(
             {
                 "id": "inspect_survey_participation",
-                "label": "Analizar participacion territorial",
+                "label": "Analizar participación territorial",
                 "priority": "medium",
                 "ui_hint": "open_survey_heatmap",
             }

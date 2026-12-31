@@ -1379,7 +1379,7 @@ def build_demo_survey_participation_ack(
         "message": (
             "La participacion demo ya estaba guardada con el mismo recibo."
             if receipt.replayed
-            else "Participacion demo guardada de forma durable en el entorno Preview."
+            else "Participación demo guardada de forma durable en el entorno Preview."
         ),
         "data_provenance": {
             "contract_version": COMPOSITION_CONTRACT_VERSION,

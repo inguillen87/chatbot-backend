@@ -229,7 +229,7 @@ def _tenant_owner_for_analytics_scope(
     if len(owners) != 1:
         return None, {
             "code": "tenant_scope_incompatible" if scope in {"municipio", "pyme"} else "tenant_owner_ambiguous",
-            "error": "El tenant no tiene un propietario unico compatible con el scope solicitado.",
+            "error": "El tenant no tiene un propietario único compatible con el scope solicitado.",
             "status": 400,
             "tenant_profile_id": int(tenant.id),
             "scope": scope,
@@ -259,7 +259,7 @@ def _tenant_owner_for_analytics_scope(
     ):
         return None, {
             "code": f"tenant_owner_{owner_resolution.status}",
-            "error": "El propietario legacy no identifica un unico tenant de analytics.",
+            "error": "El propietario legacy no identifica un único tenant de analytics.",
             "status": 409,
             "tenant_profile_id": int(tenant.id),
             "owner_tenant_id": owner_id,
@@ -832,7 +832,7 @@ def _point_for_frontend(point: dict[str, Any]) -> dict[str, Any]:
     category = str(enriched.get("categoria") or enriched.get("rubro") or "sin_dato").strip() or "sin_dato"
     high_attention = status in {"nuevo", "abierto", "en_proceso", "pendiente", "alta", "vencido"}
     risk = (
-        {"level": "high", "label": "Requiere atencion", "priority": 3, "tone": "amber"}
+        {"level": "high", "label": "Requiere atención", "priority": 3, "tone": "amber"}
         if high_attention
         else _geo_risk_level(0.25)
     )

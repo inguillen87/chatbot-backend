@@ -259,7 +259,7 @@ def _resolver_categorias_municipio(
             ).all()
         )
         if len(categorias_db) != len(set(categoria_ids)):
-            return None, None, (jsonify({"error": "Categorias invalidas para el municipio"}), 400)
+            return None, None, (jsonify({"error": "Categorías inválidas para el municipio"}), 400)
         nombres_norm = [
             (cat.nombre or "").strip().lower() for cat in categorias_db if cat.nombre
         ]
@@ -271,7 +271,7 @@ def _resolver_categorias_municipio(
                 if (cat.nombre or "").strip().lower() in allowed_names
             ]
         if not nombres_norm:
-            return None, None, (jsonify({"error": "Debe asignar al menos una categoria operativa valida"}), 400)
+            return None, None, (jsonify({"error": "Debe asignar al menos una categoría operativa valida"}), 400)
         return categorias_db, nombres_norm, None
 
     allowed_names = allowed_names or set()
@@ -284,7 +284,7 @@ def _resolver_categorias_municipio(
             categoria for categoria in categorias_normalizadas if categoria in allowed_names
         ]
     if not categorias_normalizadas:
-        return None, None, (jsonify({"error": "Debe asignar al menos una categoria operativa valida"}), 400)
+        return None, None, (jsonify({"error": "Debe asignar al menos una categoría operativa valida"}), 400)
 
     existing = (
         Categoria.query.filter(
@@ -453,7 +453,7 @@ def crear_empleado(current_user: User):
                 categoria for categoria in categorias_normalizadas if categoria in allowed_categories
             ]
         if categorias_normalizadas is None or not categorias_normalizadas:
-            return jsonify({"error": "Debe asignar al menos una categoria operativa valida"}), 400
+            return jsonify({"error": "Debe asignar al menos una categoría operativa valida"}), 400
     if not all([name, email, password]):
         return jsonify({"error": "Datos inválidos"}), 400
     if User.query.filter_by(email=email.strip().lower()).first():
@@ -619,7 +619,7 @@ def actualizar_empleado(current_user: User, emp_id: int):
                     categoria for categoria in categorias_norm if categoria in allowed_categories
                 ]
             if categorias_norm is None or not categorias_norm:
-                return jsonify({"error": "Debe asignar al menos una categoria operativa valida"}), 400
+                return jsonify({"error": "Debe asignar al menos una categoría operativa valida"}), 400
 
         empleado.ticket_categorias = ",".join(categorias_norm or [])
         empleado.categorias = categorias_db

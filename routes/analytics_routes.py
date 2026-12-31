@@ -568,7 +568,7 @@ def get_latest_report():
             "summary": None,
             "items": [],
             "reason_code": "report_not_generated",
-            "message": "Todavia no hay un informe generado para este periodo.",
+            "message": "Todavía no hay un informe generado para este periodo.",
             "generate_endpoint": "/api/analytics/report/generate",
             "access": _integration_access_for_tenant_id(tenant_id),
             "request_id": _request_id(),

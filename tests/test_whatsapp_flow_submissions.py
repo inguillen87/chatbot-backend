@@ -803,7 +803,7 @@ class WhatsAppFlowWebhookIntegrationTest(unittest.TestCase):
             for call in self.twilio_client.messages.create.call_args_list
         ]
         confirmation_bodies = [
-            body for body in sent_bodies if "Participacion registrada" in body
+            body for body in sent_bodies if "Participación registrada" in body
         ]
         assert len(confirmation_bodies) == 3
         assert len(set(confirmation_bodies)) == 1

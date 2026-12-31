@@ -20,7 +20,7 @@ def get_polygons():
                 "status_code": 410,
                 "reason_code": "official_geo_boundaries_unavailable",
                 "retryable": False,
-                "message": "No hay limites territoriales oficiales configurados.",
+                "message": "No hay límites territoriales oficiales configurados.",
                 "source_status": "not_configured",
                 "truth_boundary": "no_synthetic_boundaries",
             }

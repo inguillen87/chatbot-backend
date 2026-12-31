@@ -133,10 +133,10 @@ def save_sla_policies_v2():
                 "action_hint": "fix_invalid_fields",
                 "error": {
                     "code": 422,
-                    "message": "Politicas SLA invalidas",
+                    "message": "Políticas SLA inválidas",
                     "fields": exc.errors,
                 },
-                "message": "Politicas SLA invalidas",
+                "message": "Políticas SLA inválidas",
                 "field_errors": exc.errors,
             },
             422,

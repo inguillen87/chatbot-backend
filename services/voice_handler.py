@@ -298,7 +298,7 @@ def handle_voice_interaction(user_speech, user_phone, bot_phone, call_sid):
         if session_context is None:
             logger.error("Voice session identity unavailable")
             return {
-                "text": "No pude validar la sesion de esta organizacion.",
+                "text": "No pude validar la sesión de esta organización.",
                 "audio_url": None,
             }
         chat_session_id = session_context.chat_session_id

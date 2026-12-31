@@ -564,7 +564,7 @@ def _build_setup_health(
         blockers.append(
             {
                 "code": "meta_signup_pending",
-                "label": "Falta autorizacion Meta del cliente",
+                "label": "Falta autorización Meta del cliente",
                 "detail": "Completar Embedded Signup para obtener WABA y Phone Number ID.",
                 "action": "start_embedded_signup",
             }

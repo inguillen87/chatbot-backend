@@ -910,7 +910,7 @@ def upload_chat_attachment(current_user=None, anon_id=None, owner_user=None):
                     "ok": False,
                     "contract_version": DIRECT_UPLOAD_ERROR_CONTRACT_VERSION,
                     "code": "invalid_json_payload",
-                    "error": "El cuerpo JSON no es valido.",
+                    "error": "El cuerpo JSON no es válido.",
                     "retryable": False,
                 },
                 400,
@@ -927,7 +927,7 @@ def upload_chat_attachment(current_user=None, anon_id=None, owner_user=None):
                     "ok": False,
                     "contract_version": DIRECT_UPLOAD_ERROR_CONTRACT_VERSION,
                     "code": "unsupported_upload_operation",
-                    "error": "La operacion de carga directa no es valida.",
+                    "error": "La operación de carga directa no es válida.",
                     "retryable": False,
                 },
                 400,
@@ -966,7 +966,7 @@ def upload_chat_attachment(current_user=None, anon_id=None, owner_user=None):
     file = request.files['file']
 
     if file.filename == '':
-        return _json({"error": "No se selecciono ningun archivo"}, 400)
+        return _json({"error": "No se selecciono ningún archivo"}, 400)
 
     # Validaciones de seguridad
     raw_mime_type = file.content_type or file.mimetype or ""

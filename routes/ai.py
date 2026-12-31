@@ -209,7 +209,7 @@ def suggest_templates_route(current_user: User):
             {
                 "contract_version": AI_TEMPLATE_SUGGESTIONS_CONTRACT_VERSION,
                 "sugerencias": [],
-                "message": "El texto de consulta esta vacio.",
+                "message": "El texto de consulta está vacio.",
             }
         ), 200
 
@@ -233,7 +233,7 @@ def suggest_templates_route(current_user: User):
         return jsonify(
             {
                 "contract_version": AI_TEMPLATE_SUGGESTIONS_CONTRACT_VERSION,
-                "error": "Excepcion al procesar la consulta con IA.",
+                "error": "Excepción al procesar la consulta con IA.",
                 "reason_code": "query_embedding_failed",
             }
         ), 500

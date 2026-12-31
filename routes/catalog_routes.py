@@ -17,7 +17,7 @@ def _legacy_catalog_endpoint_disabled(current_user):
     response = jsonify(
         {
             "codigo": "catalog_legacy_endpoint_disabled",
-            "mensaje": "Este endpoint fue reemplazado por la importacion administrada del tenant.",
+            "mensaje": "Este endpoint fue reemplazado por la importación administrada del tenant.",
             "tenant_slug": tenant.slug,
             "replacement": {
                 "create": "/api/admin/catalog/import",

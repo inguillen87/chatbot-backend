@@ -48,7 +48,7 @@ def _pyme_service(actor):
         "contract_version": "shared.error.v1", "ok": False, "status_code": 403,
         "reason_code": "metrics_tenant_scope_unavailable", "retryable": False,
         "request_id": request_id, "action_hint": "select_authorized_tenant",
-        "error": {"code": 403, "message": "No se pudo verificar la organizacion de estas metricas."},
+        "error": {"code": 403, "message": "No se pudo verificar la organización de estas métricas."},
     })
     response.status_code = 403
     response.headers["X-Request-Id"] = request_id

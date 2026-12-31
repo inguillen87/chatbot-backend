@@ -537,7 +537,7 @@ def _public_intake_security_status() -> tuple[str, list[str], str | None, str | 
             "blocked",
             evidence,
             "turnstile_enforced_missing_config",
-            f"Enforcement activo sin configuracion completa: {', '.join(missing)}.",
+            f"Enforcement activo sin configuración completa: {', '.join(missing)}.",
         )
     if missing:
         return (

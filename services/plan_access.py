@@ -67,7 +67,7 @@ INTEGRATION_FEATURES: dict[str, dict[str, str]] = {
         "action": "manage_whatsapp_sender",
     },
     "marketplace_sync": {
-        "label": "Marketplaces y catalogos externos",
+        "label": "Marketplaces y catálogos externos",
         "capability": "integrations.production",
         "admin_route": "/integracion",
         "action": "connect_marketplace",
@@ -85,13 +85,13 @@ INTEGRATION_FEATURES: dict[str, dict[str, str]] = {
         "action": "publish_catalog",
     },
     "education_management": {
-        "label": "Colegios, familias y tramites escolares",
+        "label": "Colegios, familias y trámites escolares",
         "capability": "education.management",
         "admin_route": "/perfil",
         "action": "manage_education_operations",
     },
     "analytics_dashboard": {
-        "label": "Metricas y analitica operativa",
+        "label": "Métricas y analítica operativa",
         "capability": "analytics.operations.read",
         "admin_route": "/analytics",
         "action": "run_analytics_dashboard",
@@ -109,7 +109,7 @@ INTEGRATION_FEATURES: dict[str, dict[str, str]] = {
         "action": "create_surveys",
     },
     "comments_inbox": {
-        "label": "Comentarios, inbox y derivacion humana",
+        "label": "Comentarios, inbox y derivación humana",
         "capability": "inbox.comments.read",
         "admin_route": "/chat-en-vivo",
         "action": "manage_comments",

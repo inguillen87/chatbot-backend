@@ -197,7 +197,7 @@ def tenant_blueprint_apply_v2(current_user, tenant_slug: str, blueprint_id: str)
 
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
-        return _error("invalid_json", "El cuerpo JSON no es valido.", 400)
+        return _error("invalid_json", "El cuerpo JSON no es válido.", 400)
     if set(payload) != {"manifest_digest"}:
         return _error(
             "invalid_apply_payload",

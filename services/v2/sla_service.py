@@ -140,7 +140,7 @@ def _validated_policy_patch(value: Any) -> dict[str, dict[str, int]]:
                 {
                     "field": "policies",
                     "code": "invalid_object",
-                    "message": "Debe incluir al menos una politica SLA.",
+                    "message": "Debe incluir al menos una política SLA.",
                 }
             ]
         )

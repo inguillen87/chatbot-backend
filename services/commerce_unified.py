@@ -619,15 +619,15 @@ def _build_assisted_operator_pack(
     ]
     if is_service_request:
         reply_parts.append(
-            f"Detectamos {detected} punto(s) para revisar y derivar al area correspondiente."
+            f"Detectamos {detected} punto(s) para revisar y derivar al área correspondiente."
         )
     elif is_document_review:
         reply_parts.append(
-            f"Detectamos {detected} dato(s) para validar antes de responder el proximo paso."
+            f"Detectamos {detected} dato(s) para validar antes de responder el próximo paso."
         )
     else:
         reply_parts.append(
-            f"Detectamos {detected} renglon(es): {matched} asociado(s) al catalogo y {unmatched} para revisar."
+            f"Detectamos {detected} renglon(es): {matched} asociado(s) al catálogo y {unmatched} para revisar."
         )
     if unmatched_items:
         preview = ", ".join(str(item) for item in unmatched_items[:4])
@@ -917,7 +917,7 @@ def _build_crm_review_card(assisted_request: dict[str, Any] | None) -> dict[str,
         operator_actions.append(
             {
                 "id": "resolve_catalog_candidates",
-                "label": "Resolver catalogo",
+                "label": "Resolver catálogo",
                 "type": "catalog_resolution",
                 "enabled": True,
                 "requires_review": True,

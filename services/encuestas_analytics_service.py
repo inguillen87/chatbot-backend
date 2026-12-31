@@ -2044,7 +2044,7 @@ def _resolve_live_analytics_range(
 
     if preset and preset not in LIVE_ANALYTICS_RANGE_PRESETS:
         raise EncuestaError(
-            f"Preset de rango analitico invalido: {preset}",
+            f"Preset de rango analitico inválido: {preset}",
             status_code=400,
             payload={
                 "reason_code": "invalid_analytics_range_preset",
@@ -5632,7 +5632,7 @@ def _calculate_live_results_impl(
     ai_insights: List[str] = []
     if responses_count == 0:
         ai_insights.append(
-            "Todavia no hay respuestas para mostrar: conviene revisar difusion y canales activos."
+            "Todavía no hay respuestas para mostrar: conviene revisar difusión y canales activos."
             if accepts_responses else "No hay respuestas registradas para este instrumento sin recepción habilitada."
         )
     elif top_question and top_question.get("lider"):
@@ -5651,7 +5651,7 @@ def _calculate_live_results_impl(
     v2_endpoint = f"/api/v2/public/surveys/{slug_publico}/live-results"
     empty_state = {
         "is_empty": responses_count == 0,
-        "title": "Todavia no hay respuestas",
+        "title": "Todavía no hay respuestas",
         "message": (
             "Publica el enlace o espera nuevas participaciones para ver metricas en vivo."
             if accepts_responses else "El instrumento no recibe respuestas; consultá los resultados registrados."
@@ -5687,7 +5687,7 @@ def _calculate_live_results_impl(
                 "reason_code": "minimum_cell_size_not_met",
             },
             "summary": {
-                "text": "Resultados protegidos por el umbral minimo de privacidad.",
+                "text": "Resultados protegidos por el umbral mínimo de privacidad.",
                 "contains_exact_counts": False,
             },
             "collection": {"item_count": 0},
@@ -5792,7 +5792,7 @@ def _calculate_live_results_impl(
             0,
             {
                 "id": "share_survey_now",
-                "label": "Reforzar difusion por WhatsApp, QR y redes",
+                "label": "Reforzar difusión por WhatsApp, QR y redes",
                 "priority": "high",
                 "ui_hint": "share_public_link",
                 "source": "survey_live_results",
@@ -5888,7 +5888,7 @@ def _calculate_live_results_impl(
                 "csv_export",
             ],
             "polling_interval_ms": polling_interval_ms,
-            "empty_state": "Todavia no hay respuestas para mostrar.",
+            "empty_state": "Todavía no hay respuestas para mostrar.",
             "filter_keys": [
                 "range_preset",
                 "range_timezone",

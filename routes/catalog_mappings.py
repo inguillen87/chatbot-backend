@@ -54,7 +54,7 @@ def _actor_can_manage_catalog(user, pyme_id: int) -> bool:
 
 
 def _catalog_forbidden_response():
-    return jsonify({"error": "No tenes acceso al catalogo de este tenant"}), 403
+    return jsonify({"error": "No tenés acceso al catálogo de este tenant"}), 403
 
 
 # Note: The user requested the URL prefix /api/pymes/:pymeId/catalog-mappings

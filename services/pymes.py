@@ -1991,7 +1991,7 @@ class HumanHandler(BaseHandler):
         data = result.get("data") if isinstance(result.get("data"), dict) else {}
         return {
             "message_body": result.get("message_to_user") or "No pude abrir el canal de atencion en este momento.",
-            "options_list": [{"id": "ver_catalogo_pyme_post_human", "texto": "Ver catalogo"}],
+            "options_list": [{"id": "ver_catalogo_pyme_post_human", "texto": "Ver catálogo"}],
             "message_type": "interactive_buttons",
             "fuente": "pyme_human_handler_scoped_v4",
             "ticket_id": data.get("ticket_id"),

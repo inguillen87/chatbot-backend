@@ -848,7 +848,7 @@ def _heatmap_map_layers(
             },
             {
                 "id": "category_layers",
-                "label": "Categorias",
+                "label": "Categorías",
                 "source": "geo_layers.categories",
                 "type": "heatmap_collection",
                 "available_categories": [item.get("key") for item in category_layers],

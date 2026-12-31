@@ -1698,9 +1698,9 @@ def _apply_survey_completion(
         raise _action_error(code, "Survey response could not be saved.", exc.status_code) from exc
 
     results_url = _survey_results_url(survey_context["slug"])
-    message = "Participacion registrada."
+    message = "Participación registrada."
     if survey.mostrar_resultados_envivo:
-        message += f" Podes seguir los resultados en {results_url}."
+        message += f" Podés seguir los resultados en {results_url}."
     return {
         "message_body": message,
         "options_list": [

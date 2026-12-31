@@ -881,7 +881,7 @@ def test_onboarding_contract_requires_tenant_until_created(client):
             "requested_plan_allowed": False,
             "productive_plan": "full",
             "upgrade_requires": "superadmin_or_commercial_approval",
-            "message": "El registro publico siempre crea un espacio Free. El plan Full se solicita para revision comercial y solo se concede desde administracion.",
+            "message": "El registro público siempre crea un espacio Free. El plan Full se solicita para revisión comercial y solo se concede desde administración.",
         }
         assert contract["modal"]["profile_picture_policy"] == "consented_upload_or_social_only"
         assert "municipio" in contract["modal"]["vertical_presets"]

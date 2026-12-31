@@ -603,7 +603,7 @@ def public_market_assisted_intake(tenant: TenantProfile, *, total_products: int)
         use_cases = [
             {
                 "id": "quote_request",
-                "title": "Pedido o cotizacion",
+                "title": "Pedido o cotización",
                 "description": "Ferreteria, supermercado, bebidas, repuestos o compras por lista.",
             },
             {
@@ -614,7 +614,7 @@ def public_market_assisted_intake(tenant: TenantProfile, *, total_products: int)
             {
                 "id": "receipt",
                 "title": "Factura o comprobante",
-                "description": "Recibos, transferencias o constancias que requieren revision.",
+                "description": "Recibos, transferencias o constancias que requieren revisión.",
             },
             {
                 "id": "follow_up",
@@ -699,7 +699,7 @@ def public_market_assisted_intake(tenant: TenantProfile, *, total_products: int)
         "document_types": [
             {"id": "order_note", "label": "Nota de pedido", "supports_catalog_matching": True},
             {"id": "handwritten_order", "label": "Nota manuscrita", "supports_catalog_matching": True},
-            {"id": "quote_request", "label": "Cotizacion", "supports_catalog_matching": True},
+            {"id": "quote_request", "label": "Cotización", "supports_catalog_matching": True},
             {"id": "receipt", "label": "Factura / recibo", "supports_catalog_matching": False},
             {"id": "tax_bill", "label": "Boleta / impuesto", "supports_catalog_matching": False},
             {"id": "certificate", "label": "Certificado / trámite", "supports_catalog_matching": False},

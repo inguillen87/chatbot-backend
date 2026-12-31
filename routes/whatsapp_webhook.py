@@ -768,7 +768,7 @@ def _build_chatboc_demo_input_context(
         location_label = address or label or (
             f"{lat},{lng}" if lat is not None and lng is not None else "ubicacion compartida"
         )
-        summary = f"Ubicacion compartida por WhatsApp: {location_label}"
+        summary = f"Ubicación compartida por WhatsApp: {location_label}"
         context.update(
             {
                 "content_type": "location",
@@ -831,7 +831,7 @@ def _build_chatboc_demo_limit_payload(used: int, limit: int, ticket: Optional[Py
     return {
         "success": True,
         "message_body": (
-            f"Llegaste al limite de {limit} mensajes de prueba por WhatsApp para nuestros rubros demo. "
+            f"Llegaste al límite de {limit} mensajes de prueba por WhatsApp para nuestros rubros demo. "
             "Guarde tu consulta para que el equipo de Chatboc la revise."
             f"{ticket_line}\n\n"
             "Te interesa implementar Chatboc en tu empresa, colegio o municipio? "

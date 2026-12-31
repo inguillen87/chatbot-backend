@@ -125,7 +125,7 @@ def _demo_upgrade_payload(reason_code: str = "demo_message_limit_reached") -> di
             },
             "secondary": {
                 "id": "login",
-                "label": "Iniciar sesion",
+                "label": "Iniciar sesión",
                 "action": "login",
             },
         },

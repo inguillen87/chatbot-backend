@@ -18,7 +18,7 @@ DEFAULT_RULES = {
 
 DEFAULT_REDEMPTIONS = [
     {"id": "discount_10", "label": "Descuento 10%", "points_cost": 800, "type": "discount"},
-    {"id": "priority_support", "label": "Prioridad de atencion", "points_cost": 300, "type": "service"},
+    {"id": "priority_support", "label": "Prioridad de atención", "points_cost": 300, "type": "service"},
     {"id": "free_delivery", "label": "Envio bonificado", "points_cost": 500, "type": "shipping"},
 ]
 

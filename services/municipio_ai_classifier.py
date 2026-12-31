@@ -682,7 +682,7 @@ def build_reclamo_ai_enrichment(text: str, categories: list[str] | None = None) 
         recommended_actions.append(
             {
                 "id": "validate_exact_location",
-                "label": "Validar ubicacion exacta",
+                "label": "Validar ubicación exacta",
                 "priority": "medium",
             }
         )
