@@ -283,7 +283,7 @@ def build_catalog_quality_fallback_payload(
         "warnings": [
             {
                 "code": reason,
-                "message": "No se pudo calcular la calidad completa del catalogo. Se devuelve un contrato estable para no romper el panel.",
+                "message": "No se pudo calcular la calidad completa del catálogo. Se devuelve un contrato estable para no romper el panel.",
             }
         ],
         "tenant": {
@@ -372,7 +372,7 @@ def build_catalog_quality_fallback_payload(
         "recommendations": [
             {
                 "id": "retry_catalog_quality",
-                "label": "Revisar catalogo",
+                "label": "Revisar catálogo",
                 "description": "El backend no pudo calcular la calidad completa. El panel queda disponible en modo degradado.",
                 "severity": "warning",
             }
@@ -482,7 +482,7 @@ def build_catalog_quality_payload(tenant: TenantProfile, *, limit: int = 20) -> 
             else None,
             {
                 "id": "missing_images",
-                "label": "Agregar imagenes",
+                "label": "Agregar imágenes",
                 "description": "Hay productos sin imagen para marketplace, widget o WhatsApp.",
                 "severity": "warning",
             }
@@ -592,8 +592,8 @@ def build_catalog_quality_payload(tenant: TenantProfile, *, limit: int = 20) -> 
             action
             for action in [
             {"kind": "fix_missing_price", "priority": "high", "label": "Completar precios"} if missing_price else None,
-            {"kind": "fix_missing_images", "priority": "medium", "label": "Agregar imagenes"} if missing_images else None,
-            {"kind": "publish_catalog", "priority": "medium", "label": "Publicar catalogo listo"} if ready_to_sell else None,
+            {"kind": "fix_missing_images", "priority": "medium", "label": "Agregar imágenes"} if missing_images else None,
+            {"kind": "publish_catalog", "priority": "medium", "label": "Publicar catálogo listo"} if ready_to_sell else None,
             ]
             if action
         ],
