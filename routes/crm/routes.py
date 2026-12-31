@@ -41,7 +41,7 @@ from services.crm_people_directory import (
 from socket_service import emit_crm_contact_update, emit_crm_notification_update
 from utils.roles import canonical_role, is_authorized_superadmin_user
 from utils.tenant_admin_access import can_manage_tenant_control_plane
-from utils.busqueda_sql import contiene as contiene_sin_tildes
+from utils.busqueda_sql import contiene as contiene_sin_tildes, plano as plano_sin_tildes
 
 crm_bp = Blueprint('crm_bp', __name__)
 
@@ -487,7 +487,8 @@ def _campaign_events_for_tenant(tenant_id: int, *, days: int, limit: int) -> lis
 def _contact_matches_search(contact: Contact, snapshot: ContactSnapshot | None, text_query: str | None) -> bool:
     if not text_query:
         return True
-    needle = text_query.strip().lower()
+    # Folded the same way on both sides: «gomez» finds «Gómez» and «reclamo de luz» finds «Reclamo de Luz».
+    needle = plano_sin_tildes(text_query.strip())
     if not needle:
         return True
     prefs = contact.preferences if isinstance(contact.preferences, dict) else {}
@@ -503,7 +504,7 @@ def _contact_matches_search(contact: Contact, snapshot: ContactSnapshot | None, 
         prefs.get("last_summary"),
         prefs.get("last_message_excerpt"),
     ]
-    return any(needle in str(value or "").lower() for value in fields)
+    return any(needle in plano_sin_tildes(value) for value in fields)
 
 
 def _query_clientes_tenant(current_user: User):

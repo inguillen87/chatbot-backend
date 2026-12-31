@@ -205,6 +205,22 @@ def test_people_directory_never_merges_phone_or_email_without_explicit_binding(c
     assert {item["source"] for item in payload["items"]} == {"user", "contact"}
 
 
+def test_people_directory_finds_a_name_however_its_accents_were_typed(client, app):
+    admin, _, tenant, _ = _seed_directory()
+    _contact(tenant, "Raúl Núñez", "+5492615000111")
+    _contact(tenant, "Ines Gomez", "+5492615000112")
+    db.session.commit()
+
+    def total(texto):
+        return client.get(f"/api/v2/crm/people?q={texto}", headers=_headers(app, admin, tenant)).get_json()["page"]["total"]
+
+    assert total("raul") == 1
+    assert total("NUNEZ") == 1
+    assert total("Núñez") == 1
+    assert total("inés gómez") == 1
+    assert total("zzzqqq") == 0
+
+
 def test_people_directory_sensitive_search_requires_pii_permission(client, app):
     admin, _, tenant, _ = _seed_directory()
     _contact(tenant, "Nombre Publico", "+5492615888123", email="sensible@example.com")
