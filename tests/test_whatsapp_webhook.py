@@ -1496,7 +1496,7 @@ class WhatsAppWebhookTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         mock_bot.assert_not_called()
         sent_bodies = [str(call.kwargs.get("body") or "") for call in self.mock_twilio_create.call_args_list]
-        self.assertTrue(any("Ubicacion recibida para demo municipio" in body for body in sent_bodies))
+        self.assertTrue(any("Ubicación recibida para demo municipio" in body for body in sent_bodies))
         self.assertTrue(any("25 de Mayo 19" in body for body in sent_bodies))
 
         interaction = InteractionEvent.query.filter_by(content_type="location").first()

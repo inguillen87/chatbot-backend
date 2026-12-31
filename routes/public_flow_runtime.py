@@ -180,7 +180,7 @@ def _analytics_contract(*, callback_endpoint_template: str = "/api/public/flows/
         "recommended_events": _FLOW_ANALYTICS_EVENTS,
         "funnel_stages": [
             {"id": "entry", "event": "flow_runtime_opened", "label": "Runtime abierto"},
-            {"id": "intent", "event": "flow_action_requested", "label": "Accion solicitada"},
+            {"id": "intent", "event": "flow_action_requested", "label": "Acción solicitada"},
             {"id": "catalog", "event": "catalog_viewed", "label": "Catálogo visto"},
             {"id": "assisted", "event": "assisted_upload_submitted", "label": "Pedido asistido"},
             {"id": "cart", "event": "cart_started", "label": "Carrito iniciado"},

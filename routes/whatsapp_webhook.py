@@ -895,7 +895,7 @@ def _build_chatboc_demo_limit_contact_no_payload(ticket: Optional[PymeTicket]) -
         "message_body": (
             "Listo, no te marcamos como contacto comercial prioritario."
             f"{ticket_ref}\n\n"
-            "Podes seguir probando desde la demo web sin consumir mas mensajes de WhatsApp."
+            "Podés seguir probando desde la demo web sin consumir más mensajes de WhatsApp."
         ),
         "message_type": "text",
         "options_list": [
@@ -1063,7 +1063,7 @@ def _record_chatboc_demo_engagement(
                     pyme_ticket_id=ticket.id,
                     comentario=(
                         "[whatsapp_demo_hub] lead_limit_contact=yes | "
-                        "El prospecto llego al limite de la demo y pidio contacto comercial."
+                        "El prospecto llegó al límite de la demo y pidió contacto comercial."
                     ),
                     anon_id=from_number,
                     origen="whatsapp",
@@ -1107,7 +1107,7 @@ def _record_chatboc_demo_engagement(
             else "Nuevo contacto WhatsApp demo Chatboc"
         )
         notification_body = (
-            f"{getattr(contact_user, 'name', None) or 'Prospecto'} pidio contacto comercial "
+            f"{getattr(contact_user, 'name', None) or 'Prospecto'} pidió contacto comercial "
             f"desde {from_number}. Ticket interno: {getattr(ticket, 'nro_ticket', None) or '-'}."
             if wants_contact
             else (
@@ -1416,7 +1416,7 @@ def _build_chatboc_demo_sector_payload(sector: str) -> Dict[str, Any]:
         "fuente": f"chatboc_demo_{sector}_menu",
         "skip_audio_generation": True,
     }
-    _apply_chatboc_demo_interactive_list(payload, title="Acciones demo", button_text="Elegir accion")
+    _apply_chatboc_demo_interactive_list(payload, title="Acciones demo", button_text="Elegir acción")
     if sector == "empresas":
         return _attach_chatboc_demo_template(
             payload,
@@ -1557,11 +1557,11 @@ def _build_chatboc_demo_business_order_payload(
         f"Pedido demo empresas para {name}\n"
         f"CRM interno: {ticket_ref}\n\n"
         "Simulamos un pedido completo de una empresa:\n"
-        "- Cliente consulta producto, stock, promo o envio.\n"
+        "- Cliente consulta producto, stock, promo o envío.\n"
         "- Chatboc arma el carrito y pide los datos que faltan.\n"
-        "- El panel recibe pedido, lead, historial y proxima accion.\n\n"
-        "Pedido sugerido: 2 Malbec Reserva + 1 caja degustacion. "
-        "Podes confirmarlo o abrir la demo web para probar catalogo, carrito y pedidos."
+        "- El panel recibe pedido, lead, historial y próxima acción.\n\n"
+        "Pedido sugerido: 2 Malbec Reserva + 1 caja degustación. "
+        "Podés confirmarlo o abrir la demo web para probar catálogo, carrito y pedidos."
     )
     payload = {
         "success": True,
@@ -1598,7 +1598,7 @@ def _build_chatboc_demo_order_confirm_payload(
         "message_body": (
             f"Pedido demo generado para {name}.\n"
             f"Orden demo: D-{ticket_ref}\n"
-            "Estado: pendiente de validacion comercial.\n\n"
+            "Estado: pendiente de validación comercial.\n\n"
             "En producto real esto queda en CRM, pedidos, historial del contacto y notificaciones del equipo."
         ),
         "message_type": "text",
@@ -1611,7 +1611,7 @@ def _build_chatboc_demo_order_confirm_payload(
         "fuente": "chatboc_demo_order_confirm",
         "skip_audio_generation": True,
     }
-    _apply_chatboc_demo_interactive_list(payload, title="Despues del pedido", button_text="Ver acciones")
+    _apply_chatboc_demo_interactive_list(payload, title="Después del pedido", button_text="Ver acciones")
     return _attach_chatboc_demo_template(
         payload,
         "chatboc_order_checkout_v1",
@@ -1626,10 +1626,10 @@ def _build_chatboc_demo_claim_payload(
     ticket_ref = f"#{ticket.nro_ticket}" if ticket else "registrado"
     body = (
         f"Reclamo demo municipio\nCRM interno: {ticket_ref}\n\n"
-        "Simulamos un reclamo completo: categoria, direccion o ubicacion, foto, confirmacion, "
-        "ticket publico y seguimiento para el vecino.\n\n"
-        "Ejemplo: luminaria apagada en una esquina. Si escribis una direccion, el flujo te guia "
-        "sin volver al menu."
+        "Simulamos un reclamo completo: categoría, dirección o ubicación, foto, confirmación, "
+        "ticket público y seguimiento para el vecino.\n\n"
+        "Ejemplo: luminaria apagada en una esquina. Si escribís una dirección, el flujo te guía "
+        "sin volver al menú."
     )
     payload = {
         "success": True,
@@ -1660,10 +1660,10 @@ def _build_chatboc_demo_school_payload(
     ticket_ref = f"#{ticket.nro_ticket}" if ticket else "registrado"
     body = (
         f"Consulta colegio demo\nCRM interno: {ticket_ref}\n\n"
-        "Simulamos atencion para familias: admisiones, cuotas, inasistencias, comunicados "
-        "y derivacion a secretaria o preceptor.\n\n"
-        "Ejemplo: una familia pregunta por admision o avisa una inasistencia. Chatboc guarda "
-        "el motivo, el contacto y la accion pendiente."
+        "Simulamos atención para familias: admisiones, cuotas, inasistencias, comunicados "
+        "y derivación a secretaría o preceptor.\n\n"
+        "Ejemplo: una familia pregunta por admisión o avisa una inasistencia. Chatboc guarda "
+        "el motivo, el contacto y la acción pendiente."
     )
     payload = {
         "success": True,
@@ -1757,28 +1757,28 @@ def _build_chatboc_demo_location_payload(
         for value in (location.get("latitude"), location.get("longitude"))
         if value not in {None, ""}
     )
-    location_line = address or coords or "ubicacion compartida"
+    location_line = address or coords or "ubicación compartida"
     sector_label = _demo_sector_label(sector)
     if sector == "empresas":
         use_case = (
-            "En una pyme esto dispara cotizacion de envio, zona de cobertura, pedido "
-            "y proxima accion comercial."
+            "En una pyme esto dispara cotización de envío, zona de cobertura, pedido "
+            "y próxima acción comercial."
         )
     elif sector == "educacion":
         use_case = (
             "En un colegio esto puede guardar sede, zona de familia, retiro o referencia "
-            "para secretaria/preceptoria."
+            "para secretaría/preceptoría."
         )
     else:
         use_case = (
-            "En municipio esto alimenta el reclamo con direccion, mapa, trazabilidad "
+            "En municipio esto alimenta el reclamo con dirección, mapa, trazabilidad "
             "y evidencia territorial."
         )
 
     return {
         "success": True,
         "message_body": (
-            f"Ubicacion recibida para demo {sector_label}.\n"
+            f"Ubicación recibida para demo {sector_label}.\n"
             f"CRM interno: {ticket_ref}\n"
             f"Referencia: {location_line}\n\n"
             f"{use_case}\n\n"
@@ -1805,7 +1805,7 @@ def _build_chatboc_demo_media_payload(
     if media_kind == "audio":
         transcript = media.get("transcribed_text")
         detail = (
-            f"Transcripcion detectada: {transcript}"
+            f"Transcripción detectada: {transcript}"
             if transcript
             else "La nota de voz quedo guardada para seguimiento y se puede revisar desde el CRM."
         )
@@ -1815,10 +1815,10 @@ def _build_chatboc_demo_media_payload(
         detail = "Puede ser foto de producto, etiqueta, comprobante o referencia de pedido."
     elif sector == "educacion":
         title = "Adjunto recibido para demo colegio"
-        detail = "Puede ser comprobante, autorizacion, certificado o consulta de una familia."
+        detail = "Puede ser comprobante, autorización, certificado o consulta de una familia."
     else:
         title = "Evidencia recibida para demo municipio"
-        detail = "Puede ser foto o archivo asociado a reclamo, inspeccion o seguimiento."
+        detail = "Puede ser foto o archivo asociado a reclamo, inspección o seguimiento."
 
     return {
         "success": True,
@@ -1843,8 +1843,8 @@ def _build_chatboc_sales_payload(contact_user: Optional[User], ticket: Optional[
     payload = {
         "success": True,
         "message_body": (
-            f"Listo, {name}. Te deje registrado en el CRM de Chatboc como {ticket_ref}.\n"
-            "Respondeme con nombre, empresa/rubro y que queres probar, o elegi una demo."
+            f"Listo, {name}. Te dejé registrado en el CRM de Chatboc como {ticket_ref}.\n"
+            "Respondeme con nombre, empresa/rubro y qué querés probar, o elegí una demo."
         ),
         "message_type": "text",
         "options_list": [
@@ -7906,7 +7906,7 @@ def whatsapp_webhook():
             db.session.commit()
             if twilio_client:
                 ack_text = assisted_intake.get("customer_message") or (
-                    "Recibimos tu archivo y lo dejamos cargado para revision del equipo."
+                    "Recibimos tu archivo y lo dejamos cargado para revisión del equipo."
                 )
                 ticket_id = assisted_intake.get("ticket_id")
                 if ticket_id:

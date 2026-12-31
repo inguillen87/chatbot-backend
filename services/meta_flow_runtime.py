@@ -1171,7 +1171,7 @@ def _apply_claim_completion(
     result = {
         "message_body": (
             f"{action_text} en el reclamo *{expected_code}*. "
-            "La gestion queda vinculada a su historial y podes volver a consultarla cuando lo necesites."
+            "La gestión queda vinculada a su historial y podés volver a consultarla cuando lo necesites."
         ),
         "options_list": [
             {"texto": "Menu", "action_id": "menu_principal"},
@@ -1246,7 +1246,7 @@ def _apply_claim_evidence_completion(
         "message_body": (
             f"Recibimos {len(evidence_items)} archivo"
             f"{'s' if len(evidence_items) != 1 else ''} para el reclamo *{expected_code}*. "
-            "La evidencia ya esta disponible para el equipo y en el historial del reclamo."
+            "La evidencia ya está disponible para el equipo y en el historial del reclamo."
         ),
         "options_list": [
             {"texto": "Ver reclamo", "action_id": "consultar_estado_reclamo"},
@@ -2590,7 +2590,7 @@ def _survey_question_response(
         "data": {
             "survey_title": str(survey.titulo or "Votacion")[:120],
             "progress_label": progress,
-            "question_text": str(question.texto or "Elegi una opcion")[:500],
+            "question_text": str(question.texto or "Elegí una opción")[:500],
             "options": [
                 {"id": str(option.id), "title": str(option.texto or "")[:120]}
                 for option in question.opciones
@@ -2617,7 +2617,7 @@ def _survey_confirmation_response(
         "results_note": (
             "Al finalizar recibiras el acceso a los resultados en vivo."
             if survey.mostrar_resultados_envivo
-            else "Tu participacion quedara registrada al finalizar."
+            else "Tu participación quedará registrada al finalizar."
         ),
         # Every terminal data field declared by the shared Flow JSON is present
         # for legacy quick votes too. Conditional acknowledgement components
@@ -3249,7 +3249,7 @@ def _order_summary(order: Any) -> str:
     items = _order_items(order)
     quantity = sum(max(1, item[1]) for item in items)
     if not items:
-        return "Pedido listo para revision"
+        return "Pedido listo para revisión"
     label = "producto" if quantity == 1 else "productos"
     return f"{quantity} {label} en {len(items)} renglones"
 
