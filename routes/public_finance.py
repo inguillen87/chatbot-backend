@@ -839,7 +839,7 @@ def public_finance_action(tenant_slug: str, flow: str, operation_code: str):
                 "reason_code": "finance_action_not_supported",
                 "action_hint": "use_action_catalog",
                 "supported_actions": [item["id"] for item in _available_actions(flow, definition, True)],
-                "error": {"message": "La accion solicitada no existe para este flujo financiero."},
+                "error": {"message": "La acción solicitada no existe para este flujo financiero."},
             },
             400,
         )
