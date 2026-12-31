@@ -392,6 +392,33 @@ def test_database_fallback_is_tenant_scoped_and_has_no_fake_score(app):
     ) == []
 
 
+def test_database_fallback_finds_products_however_the_accents_were_typed(app):
+    from services.qdrant_search import buscar_catalogo_db_fallback
+
+    owner, tenant = _tenant("catalog-db-tildes")
+    otro_owner, otro_tenant = _tenant("catalog-db-tildes-otro")
+    db.session.add_all(
+        [
+            CatalogoItem(user_id=owner.id, tenant_id=tenant.id, sku="T-1", nombre="Café molido", modalidad="venta"),
+            CatalogoItem(user_id=owner.id, tenant_id=tenant.id, sku="T-2", nombre="Jabon liquido", modalidad="venta"),
+            CatalogoItem(user_id=owner.id, tenant_id=tenant.id, sku="T-3", nombre="Piñata de cumpleaños", modalidad="venta"),
+            CatalogoItem(user_id=otro_owner.id, tenant_id=otro_tenant.id, sku="X-1", nombre="Café ajeno", modalidad="venta"),
+        ]
+    )
+    db.session.commit()
+
+    def skus(pregunta):
+        hallados = buscar_catalogo_db_fallback(user_id=None, tenant_id=tenant.id, pregunta=pregunta)
+        return sorted(hallado.payload["sku"] for hallado in hallados)
+
+    # Written on a phone without accents, with them where the shop left them out, and in capitals.
+    assert skus("cafe") == ["T-1"]
+    assert skus("CAFÉ MOLIDO") == ["T-1"]
+    assert skus("jabón líquido") == ["T-2"]
+    assert skus("pinata cumpleanos") == ["T-3"]
+    assert skus("yerba") == []
+
+
 def test_active_import_requires_explicit_tenant_and_never_falls_back(app, client):
     owner, _tenant_a = _tenant("catalog-explicit")
     response = client.post(

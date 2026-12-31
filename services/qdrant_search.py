@@ -14,6 +14,7 @@ from models import CatalogoItem, TenantProfile, db
 from .common_utils import limpiar_texto_base, unir_codigos_alfa_numericos # Changed from .utils
 from .herramientas_municipio import normalizar_texto
 from utils.lazy_module import LazyModule
+from utils.busqueda_sql import contiene as contiene_sin_tildes
 
 qdrant_models = LazyModule("qdrant_client.http.models")
 
@@ -327,11 +328,11 @@ def buscar_catalogo_db_fallback(
         # Se busca que el nombre o descripción contenga CADA término
         for termino in terminos:
             if len(termino) > 2: # Ignorar palabras muy cortas
-                term_like = f"%{termino}%"
+                # People write «cafe» on the phone: it has to find «Café».
                 query = query.filter(
-                    (CatalogoItem.nombre.ilike(term_like)) |
-                    (CatalogoItem.descripcion.ilike(term_like)) |
-                    (CatalogoItem.categoria.ilike(term_like))
+                    contiene_sin_tildes(CatalogoItem.nombre, termino) |
+                    contiene_sin_tildes(CatalogoItem.descripcion, termino) |
+                    contiene_sin_tildes(CatalogoItem.categoria, termino)
                 )
 
         # Filtro de precio (si existe la columna y el valor)

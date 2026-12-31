@@ -108,6 +108,7 @@ from utils.roles import (
 logger = logging.getLogger("app")
 
 from utils.recaptcha import verify_recaptcha
+from utils.busqueda_sql import contiene as contiene_sin_tildes
 
 ticket_bp = Blueprint('ticket_bp', __name__)
 TICKET_ATTACHMENT_MAX_FILES = 5
@@ -866,12 +867,13 @@ def _apply_ticket_filter_set(query, TicketModel, ticket_type: str, filters: Mapp
         if search_query:
             like_pattern = f"%{search_query}%"
             search_filters = [
-                User.name.ilike(like_pattern),
+                # A name is found however it was typed: «perez» finds «Pérez».
+                contiene_sin_tildes(User.name, search_query),
                 TicketModel.nro_ticket.ilike(like_pattern),
                 TicketModel.estado.ilike(like_pattern),
             ]
             if hasattr(TicketModel, "nombre_vecino"):
-                search_filters.append(TicketModel.nombre_vecino.ilike(like_pattern))
+                search_filters.append(contiene_sin_tildes(TicketModel.nombre_vecino, search_query))
             if hasattr(TicketModel, "dni"):
                 search_filters.append(TicketModel.dni.ilike(like_pattern))
             if hasattr(TicketModel, "dni_vecino"):

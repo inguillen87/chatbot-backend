@@ -75,6 +75,19 @@ class TicketSearchTests(unittest.TestCase):
             self.assertEqual(len(data['tickets']), 1)
             self.assertEqual(data['tickets'][0]['nombre_usuario'], 'Carlos Perez')
 
+    def test_search_finds_a_name_typed_without_accents(self):
+        # Whoever attends looks for «suarez»: the neighbour was written «Suárez».
+        db.session.add(MunicipioTicket(id=3, nro_ticket='102', estado='nuevo', fecha=datetime.now(),
+                                       categoria='poda', municipio_id=self.admin.id, user_id=None,
+                                       tenant_id=self.tenant.id, nombre_vecino='Martín Suárez'))
+        db.session.commit()
+        for typed in ('suarez', 'SUÁREZ', 'martin'):
+            with self.app.test_request_context(f'?q={typed}'):
+                response = get_tickets_del_usuario_logic(self.admin)
+                self.assertEqual(response.status_code, 200)
+                nombres = [t.get('nombre_usuario') or t.get('nombre_vecino') for t in response.get_json()['tickets']]
+                self.assertEqual(nombres, ['Martín Suárez'], typed)
+
     def test_filter_luminaria_category(self):
         with self.app.test_request_context('?categoria=Luminarias'):
             response = get_tickets_del_usuario_logic(self.admin)
