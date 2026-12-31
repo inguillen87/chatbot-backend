@@ -348,6 +348,23 @@ class ExistingResponderCases:
             self.assertNotIn('Zona Centro',str(before));self.assertNotIn('Zona Centro',str(claim))
             self.assertEqual((answered.get('fuente'),answered.get('message_body')),('zone_calendar','Zona Centro.\nRecolección de residuos: lunes y jueves, de noche.\nPara ver el menú, escribí MENÚ.'))
 
+    def test_an_appointment_request_gets_the_booking_link_only_where_the_organization_offers_appointments(self):
+        from database import db
+        from services import municipal_turnos
+        from services.logic import responder_chatboc
+        agenda={'name':'Licencia de conducir','days':[0,1,2,3,4],'start':'08:00','end':'12:00'}
+        with self.app.app_context():
+            tenant,owner,state=self.prepare_published_owner()
+            with patch('services.llm_utils.llamar_llm_para_json_estructurado',return_value={'node_ids':[]}):
+                before=responder_chatboc('quiero sacar un turno',owner_user=owner,tipo_chat='municipio')
+                self.assertEqual(len(municipal_turnos.save(tenant,{'agendas':[agenda]})['agendas']),1);db.session.commit()
+                answered=responder_chatboc('quiero sacar un turno',owner_user=owner,tipo_chat='municipio')
+                other=responder_chatboc('perdí mi turno de ayer',owner_user=owner,tipo_chat='municipio')
+                self.assertEqual(municipal_turnos.save(tenant,{'agendas':[]})['agendas'],[]);db.session.commit()
+            self.assertNotIn('/turnos',str(before));self.assertNotIn('/turnos',str(other))
+            self.assertEqual(answered.get('fuente'),'appointments')
+            self.assertEqual(answered.get('message_body'),'Turnos.\nPodés sacar turno para: Licencia de conducir.\nElegí día y horario acá: https://www.chatboc.ar/t/'+tenant.slug+'/turnos\nPara ver el menú, escribí MENÚ.')
+
     def test_help_is_answered_with_the_phones_the_organization_loaded_and_only_then(self):
         from database import db
         from services import help_lines

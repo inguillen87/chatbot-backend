@@ -193,6 +193,10 @@ def responder_chatboc(
             from services.zone_calendar import maybe_handle_zone_calendar
             knowledge_response = maybe_handle_zone_calendar(pregunta, effective_owner_user)
         if knowledge_response is None:
+            # «Turno»: where to book, for an organization that offers appointments.
+            from services.municipal_turnos import maybe_handle_turnos
+            knowledge_response = maybe_handle_turnos(pregunta, effective_owner_user)
+        if knowledge_response is None:
             knowledge_response = maybe_handle_institutional_question(knowledge_input, effective_owner_user, chat_db_context,
                 audio_question=kwargs.get('source_is_audio_request') is True)
 
