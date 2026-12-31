@@ -39,6 +39,7 @@ from services.tenant_ticket_scope import (
 from socket_service import emit_tenant_update
 from utils.runtime_environment import is_production_runtime
 from utils.upload_limits import UploadFileTooLargeError
+from utils.busqueda_sql import contiene as contiene_sin_tildes
 
 municipal_bp = Blueprint('municipal_legacy', __name__, url_prefix='/municipal')
 
@@ -903,7 +904,7 @@ def municipal_usuarios(current_user):
     q = (request.args.get("q") or "").strip().lower()
     if q:
         like = f"%{q}%"
-        query = query.filter(or_(func.lower(User.name).like(like), func.lower(User.email).like(like)))
+        query = query.filter(or_(contiene_sin_tildes(User.name, q), func.lower(User.email).like(like)))
 
     def serialize_agent(user: User) -> dict[str, Any]:
         categorias = []

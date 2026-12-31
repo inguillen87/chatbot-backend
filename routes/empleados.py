@@ -30,6 +30,7 @@ from services.tenant_ticket_scope import (
     scoped_municipio_ticket_query,
     tenant_unique_legacy_owner_id,
 )
+from utils.busqueda_sql import plano as plano_sin_tildes
 
 def _normalize_categorias_input(categorias_raw):
     """Normaliza una lista de categorías proveniente del frontend.
@@ -411,10 +412,10 @@ def obtener_categorias_empleado(current_user: User):
     categorias = [
         {"value": c, "label": c.title()} for c in sorted(categorias_set, key=str.casefold)
     ]
-    search_term = (request.args.get("q") or "").strip().lower()
+    search_term = plano_sin_tildes((request.args.get("q") or "").strip())
     if search_term:
         categorias = [
-            item for item in categorias if search_term in item["label"].lower()
+            item for item in categorias if search_term in plano_sin_tildes(item["label"])
         ]
     return jsonify({"categorias": categorias})
 

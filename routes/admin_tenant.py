@@ -107,6 +107,7 @@ from services.employee_routing import (
     tenant_operational_dimensions,
     workload_by_employee,
 )
+from utils.busqueda_sql import plano as plano_sin_tildes
 
 admin_tenant_bp = Blueprint('admin_tenant_bp', __name__)
 
@@ -2649,11 +2650,12 @@ def admin_tenant_catalog(current_user, slug):
         productos.append(prod)
 
     if search_text:
-        term = search_text.strip().lower()
+        # «cafe» typed on a phone has to find «Café».
+        term = plano_sin_tildes(search_text.strip())
         if term:
             filtrados = []
             for prod in productos:
-                texto_busqueda = " ".join(
+                texto_busqueda = plano_sin_tildes(" ".join(
                     str(value or "")
                     for value in (
                         prod.get("nombre"),
@@ -2661,7 +2663,7 @@ def admin_tenant_catalog(current_user, slug):
                         prod.get("categoria"),
                         prod.get("promocion_info"),
                     )
-                ).lower()
+                ))
                 if term in texto_busqueda:
                     filtrados.append(prod)
             productos = filtrados

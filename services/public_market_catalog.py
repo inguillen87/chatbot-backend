@@ -9,6 +9,7 @@ from sqlalchemy import func, or_
 from models import CatalogoItem, Promocion, TenantProfile, User
 from routes.catalogo import _formatear_producto
 from services.common_utils import parse_precio_flexible
+from utils.busqueda_sql import plano
 from utils.turnstile import (
     turnstile_enforce_public_intake,
     turnstile_public_intake_contract,
@@ -108,8 +109,9 @@ def _search_matches(product: dict[str, Any], term: str) -> bool:
             product.get("marca"),
             product.get("promocion_info"),
         )
-    ).lower()
-    return term in text
+    )
+    # A shopper who types «cafe» on the phone has to find «Café».
+    return term in plano(text)
 
 
 def _parse_bool(value: Any) -> bool | None:
@@ -784,7 +786,7 @@ def build_public_market_catalog_contract(
     if category:
         products = [product for product in products if _safe_text(product.get("categoria")).lower() == category]
 
-    term = _safe_text(q).lower()
+    term = plano(_safe_text(q))
     if term:
         products = [product for product in products if _search_matches(product, term)]
 
