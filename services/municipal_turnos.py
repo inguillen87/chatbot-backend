@@ -1,4 +1,4 @@
-"""«Turnos»: appointments a municipality offers for its procedures, booked by the neighbour alone.
+"""«Turnos»: appointments an organization offers (a procedure, a service, an interview), booked by the person alone.
 
 Each organization defines its agendas (what for, where, which days and hours, how many people per slot);
 nothing is built in. A booking keeps the name the person typed and the last three digits of their document,
@@ -26,16 +26,16 @@ _DEVELOPMENT_SECRET = 'una-llave-secreta-muy-segura-para-desarrollo-local'
 _ASKS = {'turno', 'turnos', 'sacar turno', 'sacar un turno', 'quiero un turno', 'quiero turno', 'pedir turno', 'pedir un turno',
          'necesito un turno', 'necesito turno', 'quiero sacar un turno', 'quiero sacar turno', 'reservar turno', 'reservar un turno'}
 UI = {
-    'title': 'Sacar un turno', 'choose_agenda': '¿Para qué trámite?', 'choose_day': 'Elegí el día', 'choose_time': 'Elegí el horario',
+    'title': 'Sacar un turno', 'choose_agenda': '¿Para qué es el turno?', 'choose_day': 'Elegí el día', 'choose_time': 'Elegí el horario',
     'your_data': 'Tus datos', 'name': 'Nombre y apellido', 'document': 'Número de documento', 'confirm': 'Confirmar turno',
     'privacy': 'Guardamos tu nombre y los últimos tres números de tu documento para reconocerte cuando llegues. Se borran 30 días después del turno.',
     'booked': 'Turno confirmado', 'code': 'Tu código', 'keep_code': 'Anotalo o sacale una foto: lo vas a mostrar cuando llegues y sirve para cancelar.',
     'no_slots': 'No hay turnos disponibles en los próximos días.', 'empty': 'Todavía no hay turnos para sacar por acá.',
     'cancel_title': 'Cancelar un turno', 'cancel': 'Cancelar turno', 'cancelled': 'Turno cancelado. El horario quedó libre para otra persona.',
-    'slot_taken': 'Ese horario se acaba de ocupar. Elegí otro.', 'already_booked': 'Ya tenés un turno para este trámite. Para cambiarlo, cancelá el anterior con tu código.',
+    'slot_taken': 'Ese horario se acaba de ocupar. Elegí otro.', 'already_booked': 'Ya tenés un turno para esto. Para cambiarlo, cancelá el anterior con tu código.',
     'invalid_name': 'Escribí tu nombre y apellido, solo con letras.', 'invalid_document': 'El documento lleva solo números, entre 6 y 10.',
     'booking_unknown': 'No encontramos un turno con ese código y ese documento.', 'unavailable': 'No pudimos guardar el turno en este momento. Probá de nuevo en unos minutos.',
-    'agenda_has_bookings': 'Ese trámite todavía tiene personas con turno. Cancelá esos turnos antes de quitarlo.',
+    'agenda_has_bookings': 'Todavía hay personas con turno para eso. Cancelá esos turnos antes de quitarlo.',
     'staff_cancel_note': 'Al cancelar desde acá no se le avisa a la persona: no guardamos su teléfono.',
     'add_calendar': 'Agregar a mi calendario', 'copy_code': 'Copiar el código', 'code_copied': 'Código copiado.', 'searching': 'Buscando turnos…',
     'slots_failed': 'No pudimos leer los turnos disponibles.', 'retry': 'Reintentar', 'saving': 'Guardando…', 'cancelling': 'Cancelando…', 'at': 'a las',
