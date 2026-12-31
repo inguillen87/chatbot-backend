@@ -82,7 +82,7 @@ def try_execute_meta_knowledge(turn, sink, question) -> bool:
         return True
     # «Turno»: where to book, for a municipality that offers appointments.
     from services.municipal_turnos import maybe_handle_turnos
-    appointments = maybe_handle_turnos(question, turn.owner_user)
+    appointments = maybe_handle_turnos(question, turn.owner_user, whatsapp=True)
     if appointments:
         sink.emit_text(appointments["message_body"][:4096])
         return True
