@@ -203,8 +203,20 @@ class QuestionMetricsCases:
             refused = client.put(url, json={'agendas': []}, headers=headers)
             self.assertEqual((refused.status_code, refused.get_json()['reason_code']), (409, 'appointments_agenda_has_bookings'))
             cancel = url + '/' + str(day['bookings'][0]['id']) + '/cancel'
+            # The desk is staffed by employees: they see who comes and cancel, but do not change the agendas.
+            self.assertEqual(client.get(url).get_json()['can_edit'], True)
+            desk = self.login('viewer')
+            seen = desk.get(url).get_json()
+            self.assertEqual((seen['can_edit'], seen['counts']['licencia-de-conducir'][0]['count']), (False, 1))
+            self.assertEqual(len(desk.get(url + '/day?agenda=licencia-de-conducir&date=' + slot['date']).get_json()['bookings']), 1)
+            self.assertEqual(desk.put(url, json={'agendas': []}, headers=headers).status_code, 403)
+            # Staff of another organization see nothing of this one.
+            other = self.login('acceptance-b')
+            self.assertEqual(other.get(url).status_code, 403)
+            self.assertEqual(other.get(url + '/day?agenda=licencia-de-conducir&date=' + slot['date']).status_code, 403)
+            self.assertEqual(other.post(cancel, headers=headers).status_code, 403)
             self.assertEqual(client.post(cancel).status_code, 400)
-            self.assertEqual(client.post(cancel, headers=headers).get_json(), {'cancelled': True})
+            self.assertEqual(desk.post(cancel, headers=headers).get_json(), {'cancelled': True})
             self.assertEqual(client.post(cancel, headers=headers).status_code, 404)
             self.assertEqual(client.put(url, json={'agendas': []}, headers=headers).get_json()['agendas'], [])
             self.assertEqual(public.get('/api/public/tenants/' + slug + '/appointments').get_json()['agendas'], [])

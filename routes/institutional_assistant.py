@@ -6,7 +6,7 @@ from flask import Blueprint, request, jsonify, current_app, Response
 from models import TenantProfile
 from extensions import limiter
 from utils.auth_helpers import token_requerido, auth_sin_escrituras_implicitas
-from utils.tenant_admin_access import can_manage_tenant_control_plane
+from utils.tenant_admin_access import can_attend_tenant_desk, can_manage_tenant_control_plane
 from utils.admin_decorators import super_admin_required
 from services.institutional_assistant import workspace, read_state, save_state, answer
 from services.institutional_assistant_content import ContentError, MAX_BYTES
@@ -417,6 +417,14 @@ def private_help_lines_save(actor, slug):
     db.session.commit()
     return _reply({'lines': stored, 'ui': help_lines.UI})
 
+def _appointments_desk(slug, actor, *, optional=()):
+    """The organization, for its staff: the people at the desk see who comes and cancel, without being administrators."""
+    tenant = _tenant(slug, optional=optional)
+    if not can_attend_tenant_desk(actor, tenant):
+        raise ContentError('knowledge_forbidden', 403)
+    return tenant
+
+
 def _appointments_write(slug, actor=None):
     """Common gate of every appointments write: tenant and maintenance fence; the team's writes also their origin.
 
@@ -480,13 +488,14 @@ def public_appointment_cancel(slug):
 @token_requerido
 @auth_sin_escrituras_implicitas
 def private_appointments(actor, slug):
-    """The team reads and replaces its agendas, and sees how many people come each day."""
+    """The staff reads the agendas and how many people come each day; only administrators replace the agendas."""
     from models import db
     from services import municipal_turnos
     if request.method == 'GET':
         _origin()
-        tenant = _tenant(slug, actor)
-        return _reply({**municipal_turnos.read(tenant), 'counts': municipal_turnos.staff_counts(tenant), 'ui': municipal_turnos.UI})
+        tenant = _appointments_desk(slug, actor)
+        return _reply({**municipal_turnos.read(tenant), 'counts': municipal_turnos.staff_counts(tenant), 'ui': municipal_turnos.UI,
+                       'can_edit': can_manage_tenant_control_plane(actor, tenant)})
     tenant = _appointments_write(slug, actor)
     if request.headers.get('X-Chatboc-Knowledge') != '1':
         raise ContentError('knowledge_confirmation_required', 400)
@@ -496,7 +505,7 @@ def private_appointments(actor, slug):
         db.session.rollback()
         raise ContentError('knowledge_command_invalid', 400)
     db.session.commit()
-    return _reply({**stored, 'counts': municipal_turnos.staff_counts(tenant), 'ui': municipal_turnos.UI})
+    return _reply({**stored, 'counts': municipal_turnos.staff_counts(tenant), 'ui': municipal_turnos.UI, 'can_edit': True})
 
 
 @institutional_assistant_bp.route('/api/admin/tenants/<slug>/appointments/day', methods=['GET'])
@@ -507,7 +516,7 @@ def private_appointments_day(actor, slug):
     """Who comes on a day, for the desk: time, name, end of the document and code."""
     _origin()
     from services import municipal_turnos
-    tenant = _tenant(slug, actor, optional=('agenda', 'date'))
+    tenant = _appointments_desk(slug, actor, optional=('agenda', 'date'))
     return _reply(municipal_turnos.staff_day(tenant, request.args.get('agenda', ''), request.args.get('date', '')))
 
 
@@ -517,8 +526,12 @@ def private_appointments_day(actor, slug):
 @auth_sin_escrituras_implicitas
 def private_appointment_cancel(actor, slug, booking_id):
     """The desk cancels one booking and frees its slot."""
+    from cutover_writer_fence import cutover_writer_fence_enabled
     from services import municipal_turnos
-    tenant = _appointments_write(slug, actor)
+    _origin()
+    tenant = _appointments_desk(slug, actor)
+    if cutover_writer_fence_enabled(current_app.config):
+        raise ContentError('knowledge_maintenance', 503)
     if request.headers.get('X-Chatboc-Knowledge') != '1':
         raise ContentError('knowledge_confirmation_required', 400)
     municipal_turnos.staff_cancel(tenant, booking_id)
