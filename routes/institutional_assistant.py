@@ -417,6 +417,114 @@ def private_help_lines_save(actor, slug):
     db.session.commit()
     return _reply({'lines': stored, 'ui': help_lines.UI})
 
+def _appointments_write(slug, actor=None):
+    """Common gate of every appointments write: tenant and maintenance fence; the team's writes also their origin.
+
+    A person's booking uses no session or caller identity, like the rest of the public surface, so it may come
+    from the organization's own address.
+    """
+    if actor is not None:
+        _origin()
+    from cutover_writer_fence import cutover_writer_fence_enabled
+    tenant = _tenant(slug, actor)
+    if cutover_writer_fence_enabled(current_app.config):
+        raise ContentError('knowledge_maintenance', 503)
+    return tenant
+
+
+@institutional_assistant_bp.route('/api/public/tenants/<slug>/appointments', methods=['GET'])
+@limiter.limit('60 per minute')
+def public_appointments(slug):
+    # What can be booked: what for, where, what to bring. Public, anonymous, nothing recorded.
+    from services import municipal_turnos
+    return _reply({'agendas': municipal_turnos.public_agendas(municipal_turnos.read(_tenant(slug))), 'ui': municipal_turnos.UI})
+
+
+@institutional_assistant_bp.route('/api/public/tenants/<slug>/appointments/slots', methods=['GET'])
+@limiter.limit('60 per minute')
+def public_appointment_slots(slug):
+    # The next days with free slots for one agenda. Only how many seats are left: never who booked.
+    from services import municipal_turnos
+    tenant = _tenant(slug, optional=('agenda',))
+    return _reply({'days': municipal_turnos.availability(tenant, request.args.get('agenda', ''))})
+
+
+@institutional_assistant_bp.route('/api/public/tenants/<slug>/appointments', methods=['POST'])
+@limiter.limit('6 per minute; 30 per hour')
+def public_appointment_book(slug):
+    """A person books one slot. Keeps their name and the last three digits of their document, nothing else."""
+    from services import municipal_turnos
+    tenant = _appointments_write(slug)
+    command = _json()
+    if set(command) != {'agenda', 'date', 'time', 'name', 'document'}:
+        raise ContentError('knowledge_command_invalid', 400)
+    booked = municipal_turnos.book(tenant, command['agenda'], command['date'], command['time'], command['name'], command['document'])
+    return _reply({'booking': booked}, 201)
+
+
+@institutional_assistant_bp.route('/api/public/tenants/<slug>/appointments/cancel', methods=['POST'])
+@limiter.limit('6 per minute; 30 per hour')
+def public_appointment_cancel(slug):
+    """A person cancels with the code they were given and their document."""
+    from services import municipal_turnos
+    tenant = _appointments_write(slug)
+    command = _json()
+    if set(command) != {'code', 'document'}:
+        raise ContentError('knowledge_command_invalid', 400)
+    municipal_turnos.cancel(tenant, command['code'], command['document'])
+    return _reply({'cancelled': True})
+
+
+@institutional_assistant_bp.route('/api/admin/tenants/<slug>/appointments', methods=['GET', 'PUT'])
+@limiter.limit('60 per minute')
+@token_requerido
+@auth_sin_escrituras_implicitas
+def private_appointments(actor, slug):
+    """The team reads and replaces its agendas, and sees how many people come each day."""
+    from models import db
+    from services import municipal_turnos
+    if request.method == 'GET':
+        _origin()
+        tenant = _tenant(slug, actor)
+        return _reply({**municipal_turnos.read(tenant), 'counts': municipal_turnos.staff_counts(tenant), 'ui': municipal_turnos.UI})
+    tenant = _appointments_write(slug, actor)
+    if request.headers.get('X-Chatboc-Knowledge') != '1':
+        raise ContentError('knowledge_confirmation_required', 400)
+    command = _json()
+    stored = municipal_turnos.save(tenant, command) if set(command) <= {'agendas', 'closed'} and 'agendas' in command else None
+    if stored is None:
+        db.session.rollback()
+        raise ContentError('knowledge_command_invalid', 400)
+    db.session.commit()
+    return _reply({**stored, 'counts': municipal_turnos.staff_counts(tenant), 'ui': municipal_turnos.UI})
+
+
+@institutional_assistant_bp.route('/api/admin/tenants/<slug>/appointments/day', methods=['GET'])
+@limiter.limit('60 per minute')
+@token_requerido
+@auth_sin_escrituras_implicitas
+def private_appointments_day(actor, slug):
+    """Who comes on a day, for the desk: time, name, end of the document and code."""
+    _origin()
+    from services import municipal_turnos
+    tenant = _tenant(slug, actor, optional=('agenda', 'date'))
+    return _reply(municipal_turnos.staff_day(tenant, request.args.get('agenda', ''), request.args.get('date', '')))
+
+
+@institutional_assistant_bp.route('/api/admin/tenants/<slug>/appointments/<int:booking_id>/cancel', methods=['POST'])
+@limiter.limit('30 per minute')
+@token_requerido
+@auth_sin_escrituras_implicitas
+def private_appointment_cancel(actor, slug, booking_id):
+    """The desk cancels one booking and frees its slot."""
+    from services import municipal_turnos
+    tenant = _appointments_write(slug, actor)
+    if request.headers.get('X-Chatboc-Knowledge') != '1':
+        raise ContentError('knowledge_confirmation_required', 400)
+    municipal_turnos.staff_cancel(tenant, booking_id)
+    return _reply({'cancelled': True})
+
+
 @institutional_assistant_bp.route('/api/public/tenants/<slug>/zone-calendar', methods=['GET'])
 @limiter.limit('60 per minute')
 def public_zone_calendar(slug):

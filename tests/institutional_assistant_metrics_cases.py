@@ -174,6 +174,48 @@ class QuestionMetricsCases:
         self.assertEqual(public.get('/api/public/tenants/' + slug + '/zone-calendar').get_json()['zones'], zones)
         self.assertEqual(client.put(url, json={'zones': []}, headers=headers).get_json()['zones'], [])
 
+    def test_the_team_sets_its_appointment_agendas_and_sees_and_cancels_who_comes(self):
+        from database import db
+        from models import TenantProfile
+        from models_turnos import MunicipalTurno
+        client, published = self.published()
+        slug = published['tenant']['slug'] if isinstance(published.get('tenant'), dict) and 'slug' in published['tenant'] else 'acceptance-a'
+        public = self.app.test_client()
+        url = '/api/admin/tenants/' + slug + '/appointments'
+        headers = {'X-Chatboc-Knowledge': '1', 'Origin': 'http://localhost'}
+        agenda = {'name': 'Licencia de conducir', 'place': 'Av. Ejemplo 123', 'days': [0, 1, 2, 3, 4, 5, 6], 'start': '00:00', 'end': '23:30', 'every': 30, 'capacity': 1, 'ahead': 3}
+        previous = self.app.config.get('SECRET_KEY')
+        self.app.config['SECRET_KEY'] = 'synthetic-appointments-secret-0002'
+        try:
+            self.assertEqual(client.get(url).get_json()['agendas'], [])
+            self.assertEqual(client.put(url, json={'agendas': [agenda]}).status_code, 400)  # without the confirmation header
+            self.assertEqual(client.put(url, json={'agendas': [{**agenda, 'days': []}]}, headers=headers).status_code, 400)
+            saved = client.put(url, json={'agendas': [agenda], 'closed': []}, headers=headers).get_json()
+            self.assertEqual((saved['agendas'][0]['id'], saved['counts']), ('licencia-de-conducir', {}))
+            days = public.get('/api/public/tenants/' + slug + '/appointments/slots?agenda=licencia-de-conducir').get_json()['days']
+            slot = {'agenda': 'licencia-de-conducir', 'date': days[-1]['date'], 'time': days[-1]['slots'][0]['time']}
+            made = public.post('/api/public/tenants/' + slug + '/appointments', json={**slot, 'name': 'Ana Ejemplo', 'document': '30111222'})
+            self.assertEqual(made.status_code, 201)
+            self.assertEqual(client.get(url).get_json()['counts']['licencia-de-conducir'][0]['count'], 1)
+            day = client.get(url + '/day?agenda=licencia-de-conducir&date=' + slot['date']).get_json()
+            self.assertEqual([(row['name'], row['document_end'], row['code']) for row in day['bookings']], [('Ana Ejemplo', '222', made.get_json()['booking']['code'])])
+            # People are booked: the agenda cannot be removed until the desk cancels them.
+            refused = client.put(url, json={'agendas': []}, headers=headers)
+            self.assertEqual((refused.status_code, refused.get_json()['reason_code']), (409, 'appointments_agenda_has_bookings'))
+            cancel = url + '/' + str(day['bookings'][0]['id']) + '/cancel'
+            self.assertEqual(client.post(cancel).status_code, 400)
+            self.assertEqual(client.post(cancel, headers=headers).get_json(), {'cancelled': True})
+            self.assertEqual(client.post(cancel, headers=headers).status_code, 404)
+            self.assertEqual(client.put(url, json={'agendas': []}, headers=headers).get_json()['agendas'], [])
+            self.assertEqual(public.get('/api/public/tenants/' + slug + '/appointments').get_json()['agendas'], [])
+        finally:
+            self.app.config['SECRET_KEY'] = previous
+            with self.app.app_context():
+                tenant = TenantProfile.query.filter_by(slug=slug).first()
+                MunicipalTurno.query.filter_by(tenant_id=tenant.id).delete()
+                stored = dict(tenant.configuracion or {}); stored.pop('appointments', None); tenant.configuracion = stored
+                db.session.commit()
+
     def test_help_lines_are_public_to_read_and_only_the_team_replaces_them(self):
         client, published = self.published()
         slug = published['tenant']['slug'] if isinstance(published.get('tenant'), dict) and 'slug' in published['tenant'] else 'acceptance-a'

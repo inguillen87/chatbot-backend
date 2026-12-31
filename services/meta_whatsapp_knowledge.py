@@ -80,6 +80,12 @@ def try_execute_meta_knowledge(turn, sink, question) -> bool:
     if zone:
         sink.emit_text(zone["message_body"][:4096])
         return True
+    # «Turno»: where to book, for a municipality that offers appointments.
+    from services.municipal_turnos import maybe_handle_turnos
+    appointments = maybe_handle_turnos(question, turn.owner_user)
+    if appointments:
+        sink.emit_text(appointments["message_body"][:4096])
+        return True
     session = turn.session_context
     result = maybe_handle_institutional_question(question, turn.owner_user, session)
     if not isinstance(result, dict) or not result.get("message_body"):
