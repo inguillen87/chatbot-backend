@@ -386,7 +386,7 @@ CHATBOC_TEMPLATE_FRIENDLY_NAMES = {
 OPERATIONAL_TEMPLATE_GROUPS = {
     "entry_and_navigation": {
         "label": "Entrada, opt-in y menus",
-        "purpose": "Dar bienvenida, capturar consentimiento y ordenar la conversacion sin salir de WhatsApp.",
+        "purpose": "Dar bienvenida, capturar consentimiento y ordenar la conversación sin salir de WhatsApp.",
         "items": [
             ("welcome_menu", "menu", "widget_and_whatsapp", ["show_main_menu", "route_vertical"]),
             ("opt_in", "consent", "whatsapp", ["capture_opt_in"]),
@@ -415,7 +415,7 @@ OPERATIONAL_TEMPLATE_GROUPS = {
     },
     "financial_services": {
         "label": "Servicios financieros transaccionales",
-        "purpose": "Resolver onboarding, KYC, creditos, cobranzas, pagos, firma y soporte dentro de WhatsApp con webviews seguros.",
+        "purpose": "Resolver onboarding, KYC, créditos, cobranzas, pagos, firma y soporte dentro de WhatsApp con webviews seguros.",
         "items": [
             ("finance_account_onboarding", "onboarding", "webview", ["start_account_opening"]),
             ("finance_kyc_review", "identity", "webview", ["continue_kyc"]),
@@ -433,7 +433,7 @@ OPERATIONAL_TEMPLATE_GROUPS = {
     },
     "education": {
         "label": "Colegios y familias",
-        "purpose": "Resolver cuotas, certificados, tramites familiares, turnos y avisos escolares.",
+        "purpose": "Resolver cuotas, certificados, trámites familiares, turnos y avisos escolares.",
         "items": [
             ("school_payment_due", "payment", "webview", ["pay_fee"]),
             ("school_tuition_due", "payment", "webview", ["pay_fee"]),
@@ -489,7 +489,7 @@ OPERATIONAL_TEMPLATE_GROUPS = {
     },
     "webviews": {
         "label": "Webviews seguros",
-        "purpose": "Resolver pagos, pedidos, tramites y soporte con pantallas firmadas y confirmacion server-to-server.",
+        "purpose": "Resolver pagos, pedidos, trámites y soporte con pantallas firmadas y confirmación server-to-server.",
         "items": [
             ("turnero_payment_webview", "payment", "webview", ["pay_securely"]),
             ("turnero_pyme_order_webview", "order", "webview", ["create_order"]),
@@ -2279,7 +2279,7 @@ def _template_blueprint_payload(
             "name": "welcome_menu",
             "category": "UTILITY",
             "language": "es",
-            "purpose": "Abrir una conversacion clara con menu inicial por vertical.",
+            "purpose": "Abrir una conversación clara con menú inicial por vertical.",
             "body": "Hola {{1}}, soy {{2}}. Te puedo ayudar con {{3}}. Elegi una opcion para continuar.",
             "variables": ["contact_name", "tenant_name", "main_capabilities"],
             "components": ["body", "quick_reply_or_list"],
@@ -2290,7 +2290,7 @@ def _template_blueprint_payload(
             "name": "case_created",
             "category": "UTILITY",
             "language": "es",
-            "purpose": "Confirmar reclamos, tickets o tramites con seguimiento publico.",
+            "purpose": "Confirmar reclamos, tickets o trámites con seguimiento público.",
             "body": "Tu caso {{1}} fue creado. Estado: {{2}}. Podes seguirlo aca: {{3}}",
             "variables": ["case_code", "status", "tracking_url"],
             "components": ["body", "cta_url"],
@@ -2355,7 +2355,7 @@ def _template_blueprint_payload(
                 "name": "pyme_payment_link",
                 "category": "UTILITY",
                 "language": "es",
-                "purpose": "Enviar link de pago desde una conversacion comercial ya iniciada.",
+                "purpose": "Enviar link de pago desde una conversación comercial ya iniciada.",
                 "body": "Hola {{1}}, tu link de pago de {{2}} esta disponible: {{3}}",
                 "variables": ["contact_name", "amount", "payment_url"],
                 "components": ["body", "cta_webview"],
@@ -2365,7 +2365,7 @@ def _template_blueprint_payload(
                 "name": "pyme_delivery_update",
                 "category": "UTILITY",
                 "language": "es",
-                "purpose": "Actualizar estado de envio o retiro con tracking.",
+                "purpose": "Actualizar estado de envío o retiro con tracking.",
                 "body": "Actualizacion del pedido {{1}}: {{2}}. Seguimiento: {{3}}",
                 "variables": ["order_code", "status", "tracking_url"],
                 "components": ["body", "cta_url"],
@@ -2375,7 +2375,7 @@ def _template_blueprint_payload(
                 "name": "pyme_quote_followup",
                 "category": "UTILITY",
                 "language": "es",
-                "purpose": "Continuar una cotizacion solicitada por el cliente.",
+                "purpose": "Continuar una cotización solicitada por el cliente.",
                 "body": "Tu cotizacion {{1}} ya esta preparada. Podes revisarla aca: {{2}}",
                 "variables": ["quote_code", "quote_url"],
                 "components": ["body", "cta_url"],
@@ -2385,7 +2385,7 @@ def _template_blueprint_payload(
                 "name": "pyme_catalog_invite",
                 "category": "UTILITY",
                 "language": "es",
-                "purpose": "Abrir catalogo desde WhatsApp sin pedir datos sensibles.",
+                "purpose": "Abrir catálogo desde WhatsApp sin pedir datos sensibles.",
                 "body": "Mira el catalogo actualizado de {{1}} aca: {{2}}",
                 "variables": ["tenant_name", "catalog_url"],
                 "components": ["body", "cta_url"],
@@ -2407,7 +2407,7 @@ def _template_blueprint_payload(
                 "name": "school_receipt_ready",
                 "category": "UTILITY",
                 "language": "es",
-                "purpose": "Enviar comprobante listo despues de confirmacion del gateway.",
+                "purpose": "Enviar comprobante listo después de confirmación del gateway.",
                 "body": "Comprobante {{1}} disponible para {{2}}. Descargalo aca: {{3}}",
                 "variables": ["receipt_code", "student_name", "receipt_url"],
                 "components": ["body", "cta_url"],
@@ -2427,7 +2427,7 @@ def _template_blueprint_payload(
                 "name": "school_family_case_created",
                 "category": "UTILITY",
                 "language": "es",
-                "purpose": "Confirmar tramite o consulta familiar con numero de caso.",
+                "purpose": "Confirmar trámite o consulta familiar con número de caso.",
                 "body": "Creamos el caso {{1}} para {{2}}. Estado: {{3}}",
                 "variables": ["case_code", "student_name", "status"],
                 "components": ["body"],
@@ -2449,7 +2449,7 @@ def _template_blueprint_payload(
                 "name": "gov_claim_created",
                 "category": "UTILITY",
                 "language": "es",
-                "purpose": "Confirmar reclamo municipal con codigo publico y seguimiento.",
+                "purpose": "Confirmar reclamo municipal con código público y seguimiento.",
                 "body": "Tu reclamo {{1}} fue registrado. Categoria: {{2}}. Seguimiento: {{3}}",
                 "variables": ["claim_code", "category", "tracking_url"],
                 "components": ["body", "cta_url"],
@@ -2489,7 +2489,7 @@ def _template_blueprint_payload(
                 "name": "gov_survey_invite",
                 "category": "UTILITY",
                 "language": "es",
-                "purpose": "Invitar a participacion ciudadana vinculada a servicio publico.",
+                "purpose": "Invitar a participación ciudadana vinculada a servicio público.",
                 "body": "{{1}} te invita a participar: {{2}}. Responde aca: {{3}}",
                 "variables": ["tenant_name", "survey_title", "survey_url"],
                 "components": ["body", "cta_url"],
@@ -2909,7 +2909,7 @@ def _webview_blueprint_payload(
         },
         {
             "id": "catalog_order_builder",
-            "label": "Catalogo y armado de pedido",
+            "label": "Catálogo y armado de pedido",
             "verticals": ["pyme"],
             "surface": "whatsapp_cta_webview",
             "template_ids": ["pyme_catalog_invite", "order_checkout"],
@@ -3180,7 +3180,7 @@ def _webview_blueprint_payload(
             "screens": [
                 {"id": "procedure_select", "title": "Trámite", "components": ["procedure_picker", "requirements"]},
                 {"id": "citizen_data", "title": "Datos", "components": ["identity_fields", "attachments", "address"]},
-                {"id": "case_created", "title": "Gestion creada", "components": ["case_number", "office_hours", "tracking_link"]},
+                {"id": "case_created", "title": "Gestión creada", "components": ["case_number", "office_hours", "tracking_link"]},
             ],
             "completion_event": "case_created_after_validation",
             "data_contract": ["procedure_slug", "citizen_profile", "attachments", "tenant_slug"],
@@ -3353,14 +3353,14 @@ def _flow_runtime_action_contract(flow: Mapping[str, Any], tenant: TenantProfile
             [
                 {
                     "id": "public_cart",
-                    "label": "Carrito publico del marketplace",
+                    "label": "Carrito público del marketplace",
                     "method": "GET",
                     "endpoint": "/api/pwa/public/cart",
                     "implementation_status": "ready",
                 },
                 {
                     "id": "public_checkout",
-                    "label": "Checkout publico seguro",
+                    "label": "Checkout público seguro",
                     "method": "POST",
                     "endpoint": "/api/checkout/crear-preferencia",
                     "implementation_status": "ready",
@@ -3405,7 +3405,7 @@ def _flow_runtime_action_contract(flow: Mapping[str, Any], tenant: TenantProfile
                 },
                 {
                     "id": "server_confirmation",
-                    "label": "Confirmacion server-to-server",
+                    "label": "Confirmación server-to-server",
                     "method": "POST",
                     "endpoint": "/api/v2/payments/status",
                     "implementation_status": "adapter_pending",
@@ -3749,7 +3749,7 @@ def _qa_playbook_payload(
         },
         {
             "id": "pyme_catalog_order_checkout",
-            "label": "Catalogo, pedido y checkout pyme",
+            "label": "Catálogo, pedido y checkout pyme",
             "verticals": ["pyme", "empresa"],
             "persona": "cliente",
             "entrypoint": "whatsapp",
@@ -3938,7 +3938,7 @@ def _qa_playbook_payload(
         "live_mode_guardrails": [
             "requiere TWILIO_AUTH_TOKEN real",
             "no envia outbound live: ejecuta inbound webhook controlado",
-            "usar QA_CHATBOC_DEMO_TO y QA_JUNIN_TO para seleccionar numeros",
+            "usar QA_CHATBOC_DEMO_TO y QA_JUNIN_TO para seleccionar números",
         ],
         "numbers": {
             "junin": "+17432643718",
@@ -4117,7 +4117,7 @@ def _finance_activation_plan_payload(
     launch_tracks = [
         launch_track(
             "finance_core_servicing",
-            "Atencion financiera y estado de cuenta",
+            "Atención financiera y estado de cuenta",
             ["account_statement_support"],
             ["finance_account_status", "finance_support_case"],
             "finance_account_servicing",
@@ -4125,7 +4125,7 @@ def _finance_activation_plan_payload(
         ),
         launch_track(
             "onboarding_kyc",
-            "Alta digital y verificacion KYC",
+            "Alta digital y verificación KYC",
             ["digital_account_opening"],
             ["finance_account_onboarding", "finance_kyc_review"],
             "finance_onboarding_kyc",
@@ -4153,7 +4153,7 @@ def _finance_activation_plan_payload(
         ),
         launch_track(
             "insurance_claims",
-            "Siniestros y documentacion",
+            "Siniestros y documentación",
             ["insurance_claim_documentation"],
             ["finance_insurance_claim", "finance_document_signature", "finance_support_case"],
             "finance_insurance_claim",
@@ -4222,12 +4222,12 @@ def _finance_activation_plan_payload(
             {
                 "id": "service_catalog",
                 "label": "Catálogo transaccional",
-                "prompt": "Productos, cuotas, tasas, creditos, remesas, seguros, certificados o comprobantes.",
+                "prompt": "Productos, cuotas, tasas, créditos, remesas, seguros, certificados o comprobantes.",
             },
             {
                 "id": "human_escalation",
                 "label": "Escalamiento humano",
-                "prompt": "Colas, SLA, horarios, mensajes offline y reglas de derivacion por riesgo.",
+                "prompt": "Colas, SLA, horarios, mensajes offline y reglas de derivación por riesgo.",
             },
         ],
         "frontend_contract": {
