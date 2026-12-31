@@ -16,6 +16,7 @@ from sqlalchemy import and_, or_
 from models import TenantProfile, User
 from models_memory import Contact
 from services.contact_intake import is_placeholder_email, normalize_email
+from utils.busqueda_sql import plano
 
 
 CONTRACT_VERSION = "crm.people.directory.v2"
@@ -302,11 +303,13 @@ def build_people_directory(
     people = _people_for_tenant(tenant)
     pii_granted = pii_requested and actor_has_explicit_pii_permission(actor)
     needle = q.casefold()
+    # A name is found however it was typed: «nunez» and «NÚÑEZ» both find «Núñez».
+    name_needle = plano(q)
     filtered = [
         person for person in people
         if (
             not needle
-            or needle in person.name.casefold()
+            or name_needle in plano(person.name)
             or (pii_granted and needle in " ".join((person.email, person.phone)).casefold())
         )
         and (marketing == "all" or person.marketing == (marketing == "true"))
