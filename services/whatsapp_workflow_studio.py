@@ -157,7 +157,7 @@ def build_workflow_studio_contract(
         "durable_control_plane_gate": durable_gate,
         "capabilities": {
             "draft": {
-                "label": "Borrador durable" if durable_ready else "Borrador efimero",
+                "label": "Borrador durable" if durable_ready else "Borrador efímero",
                 "available": True,
                 "status": "ready" if durable_ready else "request_only",
                 "persistent": durable_ready,
@@ -170,7 +170,7 @@ def build_workflow_studio_contract(
                 ),
             },
             "validate": {
-                "label": "Validacion determinista",
+                "label": "Validación determinista",
                 "available": True,
                 "status": "ready",
                 "endpoint": f"{base_endpoint}/validate",
@@ -178,7 +178,7 @@ def build_workflow_studio_contract(
                 "external_effects": False,
             },
             "simulate": {
-                "label": "Simulacion determinista",
+                "label": "Simulación determinista",
                 "available": True,
                 "status": "ready",
                 "endpoint": f"{base_endpoint}/simulate",
@@ -196,7 +196,7 @@ def build_workflow_studio_contract(
                 "detail_endpoint_template": f"{base_endpoint}/workflows/{{workflow_id}}",
             },
             "review": {
-                "label": "Revision independiente",
+                "label": "Revisión independiente",
                 "available": durable_ready,
                 "status": "ready" if durable_ready else "blocked",
                 "blocker": None if durable_ready else "workflow_publish_rollback_missing",
@@ -216,7 +216,7 @@ def build_workflow_studio_contract(
                 "blocker": "workflow_runtime_binding_missing",
             },
             "publish": {
-                "label": "Publicacion",
+                "label": "Publicación",
                 "available": durable_ready,
                 "status": "control_plane_only" if durable_ready else "blocked",
                 "blocker": None if durable_ready else "workflow_publish_rollback_missing",
@@ -360,7 +360,7 @@ def _normalized_text(
             _issue(
                 "string_too_long",
                 path,
-                f"El valor supera el maximo de {max_length} caracteres.",
+                f"El valor supera el máximo de {max_length} caracteres.",
             )
         )
         return normalized[:max_length]
@@ -528,7 +528,7 @@ def validate_workflow_draft(
                 _issue(
                     "draft_too_large",
                     "draft",
-                    f"El borrador supera el maximo de {MAX_DRAFT_BYTES} bytes.",
+                    f"El borrador supera el máximo de {MAX_DRAFT_BYTES} bytes.",
                 )
             )
 
@@ -542,7 +542,7 @@ def validate_workflow_draft(
             _issue(
                 "unsupported_schema_version",
                 "draft.schema_version",
-                f"La version soportada es {WORKFLOW_DRAFT_SCHEMA_VERSION}.",
+                f"La versión soportada es {WORKFLOW_DRAFT_SCHEMA_VERSION}.",
             )
         )
     name = _normalized_text(draft.get("name"), path="draft.name", blockers=blockers)
@@ -627,7 +627,7 @@ def validate_workflow_draft(
             _issue(
                 "too_many_steps",
                 "draft.steps",
-                f"El borrador supera el maximo de {MAX_STEPS} pasos.",
+                f"El borrador supera el máximo de {MAX_STEPS} pasos.",
             )
         )
 
@@ -854,7 +854,7 @@ def _normalize_event(event: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
             _issue(
                 "event_too_large",
                 "event",
-                f"El evento supera el maximo de {MAX_EVENT_BYTES} bytes.",
+                f"El evento supera el máximo de {MAX_EVENT_BYTES} bytes.",
             )
         )
     message_raw = event.get("message")

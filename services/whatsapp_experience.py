@@ -88,10 +88,10 @@ LOCAL_TWILIO_MANIFEST_PATH = Path(__file__).resolve().parents[1] / "scripts" / "
 _FALSEY_CONFIG_VALUES = {"0", "false", "no", "off"}
 FIXED_MENU_AUDIO_NAMESPACE_PATTERN = "whatsapp:menu:{tenant_slug}:{menu_id}:whatsapp:{variant}:v{menu_version}"
 FIXED_MENU_AUDIO_SCOPES = [
-    {"scope": "main_menu", "menu_id": "main-menu", "label": "Menu principal"},
-    {"scope": "claim_categories", "menu_id": "claim-categories", "label": "Categorias de reclamo"},
+    {"scope": "main_menu", "menu_id": "main-menu", "label": "Menú principal"},
+    {"scope": "claim_categories", "menu_id": "claim-categories", "label": "Categorías de reclamo"},
     {"scope": "survey_menu", "menu_id": "survey-menu", "label": "Encuestas y votaciones"},
-    {"scope": "catalog_menu", "menu_id": "catalog-menu", "label": "Catalogo y pedidos"},
+    {"scope": "catalog_menu", "menu_id": "catalog-menu", "label": "Catálogo y pedidos"},
     {"scope": "status_menu", "menu_id": "status-menu", "label": "Estado y seguimiento"},
 ]
 
@@ -2799,7 +2799,7 @@ def _webview_blueprint_payload(
         },
         {
             "id": "finance_credit_collection_signature",
-            "label": "Credito, cobranza, pago y firma",
+            "label": "Crédito, cobranza, pago y firma",
             "verticals": ["finanzas", "cooperativa", "mutual", "gobierno", "pyme", "colegio"],
             "surface": "whatsapp_cta_webview",
             "template_ids": [
@@ -2860,7 +2860,7 @@ def _webview_blueprint_payload(
         },
         {
             "id": "finance_insurance_claim",
-            "label": "Seguro, siniestro y documentacion",
+            "label": "Seguro, siniestro y documentación",
             "verticals": ["finanzas", "seguros", "mutual", "cooperativa", "gobierno"],
             "surface": "whatsapp_flow_or_signed_webview",
             "template_ids": ["finance_insurance_claim", "finance_document_signature", "finance_support_case"],
@@ -2878,7 +2878,7 @@ def _webview_blueprint_payload(
         },
         {
             "id": "finance_fee_financing_tax",
-            "label": "Financiacion de cuotas, tasas e impuestos",
+            "label": "Financiación de cuotas, tasas e impuestos",
             "verticals": ["gobierno", "colegio", "club", "consorcio", "finanzas"],
             "surface": "whatsapp_cta_webview",
             "template_ids": ["finance_fee_financing", "finance_tax_payment", "finance_document_signature"],
@@ -2896,7 +2896,7 @@ def _webview_blueprint_payload(
         },
         {
             "id": "survey_vote",
-            "label": "Encuesta o votacion publica",
+            "label": "Encuesta o votación pública",
             "verticals": ["gobierno", "pyme", "colegio"],
             "surface": "whatsapp_cta_webview",
             "template_ids": ["survey_invite", "gov_survey_invite"],
@@ -2940,7 +2940,7 @@ def _webview_blueprint_payload(
         },
         {
             "id": "government_procedure_intake",
-            "label": "Tramite municipal guiado",
+            "label": "Trámite municipal guiado",
             "verticals": ["gobierno"],
             "surface": "whatsapp_flow_or_signed_webview",
             "template_ids": ["gov_procedure_status", "turnero_government_procedure_webview"],
@@ -2966,7 +2966,7 @@ def _webview_blueprint_payload(
         },
         {
             "id": "appointment_reschedule",
-            "label": "Turno, confirmacion y reprogramacion",
+            "label": "Turno, confirmación y reprogramación",
             "verticals": ["gobierno", "colegio", "clinica"],
             "surface": "quick_reply_then_signed_webview",
             "template_ids": ["gov_turn_confirmation", "gov_turn_reminder", "school_admin_turn", "clinic_turn_reminder"],
@@ -3056,7 +3056,7 @@ def _webview_blueprint_payload(
             "screens": [
                 {"id": "consent", "title": "Consentimiento", "components": ["privacy_notice", "accept_terms", "start"]},
                 {"id": "identity", "title": "Identidad", "components": ["document_upload", "selfie_or_biometric_vendor", "contact_data"]},
-                {"id": "review", "title": "Revision", "components": ["risk_status", "manual_review_state", "crm_lead_link"]},
+                {"id": "review", "title": "Revisión", "components": ["risk_status", "manual_review_state", "crm_lead_link"]},
             ],
             "completion_event": "onboarding_submitted",
             "data_contract": ["operation_code", "contact_key", "consent_version", "identity_status"],
@@ -3066,7 +3066,7 @@ def _webview_blueprint_payload(
             "category": "TRANSACTIONAL",
             "endpoint_mode": "data_exchange",
             "screens": [
-                {"id": "operation_summary", "title": "Operacion", "components": ["amount", "concept", "installments", "terms"]},
+                {"id": "operation_summary", "title": "Operación", "components": ["amount", "concept", "installments", "terms"]},
                 {"id": "payment_or_plan", "title": "Pago", "components": ["secure_checkout", "payment_plan_request", "receipt_upload"]},
                 {"id": "signature", "title": "Firma", "components": ["document_preview", "signature_provider", "completion_receipt"]},
             ],
@@ -3091,7 +3091,7 @@ def _webview_blueprint_payload(
             "endpoint_mode": "data_exchange",
             "screens": [
                 {"id": "transfer_summary", "title": "Transferencia", "components": ["amount", "beneficiary_alias", "fees"]},
-                {"id": "validation", "title": "Validacion", "components": ["risk_status", "confirm_identity", "terms"]},
+                {"id": "validation", "title": "Validación", "components": ["risk_status", "confirm_identity", "terms"]},
                 {"id": "receipt", "title": "Comprobante", "components": ["status", "download_receipt", "support_case"]},
             ],
             "completion_event": "transfer_receipt_ready",
@@ -3103,7 +3103,7 @@ def _webview_blueprint_payload(
             "endpoint_mode": "data_exchange",
             "screens": [
                 {"id": "claim_type", "title": "Siniestro", "components": ["claim_picker", "policy_hint", "start"]},
-                {"id": "documents", "title": "Documentacion", "components": ["photo_upload", "pdf_upload", "voice_note"]},
+                {"id": "documents", "title": "Documentación", "components": ["photo_upload", "pdf_upload", "voice_note"]},
                 {"id": "tracking", "title": "Seguimiento", "components": ["claim_code", "timeline", "next_step"]},
             ],
             "completion_event": "insurance_claim_created",
@@ -3166,7 +3166,7 @@ def _webview_blueprint_payload(
             "category": "COMMERCE",
             "endpoint_mode": "data_exchange",
             "screens": [
-                {"id": "catalog", "title": "Catalogo", "components": ["search", "categories", "product_cards"]},
+                {"id": "catalog", "title": "Catálogo", "components": ["search", "categories", "product_cards"]},
                 {"id": "cart", "title": "Carrito", "components": ["quantity_stepper", "promo", "remove_item"]},
                 {"id": "checkout_handoff", "title": "Finalizar", "components": ["customer_data", "confirm_order"]},
             ],
@@ -3178,7 +3178,7 @@ def _webview_blueprint_payload(
             "category": "UTILITY",
             "endpoint_mode": "data_exchange",
             "screens": [
-                {"id": "procedure_select", "title": "Tramite", "components": ["procedure_picker", "requirements"]},
+                {"id": "procedure_select", "title": "Trámite", "components": ["procedure_picker", "requirements"]},
                 {"id": "citizen_data", "title": "Datos", "components": ["identity_fields", "attachments", "address"]},
                 {"id": "case_created", "title": "Gestion creada", "components": ["case_number", "office_hours", "tracking_link"]},
             ],
@@ -3379,7 +3379,7 @@ def _flow_runtime_action_contract(flow: Mapping[str, Any], tenant: TenantProfile
             [
                 {
                     "id": "public_survey",
-                    "label": "Responder encuesta o votacion",
+                    "label": "Responder encuesta o votación",
                     "method": "GET",
                     "endpoint_template": "/e/{survey_slug}",
                     "implementation_status": "ready",
@@ -3398,7 +3398,7 @@ def _flow_runtime_action_contract(flow: Mapping[str, Any], tenant: TenantProfile
             [
                 {
                     "id": "secure_finance_webview",
-                    "label": "Operacion financiera en webview",
+                    "label": "Operación financiera en webview",
                     "method": "GET",
                     "endpoint_template": "/finanzas/{tenant_slug}/{flow}/{operation_code}",
                     "implementation_status": "contract_ready",
@@ -3721,7 +3721,7 @@ def _qa_playbook_payload(
         },
         {
             "id": "gov_claim_location_to_tracking",
-            "label": "Reclamo municipal con ubicacion",
+            "label": "Reclamo municipal con ubicación",
             "verticals": ["gobierno", "municipio"],
             "persona": "vecino",
             "entrypoint": "whatsapp_location",
@@ -3779,7 +3779,7 @@ def _qa_playbook_payload(
         },
         {
             "id": "survey_vote_realtime",
-            "label": "Encuesta o votacion en vivo",
+            "label": "Encuesta o votación en vivo",
             "verticals": ["gobierno", "colegio", "pyme"],
             "persona": "participante",
             "entrypoint": "whatsapp_cta_webview",
@@ -3851,7 +3851,7 @@ def _qa_playbook_payload(
         },
         {
             "id": "finance_insurance_claim",
-            "label": "Seguro o siniestro con documentacion",
+            "label": "Seguro o siniestro con documentación",
             "verticals": ["finanzas", "seguros", "mutual", "cooperativa", "gobierno"],
             "persona": "asegurado",
             "entrypoint": "whatsapp_image_or_document",
@@ -3865,7 +3865,7 @@ def _qa_playbook_payload(
         },
         {
             "id": "finance_fee_financing_tax",
-            "label": "Financiacion de cuotas, tasas e impuestos",
+            "label": "Financiación de cuotas, tasas e impuestos",
             "verticals": ["gobierno", "colegio", "club", "consorcio", "finanzas"],
             "persona": "pagador",
             "entrypoint": "whatsapp_cta_webview",
@@ -4221,7 +4221,7 @@ def _finance_activation_plan_payload(
             },
             {
                 "id": "service_catalog",
-                "label": "Catalogo transaccional",
+                "label": "Catálogo transaccional",
                 "prompt": "Productos, cuotas, tasas, creditos, remesas, seguros, certificados o comprobantes.",
             },
             {
@@ -4328,7 +4328,7 @@ def _finance_transactional_payload(
         },
         {
             "id": "insurance_claim_documentation",
-            "label": "Seguro o siniestro con documentacion",
+            "label": "Seguro o siniestro con documentación",
             "segments": ["aseguradoras", "mutuales", "cooperativas", "gobiernos"],
             "templates": ["finance_insurance_claim", "finance_document_signature", "finance_support_case"],
             "webview_flow": "finance_insurance_claim",
@@ -4340,7 +4340,7 @@ def _finance_transactional_payload(
         },
         {
             "id": "fees_taxes_financing",
-            "label": "Financiacion de cuotas, tasas e impuestos",
+            "label": "Financiación de cuotas, tasas e impuestos",
             "segments": ["municipios", "colegios", "clubes", "consorcios", "finanzas"],
             "templates": ["finance_fee_financing", "finance_tax_payment", "finance_document_signature"],
             "webview_flow": "finance_fee_financing_tax",
@@ -4383,10 +4383,10 @@ def _finance_transactional_payload(
         "crm_operating_model": {
             "contract_version": "finance.crm_operating_model.v1",
             "queues": [
-                {"id": "identity_review", "label": "KYC y validacion manual", "sla_minutes": 240},
+                {"id": "identity_review", "label": "KYC y validación manual", "sla_minutes": 240},
                 {"id": "collections", "label": "Cobranzas y planes de pago", "sla_minutes": 120},
                 {"id": "payments", "label": "Pagos y comprobantes", "sla_minutes": 60},
-                {"id": "signature", "label": "Firma y documentacion", "sla_minutes": 180},
+                {"id": "signature", "label": "Firma y documentación", "sla_minutes": 180},
                 {"id": "support", "label": "Soporte financiero", "sla_minutes": 240},
             ],
             "required_events": [
@@ -5166,7 +5166,7 @@ def build_whatsapp_experience(
             },
             {
                 "id": "sender_number",
-                "label": "Numero WhatsApp configurado",
+                "label": "Número WhatsApp configurado",
                 "status": "done" if channel_configured else "required",
             },
             {
