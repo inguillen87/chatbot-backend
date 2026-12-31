@@ -41,6 +41,7 @@ from services.crm_people_directory import (
 from socket_service import emit_crm_contact_update, emit_crm_notification_update
 from utils.roles import canonical_role, is_authorized_superadmin_user
 from utils.tenant_admin_access import can_manage_tenant_control_plane
+from utils.busqueda_sql import contiene as contiene_sin_tildes
 
 crm_bp = Blueprint('crm_bp', __name__)
 
@@ -643,7 +644,7 @@ def list_legacy_clients(current_user):
         like = f"%{text_query}%"
         query = query.filter(
             or_(
-                User.name.ilike(like),
+                contiene_sin_tildes(User.name, text_query),
                 User.email.ilike(like),
                 User.telefono.ilike(like),
             )

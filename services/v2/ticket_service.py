@@ -28,6 +28,7 @@ from services.v2.sla_service import (
     is_ticket_overdue,
 )
 from services.v2.ticket_event_service import record_ticket_event
+from utils.busqueda_sql import contiene as contiene_sin_tildes
 
 _ALLOWED_STATUSES = {
     "nuevo",
@@ -496,8 +497,7 @@ def list_tickets(*, tenant, viewer: User | None, filters: dict[str, Any]) -> tup
 
     q = str(filters.get("q") or "").strip()
     if q:
-        like = f"%{q}%"
-        query = query.filter(or_(TenantTicket.descripcion.ilike(like), TenantTicket.categoria.ilike(like)))
+        query = query.filter(or_(contiene_sin_tildes(TenantTicket.descripcion, q), contiene_sin_tildes(TenantTicket.categoria, q)))
 
     all_items = query.order_by(TenantTicket.created_at.desc()).all()
 

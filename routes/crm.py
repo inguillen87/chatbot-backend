@@ -27,6 +27,7 @@ from services.tenant_ticket_scope import (
     tenant_unique_legacy_owner_id,
 )
 from utils.roles import is_authorized_superadmin_user
+from utils.busqueda_sql import contiene as contiene_sin_tildes
 
 
 crm_bp = Blueprint('crm', __name__, url_prefix='/crm')
@@ -208,7 +209,7 @@ def _obtener_clientes(
     if q:
         like = f"%{q}%"
         query = query.filter(
-            or_(User.name.ilike(like), User.email.ilike(like), User.telefono.ilike(like))
+            or_(contiene_sin_tildes(User.name, q), User.email.ilike(like), User.telefono.ilike(like))
         )
     if acepta_marketing is not None:
         val = acepta_marketing.lower() in {"1", "true", "t", "yes", "si"}

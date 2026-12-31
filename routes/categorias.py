@@ -11,6 +11,7 @@ from utils.permissions import require_role
 # frontend de administración utilizamos directamente ``CATEGORIAS_RECLAMO``
 # y capitalizamos cada entrada para una mejor presentación.
 from services.categorias_municipio import CATEGORIAS_RECLAMO
+from utils.busqueda_sql import contiene as contiene_sin_tildes
 
 categorias_bp = Blueprint('categorias', __name__, url_prefix='/categorias')
 
@@ -86,7 +87,7 @@ def obtener_categorias(current_user):
 
     search_term = (request.args.get("q") or "").strip().lower()
     if search_term:
-        query = query.filter(Categoria.nombre.ilike(f"%{search_term}%"))
+        query = query.filter(contiene_sin_tildes(Categoria.nombre, search_term))
 
     categorias = query.order_by(Categoria.nombre.asc()).all()
     serializadas = [_serialize_categoria(cat) for cat in categorias]
