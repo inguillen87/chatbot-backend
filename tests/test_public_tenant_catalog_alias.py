@@ -471,6 +471,41 @@ def test_market_catalog_contract_filters_promotions_and_price_range(client):
     assert payload["sort_options"][1]["id"] == "promo_first"
 
 
+def test_market_catalog_search_finds_products_however_the_accents_were_typed(client):
+    tenant = _seed_pyme_tenant_with_catalog()
+    owner_id = tenant.pyme_id
+    db.session.add_all(
+        [
+            CatalogoItem(user_id=owner_id, tenant_id=tenant.id, nombre="Café en grano", categoria="Almacén",
+                         precio="900", cantidad="5", disponible=True),
+            CatalogoItem(user_id=owner_id, tenant_id=tenant.id, nombre="Jabon liquido", categoria="Limpieza",
+                         precio="700", cantidad="5", disponible=True),
+            CatalogoItem(user_id=owner_id, tenant_id=tenant.id, nombre="Piñata", categoria="Cumpleaños",
+                         precio="500", cantidad="5", disponible=True),
+        ]
+    )
+    db.session.commit()
+
+    def nombres(texto):
+        resp = client.get(f"/api/market/{tenant.slug}/catalog", query_string={"contract": "marketplace", "q": texto})
+        assert resp.status_code == 200
+        hallados = sorted(product["nombre"] for product in resp.get_json()["products"])
+        # The plain lists that other screens read answer the same.
+        for ruta in (f"/api/market/{tenant.slug}/catalog", f"/api/public/tenants/{tenant.slug}/catalog"):
+            simple = client.get(ruta, query_string={"q": texto})
+            assert simple.status_code == 200, ruta
+            assert sorted(product["nombre"] for product in simple.get_json()) == hallados, ruta
+        return hallados
+
+    # Typed on a phone without accents, with them where the shop left them out, in capitals, by category.
+    assert nombres("cafe") == ["Café en grano"]
+    assert nombres("CAFÉ") == ["Café en grano"]
+    assert nombres("jabón líquido") == ["Jabon liquido"]
+    assert nombres("pinata") == ["Piñata"]
+    assert nombres("almacen") == ["Café en grano"]
+    assert nombres("yerba") == []
+
+
 def test_public_catalog_legacy_alias_without_api_prefix(client):
     _seed_pyme_tenant_with_catalog()
 

@@ -38,6 +38,7 @@ from services.notification_dispatcher import dispatch_order_update
 from utils.auth_helpers import auth_tenant_for_user, token_requerido
 from utils.permissions import require_role
 from utils.upload_limits import set_upload_request_limit
+from utils.busqueda_sql import plano
 from utils.roles import (
     ROLE_SUPERADMIN,
     ROLE_TENANT_ADMIN,
@@ -864,7 +865,7 @@ def public_catalog(slug: str):
         productos.append(prod)
 
     if search_text:
-        term = search_text.strip().lower()
+        term = plano(search_text.strip())
         if term:
             filtrados = []
             for prod in productos:
@@ -876,8 +877,8 @@ def public_catalog(slug: str):
                         prod.get("categoria"),
                         prod.get("promocion_info"),
                     )
-                ).lower()
-                if term in texto_busqueda:
+                )
+                if term in plano(texto_busqueda):
                     filtrados.append(prod)
             productos = filtrados
 

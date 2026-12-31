@@ -56,6 +56,7 @@ from routes.carrito import (
 )
 from database import db
 from utils.turnstile import TURNSTILE_TOKEN_HEADER
+from utils.busqueda_sql import plano as plano_sin_tildes
 
 
 pwa_public_bp = Blueprint("pwa_public", __name__, url_prefix="/api/pwa/public")
@@ -587,11 +588,12 @@ def public_catalog():
         productos.append(prod)
 
     if search_text:
-        term = search_text.strip().lower()
+        # «cafe» typed on a phone has to find «Café».
+        term = plano_sin_tildes(search_text.strip())
         if term:
             filtrados = []
             for prod in productos:
-                texto_busqueda = " ".join(
+                texto_busqueda = plano_sin_tildes(" ".join(
                     str(value or "")
                     for value in (
                         prod.get("nombre"),
@@ -599,7 +601,7 @@ def public_catalog():
                         prod.get("categoria"),
                         prod.get("promocion_info"),
                     )
-                ).lower()
+                ))
                 if term in texto_busqueda:
                     filtrados.append(prod)
             productos = filtrados

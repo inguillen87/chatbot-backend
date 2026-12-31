@@ -55,6 +55,7 @@ from services.tenant_resolver import (
     tenant_slug_lookup_candidates,
 )
 from services.user_merge import merge_anon_into_user
+from utils.busqueda_sql import plano as plano_sin_tildes
 
 public_tenant_bp = Blueprint('public_tenant_bp', __name__)
 
@@ -1483,11 +1484,12 @@ def get_catalog(slug):
         productos.append(prod)
 
     if search_text:
-        term = search_text.strip().lower()
+        # «cafe» typed on a phone has to find «Café».
+        term = plano_sin_tildes(search_text.strip())
         if term:
             filtrados = []
             for prod in productos:
-                texto_busqueda = " ".join(
+                texto_busqueda = plano_sin_tildes(" ".join(
                     str(value or "")
                     for value in (
                         prod.get("nombre"),
@@ -1495,7 +1497,7 @@ def get_catalog(slug):
                         prod.get("categoria"),
                         prod.get("promocion_info"),
                     )
-                ).lower()
+                ))
                 if term in texto_busqueda:
                     filtrados.append(prod)
             productos = filtrados
