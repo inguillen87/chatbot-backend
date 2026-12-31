@@ -3701,7 +3701,7 @@ def asignar_ticket(current_user: User, tipo: str, ticket_id: int):
             tipo,
         )
         return jsonify({
-            "error": "No se pudo guardar la asignacion del ticket.",
+            "error": "No se pudo guardar la asignación del ticket.",
             "detail": str(exc),
         }), 500
     ticket_json = serialize_ticket_to_json(ticket_obj, tipo)
@@ -5281,14 +5281,14 @@ def enviar_encuesta(current_user: User, tipo: str, ticket_id: int):
         return jsonify({"error": "Tipo de ticket no válido."}), 400
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
-        return jsonify({"error": "Falta la puntuacion."}), 400
+        return jsonify({"error": "Falta la puntuación."}), 400
     puntuacion = data.get('puntuacion')
     comentario = data.get('comentario')
     if puntuacion is None:
-        return jsonify({"error": "Falta la puntuacion."}), 400
+        return jsonify({"error": "Falta la puntuación."}), 400
     if comentario is not None and not isinstance(comentario, str):
         return jsonify({"error": "El comentario debe ser texto."}), 400
-    score_error = {"error": "La puntuacion debe ser un entero entre 0 y 10."}
+    score_error = {"error": "La puntuación debe ser un entero entre 0 y 10."}
     try:
         score = int(puntuacion)
     except (TypeError, ValueError, OverflowError):

@@ -519,7 +519,7 @@ class WidgetSettingsTests(unittest.TestCase):
 
         self.assertFalse(payload["ok"])
         self.assertEqual(payload["reason_code"], "demo_message_limit_reached")
-        self.assertEqual(payload["message"], "Llegaste al limite de mensajes gratis de esta demo.")
+        self.assertEqual(payload["message"], "Llegaste al límite de mensajes gratis de esta demo.")
         self.assertEqual(payload["request_id"], "req-demo-limit")
         self.assertEqual(payload["trial_usage"]["channel"], "chat")
         self.assertEqual(payload["trial_usage"]["limit"], 10)

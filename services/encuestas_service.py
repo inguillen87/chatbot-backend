@@ -3520,7 +3520,7 @@ def _prepare_non_destructive_question_updates(
                 status_code=409,
                 payload={
                     "reason_code": "survey_structure_locked",
-                    "detail": "La misma pregunta aparece mas de una vez en el payload.",
+                    "detail": "La misma pregunta aparece más de una vez en el payload.",
                     "encuesta_id": encuesta.id,
                 },
             )
@@ -3546,7 +3546,7 @@ def _prepare_non_destructive_question_updates(
                 status_code=409,
                 payload={
                     "reason_code": "survey_structure_locked",
-                    "detail": "El tipo de pregunta no puede cambiar despues de recibir respuestas.",
+                    "detail": "El tipo de pregunta no puede cambiar después de recibir respuestas.",
                     "encuesta_id": encuesta.id,
                     "pregunta_id": question_id,
                 },
@@ -3557,7 +3557,7 @@ def _prepare_non_destructive_question_updates(
                 status_code=409,
                 payload={
                     "reason_code": "survey_structure_locked",
-                    "detail": "El orden de la pregunta no puede cambiar despues de recibir respuestas.",
+                    "detail": "El orden de la pregunta no puede cambiar después de recibir respuestas.",
                     "encuesta_id": encuesta.id,
                     "pregunta_id": question_id,
                 },
@@ -3568,7 +3568,7 @@ def _prepare_non_destructive_question_updates(
                 status_code=409,
                 payload={
                     "reason_code": "survey_structure_locked",
-                    "detail": "La logica condicional no puede cambiar despues de recibir respuestas.",
+                    "detail": "La logica condicional no puede cambiar después de recibir respuestas.",
                     "encuesta_id": encuesta.id,
                     "pregunta_id": question_id,
                 },
@@ -3583,7 +3583,7 @@ def _prepare_non_destructive_question_updates(
                     status_code=409,
                     payload={
                         "reason_code": "survey_structure_locked",
-                        "detail": "No se pueden agregar o quitar opciones despues de recibir respuestas.",
+                        "detail": "No se pueden agregar o quitar opciones después de recibir respuestas.",
                         "encuesta_id": encuesta.id,
                         "pregunta_id": question_id,
                     },
@@ -3597,7 +3597,7 @@ def _prepare_non_destructive_question_updates(
                         status_code=409,
                         payload={
                             "reason_code": "survey_structure_locked",
-                            "detail": "La opcion no existe en la encuesta publicada.",
+                            "detail": "La opción no existe en la encuesta publicada.",
                             "encuesta_id": encuesta.id,
                             "pregunta_id": question_id,
                         },
@@ -3608,7 +3608,7 @@ def _prepare_non_destructive_question_updates(
                         status_code=409,
                         payload={
                             "reason_code": "survey_structure_locked",
-                            "detail": "La misma opcion aparece mas de una vez en el payload.",
+                            "detail": "La misma opción aparece más de una vez en el payload.",
                             "encuesta_id": encuesta.id,
                             "pregunta_id": question_id,
                         },
@@ -3620,7 +3620,7 @@ def _prepare_non_destructive_question_updates(
                         status_code=409,
                         payload={
                             "reason_code": "survey_structure_locked",
-                            "detail": "El orden de las opciones no puede cambiar despues de recibir respuestas.",
+                            "detail": "El orden de las opciones no puede cambiar después de recibir respuestas.",
                             "encuesta_id": encuesta.id,
                             "pregunta_id": question_id,
                             "opcion_id": option_id,
@@ -5729,7 +5729,7 @@ def _validate_required_identity(
                 "reason_code": "authentication_required",
                 "action_hint": "authenticate",
                 "required_identity": ["bearer"],
-                "message": "Inicia sesion para participar en esta votacion.",
+                "message": "Inicia sesión para participar en esta votación.",
             },
         )
 
@@ -5780,7 +5780,7 @@ def _validate_required_identity(
                 "reason_code": "identity_required",
                 "action_hint": "provide_identity",
                 "required_identity": list(requirements),
-                "message": f"Necesitamos {missing_label} para esta votacion.",
+                "message": f"Necesitamos {missing_label} para esta votación.",
             },
         )
 
@@ -5793,7 +5793,7 @@ def _validate_required_identity(
                 "reason_code": "identity_required",
                 "action_hint": "provide_identity",
                 "required_identity": ["user_id", "dni", "phone"],
-                "message": "Necesitamos DNI, telefono o usuario verificado para esta votacion.",
+                "message": "Necesitamos DNI, teléfono o usuario verificado para esta votación.",
             },
         )
 

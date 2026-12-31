@@ -5041,7 +5041,7 @@ def _customer_confirmation_from_resolved_draft(*, detected: int, matched: int, u
     return {
         "contract_version": "marketplace.customer_confirmation.v1",
         "status": "ready_for_customer_confirmation" if ready else "operator_review_required",
-        "status_label": "Listo para confirmar" if ready else "Revision del equipo necesaria",
+        "status_label": "Listo para confirmar" if ready else "Revisión del equipo necesaria",
         "headline": "Borrador listo para confirmar" if ready else "Solicitud lista para revision",
         "description": (
             "Los renglones detectados coinciden con el catalogo y el equipo puede confirmar stock y precio."

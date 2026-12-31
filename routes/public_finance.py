@@ -26,7 +26,7 @@ _FLOW_DEFINITIONS: dict[str, dict] = {
         "webview_flow_id": "finance_onboarding_kyc",
         "primary_label": "Iniciar alta segura",
         "support_label": "Pedir asistencia de alta",
-        "crm_queue": {"id": "identity_review", "label": "KYC y validacion manual", "sla_minutes": 240},
+        "crm_queue": {"id": "identity_review", "label": "KYC y validación manual", "sla_minutes": 240},
         "templates": ["finance_account_onboarding", "finance_kyc_review"],
         "success_events": ["identity_verified", "onboarding_submitted", "crm_lead_updated"],
         "analytics_events": ["finance_onboarding_started", "kyc_submitted", "manual_review_required"],
@@ -42,8 +42,8 @@ _FLOW_DEFINITIONS: dict[str, dict] = {
         ],
     },
     "operacion": {
-        "title": "Operacion segura",
-        "description": "Revisa una cobranza, pago, firma o credito asociado antes de confirmar.",
+        "title": "Operación segura",
+        "description": "Revisa una cobranza, pago, firma o crédito asociado antes de confirmar.",
         "webview_flow_id": "finance_credit_collection_signature",
         "primary_label": "Revisar y continuar",
         "support_label": "Consultar con un asesor",
@@ -106,7 +106,7 @@ _FLOW_DEFINITIONS: dict[str, dict] = {
     },
     "seguros": {
         "title": "Siniestro o cobertura",
-        "description": "Carga documentacion, fotos o comprobantes para seguimiento del caso.",
+        "description": "Carga documentación, fotos o comprobantes para seguimiento del caso.",
         "webview_flow_id": "finance_insurance_claim",
         "primary_label": "Continuar siniestro",
         "support_label": "Hablar con siniestros",
@@ -126,7 +126,7 @@ _FLOW_DEFINITIONS: dict[str, dict] = {
         ],
     },
     "financiacion": {
-        "title": "Financiacion o tasa",
+        "title": "Financiación o tasa",
         "description": "Revisa cuotas, tasas, impuestos, descuentos o planes de pago disponibles.",
         "webview_flow_id": "finance_fee_financing_tax",
         "primary_label": "Ver opciones de pago",
@@ -149,7 +149,7 @@ _FLOW_DEFINITIONS: dict[str, dict] = {
 }
 
 _DEFAULT_FLOW = {
-    "title": "Operacion financiera",
+    "title": "Operación financiera",
     "description": "Continua una gestion financiera segura.",
     "webview_flow_id": "finance_credit_collection_signature",
     "primary_label": "Continuar gestion segura",

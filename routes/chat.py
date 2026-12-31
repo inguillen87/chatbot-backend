@@ -1696,7 +1696,7 @@ def _demo_widget_runtime_response(
         if status == "esperando_agente_en_vivo":
             body = "Deje el caso en espera de secretaria. Un administrativo puede tomarlo desde el panel."
         elif ticket_id:
-            body = f"Listo, deje abierto el caso escolar #{ticket_number or ticket_id}. Podes sumar detalles o adjuntos."
+            body = f"Listo, deje abierto el caso escolar #{ticket_number or ticket_id}. Podés sumar detalles o adjuntos."
 
         live_chat_contract = (
             _build_demo_ticket_live_chat_contract(ticket, tenant)
@@ -2424,7 +2424,7 @@ def _build_trial_upgrade_contract(reason_code: str) -> Dict[str, object]:
         "lead_capture_fields": ["name", "phone_or_email", "message", "tenant_slug", "sector"],
         "cta": {
             "primary": {"id": "open_demo_form", "label": "Dejar mis datos", "action": "open_lead_capture"},
-            "secondary": {"id": "login", "label": "Iniciar sesion", "action": "login"},
+            "secondary": {"id": "login", "label": "Iniciar sesión", "action": "login"},
         },
         "message": "Para seguir usando la demo, dejanos tus datos y activamos una prueba guiada.",
     }
@@ -2479,7 +2479,7 @@ def _build_demo_limit_response(limite: int) -> Dict[str, object]:
         "request_id": request_id,
         "error": "demo_limit_reached",
         "reason_code": "demo_message_limit_reached",
-        "message": "Llegaste al limite de mensajes gratis de esta demo.",
+        "message": "Llegaste al límite de mensajes gratis de esta demo.",
         "trial_usage": {
             "channel": "chat",
             "limit": limite,
@@ -4077,7 +4077,7 @@ def _procesar_chat(
         from services.ticket_service import servicio_tickets
 
         if tipo_ticket not in {"municipio", "pyme"}:
-            return jsonify({"error": {"code": 400, "message": "Tipo de ticket invalido."}}), 400
+            return jsonify({"error": {"code": 400, "message": "Tipo de ticket inválido."}}), 400
 
         expected_room = build_ticket_room(tipo_ticket, ticket_id)
         request_payload = audio_live_payload if audio_live_payload is not None else _request_json_payload()
@@ -4260,7 +4260,7 @@ def _procesar_chat(
                         "ok": False,
                         "request_id": request_id,
                         "reason_code": reason_code,
-                        "message": "Llegaste al limite de mensajes gratis de esta demo." if public_trial_active else "Alcanzaste el limite de mensajes para usuarios invitados.",
+                        "message": "Llegaste al límite de mensajes gratis de esta demo." if public_trial_active else "Alcanzaste el limite de mensajes para usuarios invitados.",
                         "trial_usage": {
                             "channel": "chat",
                             "limit": max_messages,
@@ -5189,7 +5189,7 @@ def _procesar_chat(
             if limite is not None and owner_del_bot.preguntas_usadas >= limite:
                 request_id = request.headers.get("X-Request-Id") or getattr(g, "request_id", None) or uuid.uuid4().hex
                 g.request_id = request_id
-                message = f"El bot alcanzo el limite de preguntas de su plan ({limite})."
+                message = f"El bot alcanzo el límite de preguntas de su plan ({limite})."
                 limit_payload = {
                     "contract_version": "shared.usage_limit.v1",
                     "ok": False,

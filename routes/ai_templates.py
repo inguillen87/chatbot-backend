@@ -708,7 +708,7 @@ def generate_template_text_from_prompt(user):
 
     max_prompt_length = 2000
     if len(prompt_usuario) > max_prompt_length:
-        return jsonify({"error": f"El prompt excede la longitud maxima de {max_prompt_length} caracteres."}), 400
+        return jsonify({"error": f"El prompt excede la longitud máxima de {max_prompt_length} caracteres."}), 400
 
     try:
         current_app.logger.info(
@@ -733,7 +733,7 @@ def generate_template_text_from_prompt(user):
             getattr(user, "id", None),
             type(exc).__name__,
         )
-        return jsonify({"error": "Error interno al procesar la solicitud de generacion."}), 500
+        return jsonify({"error": "Error interno al procesar la solicitud de generación."}), 500
 
 
 @ai_templates_bp.route("/improve-template-text", methods=["POST"])
@@ -752,7 +752,7 @@ def improve_template_text(user):
 
     max_text_length = 4000
     if len(text_to_improve) > max_text_length:
-        return jsonify({"error": f"El texto a mejorar excede la longitud maxima de {max_text_length} caracteres."}), 400
+        return jsonify({"error": f"El texto a mejorar excede la longitud máxima de {max_text_length} caracteres."}), 400
 
     prompt_para_llm = (
         "Reescribe el siguiente texto para que sea mas claro, conciso y profesional, "

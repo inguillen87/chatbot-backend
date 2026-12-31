@@ -301,7 +301,7 @@ def build_checkout_experience_payload(
             "whatsapp_window_policy": "freeform_inside_24h_template_outside_window",
         },
         "steps": [
-            {"id": "collect_contact", "label": "Pedir contacto minimo", "owner": "agent", "required": True},
+            {"id": "collect_contact", "label": "Pedir contacto mínimo", "owner": "agent", "required": True},
             {"id": "confirm_cart", "label": "Confirmar carrito y total", "owner": "agent", "required": True},
             {"id": "create_order", "label": "Crear pedido interno", "owner": "backend", "required": True},
             {"id": "open_checkout", "label": "Abrir checkout seguro", "owner": "customer", "required": gateway_configured},

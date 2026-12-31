@@ -318,7 +318,7 @@ def test_serialize_unified_order_exposes_assisted_marketplace_upload_contract():
                 "mode": "order_note_upload",
                 "crm_state": "pending_operator_review",
                 "request_kind": "quote_request",
-                "request_kind_label": "pedido de cotizacion",
+                "request_kind_label": "pedido de cotización",
                 "document_profile": {
                     "primary_intent": "create_quote",
                     "catalog_matching": True,
@@ -351,7 +351,7 @@ def test_serialize_unified_order_exposes_assisted_marketplace_upload_contract():
                     "needs_operator_review": True,
                     "pipeline": [
                         {"id": "capture", "label": "Archivo o texto recibido", "status": "done"},
-                        {"id": "catalog_match", "label": "Cruce con catalogo", "status": "pending_review"},
+                        {"id": "catalog_match", "label": "Cruce con catálogo", "status": "pending_review"},
                     ],
                     "capabilities": [{"id": "handwritten_note_ocr", "label": "Notas manuscritas"}],
                 },
@@ -376,7 +376,7 @@ def test_serialize_unified_order_exposes_assisted_marketplace_upload_contract():
         assert serialized["items"][0]["price"] == 1200
         assert serialized["assisted_request"]["contract_version"] == "marketplace.assisted_request.v1"
         assert serialized["assisted_request"]["request_kind"] == "quote_request"
-        assert serialized["assisted_request"]["request_kind_label"] == "pedido de cotizacion"
+        assert serialized["assisted_request"]["request_kind_label"] == "pedido de cotización"
         assert serialized["assisted_request"]["document_profile"]["primary_intent"] == "create_quote"
         assert serialized["assisted_request"]["contact"]["phone"] == "+5492613168608"
         assert serialized["assisted_request"]["source"]["archivo_url"] == "https://cdn.test/pedido.jpg"
@@ -410,7 +410,7 @@ def test_serialize_unified_order_exposes_assisted_marketplace_upload_contract():
         assert review_card["contract_version"] == "marketplace.crm_review_card.v1"
         assert review_card["reference"] == "pedido:manual"
         assert review_card["request_kind"] == "quote_request"
-        assert review_card["request_kind_label"] == "pedido de cotizacion"
+        assert review_card["request_kind_label"] == "pedido de cotización"
         assert review_card["status"] == "needs_review"
         assert review_card["priority"] == "high"
         assert review_card["primary_intent"] == "create_quote"

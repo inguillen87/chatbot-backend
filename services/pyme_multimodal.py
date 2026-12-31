@@ -1296,20 +1296,20 @@ def _assisted_intake_experience(
             },
             {
                 "id": "ai_parse",
-                "label": "Lectura automatica",
+                "label": "Lectura automática",
                 "description": "La imagen o documento se transforma en renglones de pedido.",
                 "status": "warning" if extraction_error else ("done" if detected_count else "pending_review"),
             },
             {
                 "id": "catalog_match",
-                "label": "Cruce con catalogo",
-                "description": "Propone productos del catalogo, alternativas y faltantes.",
+                "label": "Cruce con catálogo",
+                "description": "Propone productos del catálogo, alternativas y faltantes.",
                 "status": "done" if matched_count else "pending_review",
             },
             {
                 "id": "crm_handoff",
                 "label": "Listo para el equipo",
-                "description": "El equipo recibe tareas, contexto y proximo paso sugerido.",
+                "description": "El equipo recibe tareas, contexto y próximo paso sugerido.",
                 "status": "pending_review" if needs_review else "ready",
             },
         ],
@@ -1347,7 +1347,7 @@ def _assisted_next_actions(
             "id": "complete_by_chat",
             "label": "Responder por canal",
             "type": "handoff",
-            "description": "Continuar por WhatsApp, widget, email o telefono.",
+            "description": "Continuar por WhatsApp, widget, email o teléfono.",
             "enabled": True,
         },
         {
@@ -1355,7 +1355,7 @@ def _assisted_next_actions(
             "label": "Abrir marketplace",
             "type": "link",
             "href": f"{tenant_path}/market" if tenant_path else "/market",
-            "description": "Mostrar catalogo para completar o reemplazar articulos.",
+            "description": "Mostrar catalogo para completar o reemplazar artículos.",
             "enabled": True,
         },
         {
@@ -1374,7 +1374,7 @@ def _assisted_next_actions(
                 "id": "review_unmatched_items",
                 "label": "Resolver faltantes",
                 "type": "crm_task",
-                "description": "Hay articulos que no quedaron asociados con seguridad al catalogo.",
+                "description": "Hay artículos que no quedaron asociados con seguridad al catálogo.",
                 "enabled": True,
             },
         )
@@ -1679,19 +1679,19 @@ def _persist_assisted_intake_request(
     }
     customer_message = (
         f"Recibimos tu {request_kind_label}. Detectamos {detected_count} renglon(es): "
-        f"{matched_count} asociado(s) al catalogo y {unmatched_count} para revisar."
+        f"{matched_count} asociado(s) al catálogo y {unmatched_count} para revisar."
     )
     customer_next_steps = [
         {
             "id": "operator_review",
-            "label": "Revision del equipo",
+            "label": "Revisión del equipo",
             "description": "Un operador valida faltantes, stock y precio antes de responder.",
             "status": "pending_review" if match_summary["needs_operator_review"] else "ready",
         },
         {
             "id": "reply",
             "label": "Respuesta por canal",
-            "description": "La respuesta puede continuar por WhatsApp, widget, email o telefono.",
+            "description": "La respuesta puede continuar por WhatsApp, widget, email o teléfono.",
             "status": "pending",
         },
     ]

@@ -1239,7 +1239,7 @@ class WhatsAppWebhookTestCase(unittest.TestCase):
         mock_bot.assert_not_called()
 
         sent_bodies = [str(call.kwargs.get("body") or "") for call in self.mock_twilio_create.call_args_list]
-        self.assertIn("Llegaste al limite de 2 mensajes de prueba", sent_bodies[-1])
+        self.assertIn("Llegaste al límite de 2 mensajes de prueba", sent_bodies[-1])
         self.assertIn("Si, quiero que me contacten", sent_bodies[-1])
         self.assertNotIn("Gobiernos y municipios", sent_bodies[-1])
 

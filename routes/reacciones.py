@@ -16,7 +16,7 @@ def agregar_reaccion(current_user: User):
         return jsonify({"error": "Datos incompletos"}), 400
     conv = Conversacion.query.get(conv_id)
     if not conv:
-        return jsonify({"error": "Conversacion inexistente"}), 404
+        return jsonify({"error": "Conversación inexistente"}), 404
     reaccion = Reaccion(conversacion_id=conv_id, user_id=current_user.id, emoji=emoji)
     db.session.add(reaccion)
     db.session.commit()
@@ -28,7 +28,7 @@ def agregar_reaccion(current_user: User):
 def obtener_reacciones(current_user: User, conv_id: int):
     conv = Conversacion.query.get(conv_id)
     if not conv:
-        return jsonify({"error": "Conversacion inexistente"}), 404
+        return jsonify({"error": "Conversación inexistente"}), 404
     counts: dict[str, int] = {}
     for r in conv.reacciones:
         counts[r.emoji] = counts.get(r.emoji, 0) + 1

@@ -56,7 +56,7 @@ def _parse_preferences_update(
             jsonify(
                 {
                     "reason_code": "invalid_json",
-                    "error": "El cuerpo JSON no es valido.",
+                    "error": "El cuerpo JSON no es válido.",
                 }
             ),
             400,
@@ -80,7 +80,7 @@ def _parse_preferences_update(
             jsonify(
                 {
                     "reason_code": "invalid_accessibility_preferences",
-                    "error": "Las preferencias de accesibilidad no son validas.",
+                    "error": "Las preferencias de accesibilidad no son válidas.",
                     "details": {
                         "unknown_fields": sorted(unknown),
                         "boolean_fields_required": sorted(invalid),

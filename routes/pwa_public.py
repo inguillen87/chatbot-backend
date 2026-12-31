@@ -74,7 +74,7 @@ def _handle_survey_tenant_scope_error(error: SurveyTenantScopeError):
             "retryable": False,
             "action_hint": "contact_tenant_administrator",
             "request_id": request_id,
-            "error": "La participacion ciudadana no esta disponible temporalmente.",
+            "error": "La participación ciudadana no está disponible temporalmente.",
         }
     )
     response.status_code = 503

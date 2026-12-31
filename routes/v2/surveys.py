@@ -515,8 +515,8 @@ def _survey_draft_conflict_response(draft_id: str, current: SurveyDraft | None):
         "reason_code": "draft_revision_conflict",
         "retryable": False,
         "action_hint": "reload_draft",
-        "message": "El borrador fue actualizado desde otra sesion.",
-        "error": {"code": 409, "message": "La revision del borrador esta desactualizada."},
+        "message": "El borrador fue actualizado desde otra sesión.",
+        "error": {"code": 409, "message": "La revisión del borrador esta desactualizada."},
         "draft_id": draft_id,
         "current_revision": current_revision,
     }
@@ -1223,7 +1223,7 @@ def _build_operational_next_steps(
     items = [
         {
             "id": "share_public_link",
-            "label": "Compartir enlace publico",
+            "label": "Compartir enlace público",
             "href": links["share_url"],
             "priority": 1,
         },
@@ -1258,7 +1258,7 @@ def _build_operational_next_steps(
         items.append(
             {
                 "id": "enable_live_results",
-                "label": "Activar publicacion de resultados",
+                "label": "Activar publicación de resultados",
                 "priority": 3,
             }
         )
@@ -1266,7 +1266,7 @@ def _build_operational_next_steps(
         items.append(
             {
                 "id": "promote_survey",
-                "label": "Reforzar difusion",
+                "label": "Reforzar difusión",
                 "href": links["share_url"],
                 "priority": 5,
             }
@@ -2823,7 +2823,7 @@ def issue_survey_eligibility_grant_v2(
                 "reason_code": "survey_eligibility_issue_payload_invalid",
                 "retryable": False,
                 "action_hint": "send_opaque_subject_review_and_optional_expiry",
-                "message": "La emision solo admite referencias opacas y vencimiento.",
+                "message": "La emisión solo admite referencias opacas y vencimiento.",
             },
             400,
         )
@@ -3314,7 +3314,7 @@ def _safe_public_survey_response_ack(
             "instrument_revision": getattr(respuesta, "instrument_revision", None),
             "warning": {
                 "reason_code": "survey_response_ack_enrichment_failed",
-                "message": "La respuesta fue guardada; algunos enlaces no estan disponibles temporalmente.",
+                "message": "La respuesta fue guardada; algunos enlaces no están disponibles temporalmente.",
             },
         }
         from services.survey_governance import response_governance_contract
@@ -3634,7 +3634,7 @@ def survey_live_results_v2(token: str):
             "preferred_visualization": "live_vote_dashboard",
             "supports": ["cards", "bars", "timeline", "heatmap", "map_pulses"],
             "polling_interval_ms": 8000,
-            "empty_state": "Todavia no hay respuestas para mostrar.",
+            "empty_state": "Todavía no hay respuestas para mostrar.",
         },
     )
     _attach_live_results_contract(

@@ -402,7 +402,7 @@ def _catalog_rows_sample(rows: list[dict], warnings: list | None = None) -> list
 def _catalog_suggested_actions(quality_summary: dict, image_summary: dict) -> list[dict]:
     actions = []
     if quality_summary.get("without_image"):
-        actions.append({"id": "complete_images", "label": "Completar imagenes", "reason_code": "missing_images"})
+        actions.append({"id": "complete_images", "label": "Completar imágenes", "reason_code": "missing_images"})
     if quality_summary.get("without_price"):
         actions.append({"id": "review_prices", "label": "Revisar precios", "reason_code": "missing_prices"})
     if quality_summary.get("without_stock"):
@@ -769,7 +769,7 @@ def create_import_session(current_user):
         upload.errors = [
             {
                 "code": "catalog_extraction_failed",
-                "message": "No se pudo extraer el catalogo. Revisa el formato e intenta nuevamente.",
+                "message": "No se pudo extraer el catálogo. Revisa el formato e intenta nuevamente.",
             }
         ]
         db.session.commit()
@@ -930,7 +930,7 @@ def commit_import_session(current_user, upload_id):
         response = jsonify(
             {
                 "codigo": "catalog_storage_ack_required",
-                "mensaje": "El archivo aun no tiene confirmacion de almacenamiento durable en R2.",
+                "mensaje": "El archivo aun no tiene confirmación de almacenamiento durable en R2.",
                 "upload_id": upload.id,
                 "ingestion_assurance": previous_assurance,
             }
@@ -942,7 +942,7 @@ def commit_import_session(current_user, upload_id):
         response = jsonify(
             {
                 "codigo": "catalog_upload_not_ready",
-                "mensaje": "La importacion todavia no esta lista para confirmar.",
+                "mensaje": "La importación todavía no está lista para confirmar.",
                 "upload_id": upload.id,
                 "ingestion_assurance": previous_assurance,
             }
@@ -1216,14 +1216,14 @@ def commit_import_session(current_user, upload_id):
         upload.errors = [
             {
                 "code": provider_reason,
-                "message": "La preparacion o verificacion no pudo completarse. El catalogo anterior se conserva.",
+                "message": "La preparación o verificación no pudo completarse. El catálogo anterior se conserva.",
             }
         ]
         db.session.commit()
         response = jsonify(
             {
                 "codigo": provider_reason,
-                "mensaje": "No se publico el catalogo. El catalogo anterior se conserva sin cambios.",
+                "mensaje": "No se publico el catálogo. El catálogo anterior se conserva sin cambios.",
                 "upload_id": upload.id,
                 "ingestion_assurance": assurance,
                 "previous_catalog_preserved": True,

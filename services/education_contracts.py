@@ -256,7 +256,7 @@ def education_case_taxonomy() -> list[dict[str, Any]]:
         },
         {
             "key": "tecnologia",
-            "label": "Tecnologia",
+            "label": "Tecnología",
             "description": "Campus virtual, accesos, dispositivos, plataformas y soporte técnico.",
             "sensitivity_level": "normal",
             "queue": "tecnologia",
@@ -584,7 +584,7 @@ def build_education_admin_menu(tenant: Any = None) -> dict[str, Any]:
         ],
         "profile_fields": [
             {"id": "vertical", "label": "Vertical", "value": "educacion", "editable": False},
-            {"id": "subvertical", "label": "Tipo de institucion", "value": getattr(tenant, "subvertical", None) or "colegio"},
+            {"id": "subvertical", "label": "Tipo de institución", "value": getattr(tenant, "subvertical", None) or "colegio"},
             {"id": "institution_type", "label": "Gestion", "value": education_institution_type(tenant)},
             {"id": "modules", "label": "Modulos activos", "value": education_module_ids(tenant)},
         ],

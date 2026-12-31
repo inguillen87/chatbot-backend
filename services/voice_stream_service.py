@@ -978,7 +978,7 @@ class VoiceStreamService:
 
         cost_text = "bonificado" if free_shipping else f"{estimate} pesos aprox"
         return (
-            f"El envio esta estimado en {km} kilometros. "
+            f"El envio está estimado en {km} kilometros. "
             f"Costo: {cost_text}. Demora aproximada: {eta_min} a {eta_max} minutos. "
             "Lo tomo como estimacion hasta confirmar el pedido."
         )
@@ -1057,7 +1057,7 @@ class VoiceStreamService:
             db.session.commit()
 
         return (
-            f"Listo {nombre}. Deje tu solicitud registrada para el equipo comercial con el codigo {ticket.id}. "
+            f"Listo {nombre}. Deje tu solicitud registrada para el equipo comercial con el código {ticket.id}. "
             "Te van a contactar por WhatsApp o email para armar la propuesta."
         )
 
@@ -1087,7 +1087,7 @@ class VoiceStreamService:
             },
             "payment_status": "intent_registered",
         }
-        description = f"Intencion de pago escolar: {concepto}"
+        description = f"Intención de pago escolar: {concepto}"
         if args.get("alumno"):
             description += f" - Alumno: {args.get('alumno')}"
         ticket = TenantTicket(
@@ -1136,7 +1136,7 @@ class VoiceStreamService:
                 send_whatsapp_message(
                     phone,
                     (
-                        f"Registramos tu intencion de pago por {concepto}. "
+                        f"Registramos tu intención de pago por {concepto}. "
                         f"Link de pago del colegio: {payment_url}"
                     ),
                     from_number=self._resolve_whatsapp_sender(),
@@ -1149,11 +1149,11 @@ class VoiceStreamService:
 
         if payment_url:
             return (
-                f"Deje registrada la intencion de pago #{ticket.id} por {concepto}. "
+                f"Deje registrada la intención de pago #{ticket.id} por {concepto}. "
                 "Te envio el link de pago por WhatsApp. El pago queda confirmado solo cuando impacte el comprobante."
             )
         return (
-            f"Deje registrada la intencion de pago #{ticket.id} por {concepto}. "
+            f"Deje registrada la intención de pago #{ticket.id} por {concepto}. "
             "El colegio va a continuar el cobro desde el panel."
         )
 

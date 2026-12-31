@@ -202,7 +202,7 @@ def _build_description(
         preview = "; ".join(_row_label(row) for row in rows[:8] if _row_label(row))
         if preview:
             parts.append(f"Detectado: {preview}")
-    parts.append(f"Resumen IA: {matched_count} item(s) de catalogo, {unmatched_count} item(s) para revisar.")
+    parts.append(f"Resumen IA: {matched_count} item(s) de catálogo, {unmatched_count} item(s) para revisar.")
     return "\n".join(parts).strip()
 
 

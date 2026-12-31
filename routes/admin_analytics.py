@@ -54,7 +54,7 @@ _HEATMAP_CATEGORY_COLORS = [
 
 _WHATSAPP_FUNNEL_STAGES: list[tuple[str, str]] = [
     ("whatsapp_portal_menu_opened", "Portal abierto"),
-    ("whatsapp_catalog_viewed", "Catalogo visto"),
+    ("whatsapp_catalog_viewed", "Catálogo visto"),
     ("whatsapp_cart_started", "Carrito iniciado"),
     ("whatsapp_checkout_previewed", "Checkout revisado"),
     ("whatsapp_checkout_session_created", "Sesion de pago creada"),
@@ -556,7 +556,7 @@ def _build_heatmap_quality_contract(
         "bbox_applied": list(bbox) if bbox else None,
         "can_render_heatmap": visible_points > 0,
         "empty_state_action": {
-            "label": "Pedir ubicacion al vecino",
+            "label": "Pedir ubicación al vecino",
             "reason": "Los mapas premium dependen de coordenadas reales capturadas por WhatsApp, widget o geocodificacion.",
             "route": "/perfil?tab=tickets",
         },

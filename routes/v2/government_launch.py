@@ -284,7 +284,7 @@ def government_mesa_unica_apply_v2(current_user, tenant_slug: str):
 
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
-        return _error("invalid_json", "El cuerpo JSON no es valido.", 400)
+        return _error("invalid_json", "El cuerpo JSON no es válido.", 400)
     if set(payload) != {"launch_digest"}:
         return _error(
             "invalid_launch_payload",
@@ -421,7 +421,7 @@ def government_jurisdiction_review_v2(current_user, tenant_slug: str):
     if not isinstance(payload, dict):
         return _jurisdiction_route_error(
             "jurisdiction_review_payload_invalid",
-            "El cuerpo JSON no es valido.",
+            "El cuerpo JSON no es válido.",
             400,
             next_action="send_exact_review_payload",
         )

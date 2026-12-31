@@ -1602,7 +1602,7 @@ def list_municipal_posts():
                 "offset": offset,
                 "filters": {},
                 "reason_code": "invalid_municipio_id",
-                "message": "El identificador del municipio es invalido.",
+                "message": "El identificador del municipio es inválido.",
             }
         ), 200
     month_param = request.args.get("month")

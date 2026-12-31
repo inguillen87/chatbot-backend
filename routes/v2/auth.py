@@ -59,7 +59,7 @@ def refresh_v2():
         or payload.get("demo_mode")
     ):
         return jsonify({
-            "error": "Esta sesion debe renovarse con su proveedor de identidad.",
+            "error": "Esta sesión debe renovarse con su proveedor de identidad.",
             "reason_code": "provider_resync_required",
         }), 401
 

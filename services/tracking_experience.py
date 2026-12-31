@@ -570,7 +570,7 @@ def _claim_support_contract(
         else "El equipo responde desde el CRM del tenant"
     )
     channel_binding_label = "Canal interno del ticket"
-    polling_label = f"Actualizacion cada {int(polling_interval_ms / 1000)}s"
+    polling_label = f"Actualización cada {int(polling_interval_ms / 1000)}s"
     has_customer_activity = bool(queue_state["has_pending_customer_message"])
     crm_writebacks = [
         "public_comment_created",
@@ -584,7 +584,7 @@ def _claim_support_contract(
         "live_chat": live_chat,
         "availability": {
             "state": "online" if available else "offline_accepting_messages",
-            "label": "Atencion en vivo disponible" if available else "Mesa de ayuda offline",
+            "label": "Atención en vivo disponible" if available else "Mesa de ayuda offline",
             "description": (
                 "Un agente puede ver este mensaje en tiempo real."
                 if available
@@ -606,7 +606,7 @@ def _claim_support_contract(
             },
             "schedule": {
                 "id": "view_live_chat_schedule",
-                "label": "Ver horario de atencion",
+                "label": "Ver horario de atención",
                 "schedule_label": schedule_label,
                 "timezone": live_chat.get("timezone"),
             },

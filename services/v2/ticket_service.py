@@ -265,7 +265,7 @@ def _assisted_marketplace_fields(extra: dict[str, Any], attachments: list[dict[s
             {
                 "id": "reply",
                 "label": "Responder desde el panel",
-                "description": "Guardar una respuesta publica en la conversacion del ticket.",
+                "description": "Guardar una respuesta publica en la conversación del ticket.",
                 "enabled": True,
             }
         )

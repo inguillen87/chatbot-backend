@@ -10869,7 +10869,7 @@ def _get_encuestas_menu(context: dict, page: int = 1) -> dict:
     if has_more_surveys:
         paging_options.append(
             {
-                "texto": "Ver mas encuestas",
+                "texto": "Ver más encuestas",
                 "action_id": f"mostrar_menu_encuestas::{safe_page + 1}",
             }
         )

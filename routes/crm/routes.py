@@ -65,7 +65,7 @@ CRM_MODULE_PERMISSIONS = [
     {
         "module": "campaigns",
         "label": "Campanas y mensajes 24h",
-        "description": "Validacion de audiencia, registro de envios y auditoria de frecuencia por contacto.",
+        "description": "Validación de audiencia, registro de envios y auditoría de frecuencia por contacto.",
         "permissions": ["crm_campaigns_read", "crm_campaigns_send", "crm_campaigns_audit"],
         "recommended_roles": ["supervisor", "manager"],
     },
@@ -128,7 +128,7 @@ def _crm_access_error(reason_code: str, action_hint: str, status_code: int = 403
         "request_id": request_id,
         "error": {
             "code": status_code,
-            "message": "No tenes permisos para operar este CRM.",
+            "message": "No tenés permisos para operar este CRM.",
         },
     })
     response.headers["X-Request-Id"] = request_id
@@ -150,7 +150,7 @@ def _crm_people_error(reason_code: str, action_hint: str, status_code: int = 400
         "action_hint": action_hint,
         "retryable": False,
         "request_id": request_id,
-        "error": {"code": status_code, "message": "La solicitud del directorio CRM no es valida."},
+        "error": {"code": status_code, "message": "La solicitud del directorio CRM no es válida."},
     })
     response.headers["X-Request-Id"] = request_id
     return response, status_code

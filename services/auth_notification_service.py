@@ -171,7 +171,7 @@ def send_access_link_email(user: User, token: str, *, organization: str, minutes
         "Abri este enlace para elegir tu contrasena:",
         url,
         "",
-        f"El enlace sirve una sola vez y vence en {minutes} minutos. Despues entras con este correo y la contrasena que elijas.",
+        f"El enlace sirve una sola vez y vence en {minutes} minutos. Después entras con este correo y la contraseña que elijas.",
         "Si no esperabas este mensaje, ignoralo.",
         "",
         "Chatboc",

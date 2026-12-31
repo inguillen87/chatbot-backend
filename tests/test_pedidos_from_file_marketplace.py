@@ -730,7 +730,7 @@ def test_marketplace_order_note_upload_persists_kind_and_contact(client, init_da
     assert response.status_code == 201
     payload = response.get_json()
     assert payload["request_kind"] == "quote_request"
-    assert payload["request_kind_label"] == "pedido de cotizacion"
+    assert payload["request_kind_label"] == "pedido de cotización"
     assert payload["contact"] == {
         "name": "Marcelo",
         "phone": "+5492613168608",
@@ -1086,7 +1086,7 @@ def test_marketplace_text_without_document_type_infers_quote_request(client, ini
     assert response.status_code == 201
     payload = response.get_json()
     assert payload["request_kind"] == "quote_request"
-    assert payload["request_kind_label"] == "pedido de cotizacion"
+    assert payload["request_kind_label"] == "pedido de cotización"
     assert payload["document_profile"]["catalog_matching"] is True
     assert payload["document_profile"]["classification"]["method"] == "heuristic"
     assert "presupuesto" in payload["document_profile"]["classification"]["matched_terms"]

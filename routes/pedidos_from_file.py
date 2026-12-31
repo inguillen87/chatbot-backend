@@ -131,7 +131,7 @@ _REQUEST_KIND_CONFIG = {
         ),
     },
     "quote_request": {
-        "label": "pedido de cotizacion",
+        "label": "pedido de cotización",
         "crm_type": "nota_de_pedido",
         "primary_intent": "create_quote",
         "catalog_matching": True,
@@ -163,7 +163,7 @@ _REQUEST_KIND_CONFIG = {
         ),
     },
     "certificate": {
-        "label": "certificado o tramite",
+        "label": "certificado o trámite",
         "crm_type": "solicitud_desde_archivo",
         "primary_intent": "certificate_or_procedure_review",
         "catalog_matching": False,
@@ -890,7 +890,7 @@ def _build_customer_next_steps(
         steps.append(
             {
                 "id": "catalog_draft",
-                "label": "Borrador con catalogo",
+                "label": "Borrador con catálogo",
                 "description": f"{matched_count} renglon(es) ya quedaron vinculados a productos disponibles.",
                 "status": "done",
             }
@@ -899,21 +899,21 @@ def _build_customer_next_steps(
         if is_service_request:
             review_step = {
                 "id": "municipal_triage",
-                "label": "Derivacion municipal",
-                "description": "El equipo valida categoria, direccion, urgencia y area responsable antes de responder.",
+                "label": "Derivación municipal",
+                "description": "El equipo valida categoría, dirección, urgencia y área responsable antes de responder.",
                 "status": "pending",
             }
         elif is_document_review:
             review_step = {
                 "id": "document_review",
-                "label": "Revision documental",
-                "description": "Un operador valida datos, periodo, cuenta, tramite o comprobante antes de responder.",
+                "label": "Revisión documental",
+                "description": "Un operador valida datos, periodo, cuenta, trámite o comprobante antes de responder.",
                 "status": "pending",
             }
         else:
             review_step = {
                 "id": "human_review",
-                "label": "Revision del equipo",
+                "label": "Revisión del equipo",
                 "description": "Un operador revisa faltantes, lectura del archivo, stock, precio o datos de entrega.",
                 "status": "pending",
             }
@@ -956,18 +956,18 @@ def _build_intake_experience(
     if catalog_matching:
         analysis_step = {
             "id": "catalog_match",
-            "label": "Cruce con catalogo",
+            "label": "Cruce con catálogo",
             "description": "Productos compatibles, alternativas y renglones pendientes para revisar.",
             "status": "done" if matched_count else "pending_review",
         }
-        handoff_description = "Pedido o cotizacion queda listo para confirmar stock, precio y proximo paso."
+        handoff_description = "Pedido o cotización queda listo para confirmar stock, precio y próximo paso."
         recommended_next_action = "revisar_y_responder" if needs_review else "confirmar_stock_precio_y_enviar"
         title = "Pedido asistido por foto, papel o texto"
     elif is_service_request:
         analysis_step = {
             "id": "municipal_triage",
-            "label": "Clasificacion municipal",
-            "description": "Categoria, direccion, referencia y urgencia quedan preparados para derivacion.",
+            "label": "Clasificación municipal",
+            "description": "Categoría, dirección, referencia y urgencia quedan preparados para derivación.",
             "status": "done" if detected_count else "pending_review",
         }
         handoff_description = "Reclamo o solicitud queda listo para validar area, ubicacion y respuesta al vecino."
@@ -976,8 +976,8 @@ def _build_intake_experience(
     else:
         analysis_step = {
             "id": "document_review",
-            "label": "Revision documental",
-            "description": "Datos utiles del comprobante, boleta o certificado quedan preparados para revisar.",
+            "label": "Revisión documental",
+            "description": "Datos útiles del comprobante, boleta o certificado quedan preparados para revisar.",
             "status": "done" if detected_count else "pending_review",
         }
         handoff_description = "Documento queda listo para validar datos y responder el proximo paso."
@@ -993,7 +993,7 @@ def _build_intake_experience(
         },
         {
             "id": "ai_parse",
-            "label": "Lectura automatica",
+            "label": "Lectura automática",
             "description": "Archivo o texto convertido a datos ordenados para revisar.",
             "status": "warning" if extraction_error else ("done" if detected_count else "pending_review"),
         },
@@ -1024,22 +1024,22 @@ def _build_intake_experience(
 
     contextual_capability = {
         "id": "catalog_candidate_matching",
-        "label": "Candidatos de catalogo",
-        "description": "Propone articulos similares cuando no hay match exacto.",
+        "label": "Candidatos de catálogo",
+        "description": "Propone artículos similares cuando no hay match exacto.",
         "status": "enabled" if catalog_matching else "available_for_catalogs",
     }
     if is_service_request:
         contextual_capability = {
             "id": "municipal_triage",
-            "label": "Derivacion municipal",
-            "description": "Ordena categoria, ubicacion, urgencia y area responsable para el equipo.",
+            "label": "Derivación municipal",
+            "description": "Ordena categoría, ubicación, urgencia y área responsable para el equipo.",
             "status": "enabled",
         }
     elif is_document_review:
         contextual_capability = {
             "id": "document_data_extraction",
             "label": "Lectura documental",
-            "description": "Extrae concepto, cuenta, periodo, vencimiento, titular o datos del tramite.",
+            "description": "Extrae concepto, cuenta, periodo, vencimiento, titular o datos del trámite.",
             "status": "enabled",
         }
 
@@ -1054,7 +1054,7 @@ def _build_intake_experience(
         "render_as": "anonymous_assisted_marketplace_intake",
         "title": title,
         "summary": (
-            f"Chatboc recibio tu {request_kind_label}, separa datos utiles y lo deja listo "
+            f"Chatboc recibió tu {request_kind_label}, separa datos útiles y lo deja listo "
             "para que el equipo responda sin exigir registro previo."
         ),
         "anonymous_intake": True,
@@ -1073,13 +1073,13 @@ def _build_intake_experience(
             {
                 "id": "crm_operator_pack",
                 "label": "Resumen para el equipo",
-                "description": "Incluye resumen, faltantes, proximo paso y canales de contacto.",
+                "description": "Incluye resumen, faltantes, próximo paso y canales de contacto.",
                 "status": "enabled",
             },
             {
                 "id": "omnichannel_reply",
                 "label": "Respuesta omnicanal",
-                "description": "Continuidad por WhatsApp, chat, email o telefono.",
+                "description": "Continuidad por WhatsApp, chat, email o teléfono.",
                 "status": "enabled",
             },
         ],
@@ -1337,7 +1337,7 @@ def _coerce_positive_quantity(value: object) -> tuple[int, Optional[str]]:
     else:
         match = re.search(r"\d+(?:[\.,]\d+)?", str(value))
         if not match:
-            return 1, f"Cantidad no numerica: {value}"
+            return 1, f"Cantidad no numérica: {value}"
         parsed = int(float(match.group(0).replace(",", ".")))
     if parsed <= 0:
         return 1, f"Cantidad no positiva: {value}"
@@ -1563,7 +1563,7 @@ def _build_public_follow_up(
                     "label": "Continuar por WhatsApp",
                     "type": "link",
                     "href": whatsapp_url,
-                    "description": "Abri WhatsApp con el numero de reclamo y PIN preparados.",
+                    "description": "Abri WhatsApp con el número de reclamo y PIN preparados.",
                 },
             ],
         }
@@ -1785,7 +1785,7 @@ def _materialize_municipal_claim_from_handoff(
         municipio_ticket_id=ticket.id,
         comentario=(
             "Solicitud creada automaticamente desde marketplace asistido. "
-            f"Referencia intake pc-{pedido.id}. La lectura sugirio categoria '{categoria}'"
+            f"Referencia intake pc-{pedido.id}. La lectura sugirio categoría '{categoria}'"
             + (f" y direccion '{direccion}'." if direccion else ".")
         ),
         user_id=actor_id or municipio_id,
@@ -2030,7 +2030,7 @@ def _build_next_actions(
             "label": "Ver pedido armado",
             "type": "link",
             "href": f"{tenant_path}/cart" if tenant_path else "/cart",
-            "description": "Continua con los productos que quedaron asociados al catalogo.",
+            "description": "Continua con los productos que quedaron asociados al catálogo.",
             "enabled": matched_count > 0 and catalog_matching,
         },
         {
@@ -2534,7 +2534,7 @@ def pedidos_desde_archivo():
         )
     elif is_service_request:
         customer_message = (
-            f"Recibimos tu {request_kind_label}. La solicitud quedo cargada para validar direccion, categoria, "
+            f"Recibimos tu {request_kind_label}. La solicitud quedo cargada para validar dirección, categoría, "
             "urgencia y area responsable."
         )
         if unmatched_count:
@@ -2544,24 +2544,24 @@ def pedidos_desde_archivo():
             )
     elif is_document_review:
         customer_message = (
-            f"Recibimos tu {request_kind_label}. Ya separamos los datos utiles y el equipo puede validar "
+            f"Recibimos tu {request_kind_label}. Ya separamos los datos útiles y el equipo puede validar "
             "el documento o tramite."
         )
         if unmatched_count:
             customer_message = (
-                f"Recibimos tu {request_kind_label} con {unmatched_count} dato(s) para revision. "
+                f"Recibimos tu {request_kind_label} con {unmatched_count} dato(s) para revisión. "
                 "El equipo valida la informacion y te responde el proximo paso."
             )
     elif matched_count and unmatched_count:
         customer_message = (
-            f"Recibimos tu {request_kind_label}: encontramos {matched_count} articulo(s) del catalogo y "
+            f"Recibimos tu {request_kind_label}: encontramos {matched_count} articulo(s) del catálogo y "
             f"{unmatched_count} renglon(es) quedan para revision del equipo."
         )
     elif matched_count:
-        customer_message = f"Recibimos tu {request_kind_label} y armamos un borrador con {matched_count} articulo(s) del catalogo."
+        customer_message = f"Recibimos tu {request_kind_label} y armamos un borrador con {matched_count} articulo(s) del catálogo."
     elif unmatched_count:
         customer_message = (
-            f"Recibimos tu {request_kind_label}. No pudimos asociar articulos al catalogo automaticamente, "
+            f"Recibimos tu {request_kind_label}. No pudimos asociar artículos al catálogo automáticamente, "
             "pero el equipo la tiene lista para revisar y responder."
         )
     else:
