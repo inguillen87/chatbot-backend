@@ -447,7 +447,7 @@ OPERATIONAL_TEMPLATE_GROUPS = {
     },
     "government": {
         "label": "Gobiernos y municipios",
-        "purpose": "Registrar reclamos, turnos, tasas, documentos, comunicados y participacion ciudadana.",
+        "purpose": "Registrar reclamos, turnos, tasas, documentos, comunicados y participación ciudadana.",
         "items": [
             ("gov_claim_created", "claim", "webview", ["track_claim"]),
             ("gov_claim_sla", "claim", "whatsapp", ["confirm_claim", "edit_claim", "cancel_claim"]),
@@ -2324,7 +2324,7 @@ def _template_blueprint_payload(
             "body": "{{1}} te invita a responder: {{2}}. Participa aca: {{3}}",
             "variables": ["tenant_name", "survey_title", "survey_url"],
             "components": ["body", "cta_url"],
-            "policy_note": "Usar MARKETING si la encuesta no esta vinculada a una relacion de servicio.",
+            "policy_note": "Usar MARKETING si la encuesta no está vinculada a una relación de servicio.",
         },
         {
             "id": "human_handoff",
@@ -2621,13 +2621,13 @@ def _template_blueprint_payload(
             },
             "commerce_catalog": {
                 "recommended_for": ["catalogos_pyme", "pedidos_recurrentes", "combos", "promociones"],
-                "use_when": "hay catalogo con stock, imagenes y precios suficientes",
+                "use_when": "hay catálogo con stock, imágenes y precios suficientes",
                 "backend_contract": "sincronizar CatalogoItem, carrito y analytics de funnel",
             },
             "signed_webviews": {
                 "recommended_for": ["pagos", "checkout", "seguimiento_reclamo", "documentos", "formularios_largos"],
                 "use_when": "se requiere UX rica, pago seguro o datos sensibles",
-                "backend_contract": "URL firmada con tenant, ticket/pedido, expiracion y confirmacion server-to-server",
+                "backend_contract": "URL firmada con tenant, ticket/pedido, expiración y confirmación server-to-server",
             },
             "argentina_payments_note": "Mantener checkout/webview propio hasta confirmar disponibilidad de pagos nativos de WhatsApp para el pais y cuenta.",
         },
@@ -4033,7 +4033,7 @@ def _finance_activation_plan_payload(
             "Webviews firmados y Meta Flows",
             len(flow_ids) >= 6,
             owner="chatboc_engineering",
-            action="Publicar webviews transaccionales con sesion firmada y data exchange.",
+            action="Publicar webviews transaccionales con sesión firmada y data exchange.",
         ),
         capability(
             "secure_checkout_or_payment_gateway",
@@ -4047,7 +4047,7 @@ def _finance_activation_plan_payload(
             "Proveedor de identidad/KYC",
             has_kyc_provider,
             owner="tenant_admin",
-            action="Definir proveedor KYC o modo de revision manual auditada.",
+            action="Definir proveedor KYC o modo de revisión manual auditada.",
         ),
         capability(
             "document_signature_provider",

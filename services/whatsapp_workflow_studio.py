@@ -103,7 +103,7 @@ def _publication_blockers(
                 _issue(
                     "workflow_publish_rollback_missing",
                     "publication",
-                    "Publicar y volver a una version anterior permanecen deshabilitados.",
+                    "Publicar y volver a una versión anterior permanecen deshabilitados.",
                 ),
             ]
         )
@@ -121,7 +121,7 @@ def _publication_blockers(
             _issue(
                 "broadcast_reply_binding_missing",
                 "trigger.broadcast_id",
-                "La asociacion runtime entre una respuesta de broadcast y un workflow aun no esta implementada.",
+                "La asociación runtime entre una respuesta de broadcast y un workflow aún no está implementada.",
             )
         )
     return blockers
@@ -164,7 +164,7 @@ def build_workflow_studio_contract(
                 "endpoint": f"{base_endpoint}/drafts" if durable_ready else None,
                 "revision_endpoint_template": f"{base_endpoint}/workflows/{{workflow_id}}/drafts",
                 "description": (
-                    "Cada guardado agrega una revision inmutable por tenant."
+                    "Cada guardado agrega una revisión inmutable por tenant."
                     if durable_ready
                     else "El borrador viaja en cada request y no se guarda."
                 ),
@@ -309,7 +309,7 @@ def build_workflow_studio_contract(
             "description": (
                 "Guarda, revisa y versiona flujos por tenant sin conectarlos al runtime."
                 if durable_ready
-                else "Valida y simula flujos por tenant antes de habilitar persistencia o publicacion."
+                else "Valida y simula flujos por tenant antes de habilitar persistencia o publicación."
             ),
             "status_label": "Plano de control durable" if durable_ready else "Prepublicacion segura",
             "blockers_title": "Bloqueos reales para publicar",
@@ -395,7 +395,7 @@ def _unknown_field_blockers(
         _issue(
             "unknown_fields_not_allowed",
             path,
-            "El contrato es estricto; los campos desconocidos bloquean la operacion.",
+            "El contrato es estricto; los campos desconocidos bloquean la operación.",
             details={
                 "fields": unknown,
                 "total": len(unknown_all),
@@ -490,7 +490,7 @@ def _graph_blockers(
             _issue(
                 "workflow_cycle_not_allowed",
                 "draft.steps",
-                "La primera version del simulador exige un grafo aciclico.",
+                "La primera versión del simulador exige un grafo acíclico.",
                 details={"step_ids": cycle_path},
             )
         )
@@ -603,7 +603,7 @@ def validate_workflow_draft(
             _issue(
                 "broadcast_reply_simulation_only",
                 "draft.trigger.broadcast_id",
-                "La asociacion se puede simular, pero el runtime aun no la ejecuta.",
+                "La asociación se puede simular, pero el runtime aún no la ejecuta.",
                 severity="warning",
             )
         )
@@ -674,7 +674,7 @@ def validate_workflow_draft(
             condition_raw = step_raw.get("condition")
             if not isinstance(condition_raw, Mapping):
                 blockers.append(
-                    _issue("invalid_condition", f"{path}.condition", "Se requiere una condicion JSON.")
+                    _issue("invalid_condition", f"{path}.condition", "Se requiere una condición JSON.")
                 )
                 condition_raw = {}
             else:
@@ -702,7 +702,7 @@ def validate_workflow_draft(
                     _issue(
                         "unsupported_condition_field",
                         f"{path}.condition.field",
-                        "El campo no esta habilitado para simulacion.",
+                        "El campo no está habilitado para simulación.",
                     )
                 )
             if operator and operator not in _SUPPORTED_OPERATORS:
