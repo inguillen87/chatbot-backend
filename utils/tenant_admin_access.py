@@ -11,6 +11,7 @@ from __future__ import annotations
 from models import Role, TenantProfile, User, UserRole
 from utils.roles import (
     PERM_MANAGE_CATALOG,
+    ROLE_EMPLEADO,
     ROLE_TENANT_ADMIN,
     canonical_role,
     has_permission,
@@ -123,6 +124,28 @@ def can_manage_tenant_control_plane(
     if canonical_role(getattr(user, "rol", None)) == ROLE_TENANT_ADMIN:
         return True
     return _has_scoped_tenant_admin_role(user, tenant)
+
+
+def can_attend_tenant_desk(
+    user: User | None,
+    tenant: TenantProfile | None,
+    *,
+    require_active: bool = True,
+) -> bool:
+    """Authorize day-to-day desk work: seeing who comes today, cancelling a booking.
+
+    Broader than the control plane on purpose: the person at the counter is
+    rarely an administrator. It grants nothing over configuration, and only
+    to staff of exactly this organization.
+    """
+
+    if can_manage_tenant_control_plane(user, tenant, require_active=require_active):
+        return True
+    if user is None or tenant is None:
+        return False
+    if require_active and getattr(tenant, "is_active", True) is not True:
+        return False
+    return _belongs_to_tenant(user, tenant) and canonical_role(getattr(user, "rol", None)) == ROLE_EMPLEADO
 
 
 def can_manage_tenant_catalog(

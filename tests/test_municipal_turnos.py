@@ -183,6 +183,23 @@ def test_an_agenda_with_people_booked_cannot_be_removed(office):
     assert mt.save(office, {'agendas': []}, now=NOW) == {'agendas': [], 'closed': []} and 'appointments' not in office.configuracion
 
 
+def test_the_desk_is_for_the_staff_of_that_organization_and_nobody_else(office):
+    from utils.tenant_admin_access import can_attend_tenant_desk, can_manage_tenant_control_plane
+    people = {}
+    for label, role, tenant_id in (('empleado', 'empleado', office.id), ('vecino', 'usuario', office.id), ('ajeno', 'empleado', None)):
+        person = User(name='Synthetic ' + label, email='turnos-' + label + '@example.invalid', rol=role, tipo_chat='municipio', tenant_id=tenant_id,
+                      tenant_slug=office.slug if tenant_id else None)
+        person.set_password('synthetic-appointments-only')
+        db.session.add(person); people[label] = person
+    db.session.commit()
+    assert can_attend_tenant_desk(people['empleado'], office) and not can_manage_tenant_control_plane(people['empleado'], office)
+    assert not can_attend_tenant_desk(people['vecino'], office) and not can_attend_tenant_desk(people['ajeno'], office)
+    assert not can_attend_tenant_desk(None, office) and not can_attend_tenant_desk(people['empleado'], None)
+    office.is_active = False
+    assert not can_attend_tenant_desk(people['empleado'], office)
+    office.is_active = True
+
+
 def test_without_a_real_secret_nothing_is_booked(office, app, monkeypatch):
     monkeypatch.setitem(app.config, 'SECRET_KEY', mt._DEVELOPMENT_SECRET)
     with pytest.raises(ContentError) as refused:
