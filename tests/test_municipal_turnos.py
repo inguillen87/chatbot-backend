@@ -78,6 +78,21 @@ def office(client, app, monkeypatch):
     return tenant
 
 
+def test_a_shop_that_offers_appointments_answers_turno_with_its_own_link(client):
+    """Not only municipalities: any organization that loads agendas answers, through its owner."""
+    owner = User(name='Synthetic shop', email='turnos-shop@example.invalid', rol='admin', tipo_chat='pyme')
+    owner.set_password('synthetic-appointments-only')
+    db.session.add(owner); db.session.flush()
+    tenant = TenantProfile(slug='turnos-shop', nombre='Synthetic shop', tipo='pyme', pyme_id=owner.id, is_active=True)
+    db.session.add(tenant); db.session.commit()
+    assert mt.maybe_handle_turnos('turno', owner) is None
+    mt.save(tenant, {'agendas': [{'name': 'Corte de pelo', 'days': [1, 2, 3, 4, 5], 'start': '10:00', 'end': '18:00'}]}); db.session.commit()
+    answer = mt.maybe_handle_turnos('Quiero sacar un turno', owner)
+    assert answer['fuente'] == 'appointments'
+    assert answer['message_body'].splitlines()[1:3] == ['Podés sacar turno para: Corte de pelo.', 'Elegí día y horario acá: https://www.chatboc.ar/t/turnos-shop/turnos']
+    assert mt.maybe_handle_turnos('tengo turno mañana, ¿puedo cambiarlo?', owner) is None
+
+
 def _code(error):
     return (error.value.code, error.value.status)
 
