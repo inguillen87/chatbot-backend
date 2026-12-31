@@ -1584,12 +1584,12 @@ def _catalog_promotions_ops_contract(owner: User | None, tenant: TenantProfile) 
         "recommended_quick_actions": [
             {
                 "id": "cart_percent",
-                "label": "Descuento por compra minima",
+                "label": "Descuento por compra mínima",
                 "tipo_promocion": "TOTAL_CARRITO_DESCUENTO_PORCENTAJE",
             },
             {
                 "id": "category_percent",
-                "label": "Descuento por categoria",
+                "label": "Descuento por categoría",
                 "tipo_promocion": "PORCENTAJE_CATEGORIA",
             },
             {
@@ -1683,7 +1683,7 @@ def _catalog_marketplace_readiness(
         blockers.append(
             {
                 "id": "empty_catalog",
-                "label": "Catalogo sin productos",
+                "label": "Catálogo sin productos",
                 "severity": "blocker",
                 "next_action": "Cargar productos o importar un Excel antes de publicar el marketplace.",
             }
@@ -1713,7 +1713,7 @@ def _catalog_marketplace_readiness(
                 "id": "missing_images",
                 "label": f"{total - with_image} productos sin imagen",
                 "severity": "warning",
-                "next_action": "Agregar fotos para mejorar conversion en marketplace y WhatsApp.",
+                "next_action": "Agregar fotos para mejorar conversión en marketplace y WhatsApp.",
             }
         )
     if total and with_price < total:
@@ -1747,7 +1747,7 @@ def _catalog_marketplace_readiness(
         warnings.append(
             {
                 "id": "missing_pdf_catalog",
-                "label": "Catalogo PDF no publicado",
+                "label": "Catálogo PDF no publicado",
                 "severity": "info",
                 "next_action": "Publicar PDF solo si el tenant necesita descarga tradicional.",
             }
@@ -3389,7 +3389,7 @@ def auto_assign_ticket(current_user, slug, ticket_type: str, ticket_id: int):
             'contract_version': 'shared.error.v1',
             'status_code': 403,
             'reason_code': 'ticket_assignment_forbidden',
-            'message': 'La asignacion a otro operador requiere supervision o la capacidad tickets.assign',
+            'message': 'La asignación a otro operador requiere supervisión o la capacidad tickets.assign',
             'action_hint': 'request_supervisor_assignment',
         }), 403
 
@@ -4844,7 +4844,7 @@ def _assisted_order_inventory_validation(metadata: dict, tenant: TenantProfile) 
             blocking_reasons.append(
                 {
                     "code": "catalog_item_unresolved",
-                    "message": "El renglon no esta vinculado a un producto vigente del catalogo.",
+                    "message": "El renglón no está vinculado a un producto vigente del catálogo.",
                     "line_id": line_id,
                     "source_name": source_name,
                 }
@@ -4886,7 +4886,7 @@ def _assisted_order_inventory_validation(metadata: dict, tenant: TenantProfile) 
             blocking_reasons.append(
                 {
                     "code": "catalog_item_not_found",
-                    "message": "El producto ya no existe o no pertenece al catalogo del tenant.",
+                    "message": "El producto ya no existe o no pertenece al catálogo del tenant.",
                     **group,
                 }
             )
@@ -5015,8 +5015,8 @@ def _customer_confirmation_from_resolved_draft(*, detected: int, matched: int, u
         blocking_reasons.append(
             {
                 "id": "items_need_review",
-                "label": "Hay articulos para revisar",
-                "description": "Algunos renglones siguen sin asociarse al catalogo.",
+                "label": "Hay artículos para revisar",
+                "description": "Algunos renglones siguen sin asociarse al catálogo.",
             }
         )
     if not has_contact:
@@ -5024,14 +5024,14 @@ def _customer_confirmation_from_resolved_draft(*, detected: int, matched: int, u
             {
                 "id": "missing_contact",
                 "label": "Falta contacto",
-                "description": "Hace falta WhatsApp, email o telefono antes de confirmar.",
+                "description": "Hace falta WhatsApp, email o teléfono antes de confirmar.",
             }
         )
     if needs_review and not blocking_reasons:
         blocking_reasons.append(
             {
                 "id": "operator_review_required",
-                "label": "Requiere validacion",
+                "label": "Requiere validación",
                 "description": "Confirma stock, precio y datos antes de avanzar.",
             }
         )
@@ -5077,7 +5077,7 @@ def _apply_assisted_catalog_resolutions(record, tenant: TenantProfile, resolutio
         return None, (
             {
                 "error": "unsupported_order_type",
-                "message": "La resolucion de catalogo solo aplica a solicitudes asistidas.",
+                "message": "La resolución de catálogo solo aplica a solicitudes asistidas.",
             },
             400,
         )
@@ -5116,14 +5116,14 @@ def _apply_assisted_catalog_resolutions(record, tenant: TenantProfile, resolutio
     resolution_errors = []
     for resolution in resolutions:
         if not isinstance(resolution, dict):
-            resolution_errors.append({"code": "invalid_resolution", "message": "Cada resolucion debe ser un objeto."})
+            resolution_errors.append({"code": "invalid_resolution", "message": "Cada resolución debe ser un objeto."})
             continue
         item = _resolve_catalog_item_for_tenant(tenant, resolution.get("catalog_item_id") or resolution.get("catalogo_item_id"))
         if not item:
             resolution_errors.append(
                 {
                     "code": "catalog_item_not_found",
-                    "message": "El producto indicado no pertenece al catalogo del tenant.",
+                    "message": "El producto indicado no pertenece al catálogo del tenant.",
                     "catalog_item_id": resolution.get("catalog_item_id") or resolution.get("catalogo_item_id"),
                 }
             )
@@ -5170,7 +5170,7 @@ def _apply_assisted_catalog_resolutions(record, tenant: TenantProfile, resolutio
         return None, (
             {
                 "error": "catalog_resolution_failed",
-                "message": "No se pudo resolver ningun renglon con los datos enviados.",
+                "message": "No se pudo resolver ningún renglón con los datos enviados.",
                 "errors": resolution_errors,
             },
             422,
