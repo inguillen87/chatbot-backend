@@ -61,7 +61,7 @@ INTEGRATION_FEATURES: dict[str, dict[str, str]] = {
         "action": "connect_whatsapp_sender",
     },
     "whatsapp_sender_management": {
-        "label": "Gestion de sender y plantillas",
+        "label": "Gestión de sender y plantillas",
         "capability": "whatsapp_business_platform",
         "admin_route": "/integracion",
         "action": "manage_whatsapp_sender",
@@ -79,7 +79,7 @@ INTEGRATION_FEATURES: dict[str, dict[str, str]] = {
         "action": "configure_payment_gateway",
     },
     "catalog_management": {
-        "label": "Catalogo y pedidos conversacionales",
+        "label": "Catálogo y pedidos conversacionales",
         "capability": "market.catalog.write",
         "admin_route": "/catalogo",
         "action": "publish_catalog",
