@@ -1266,7 +1266,7 @@ def _answer(event, context, *, audio_text=None):
     if zone_text:
         # «Recolección Centro»: only where the organization loaded its zones. Without them nothing changes.
         return zone_text, clear_source_scope(context), None, ()
-    turnos_text = __import__("services.municipal_turnos", fromlist=["answer_text"]).answer_text(tenant, question)  # no import line either
+    turnos_text = __import__("services.municipal_turnos", fromlist=["answer_text"]).answer_text(tenant, question, whatsapp=True)  # no import line either
     if turnos_text:
         # «Turno»: the link to book, only where the organization offers appointments.
         return turnos_text, clear_source_scope(context), None, ()

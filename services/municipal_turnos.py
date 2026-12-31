@@ -39,6 +39,7 @@ UI = {
     'staff_cancel_note': 'Al cancelar desde acá no se le avisa a la persona: no guardamos su teléfono.',
     'add_calendar': 'Agregar a mi calendario', 'copy_code': 'Copiar el código', 'code_copied': 'Código copiado.', 'searching': 'Buscando turnos…',
     'slots_failed': 'No pudimos leer los turnos disponibles.', 'retry': 'Reintentar', 'saving': 'Guardando…', 'cancelling': 'Cancelando…', 'at': 'a las',
+    'share_whatsapp': 'Enviar por WhatsApp',
     'chat_title': 'Turnos.', 'chat_for': 'Podés sacar turno para: {names}.', 'chat_link': 'Elegí día y horario acá: {link}', 'menu': 'Para ver el menú, escribí MENÚ.',
 }
 
@@ -317,13 +318,16 @@ def asked(question):
     return isinstance(question, str) and len(question) <= 40 and _plain(question) in _ASKS
 
 
-def public_link(tenant):
-    """Where the person books: the organization's public appointments page."""
+def public_link(tenant, *, whatsapp=False):
+    """Where the person books: the organization's public appointments page.
+
+    A link handed on WhatsApp says so (`?via=wa`), only so the organization can count how many bookings began there.
+    """
     from flask import current_app
     base = str(current_app.config.get('PUBLIC_FRONTEND_URL') or current_app.config.get('FRONTEND_URL') or '').split(',')[0].strip().rstrip('/')
     if not base.startswith('https://'):
         base = 'https://www.chatboc.ar'
-    return f'{base}/t/{tenant.slug}/turnos'
+    return f'{base}/t/{tenant.slug}/turnos' + ('?via=wa' if whatsapp else '')
 
 
 def describe(agendas, link):
@@ -333,19 +337,34 @@ def describe(agendas, link):
     return '\n'.join([UI['chat_title'], UI['chat_for'].format(names=listed), UI['chat_link'].format(link=link), UI['menu']])
 
 
-def answer_text(tenant, question):
+def answer_text(tenant, question, *, whatsapp=False):
     """The reply to «turno» for an organization with agendas, or None so the message keeps its usual path."""
     if not asked(question):
         return None
     agendas = read(tenant)['agendas']
-    return describe(agendas, public_link(tenant)) if agendas else None
+    return describe(agendas, public_link(tenant, whatsapp=whatsapp)) if agendas else None
 
 
-def maybe_handle_turnos(question, owner):
+def staff_month(tenant, *, now=None):
+    """This month's bookings for the panel: how many were made, how many of those began on WhatsApp, how many were cancelled.
+
+    Counts only. A booking is deleted 30 days after its date, so every booking made this month is still there.
+    """
+    from sqlalchemy import func
+    from models_turnos import MunicipalTurno
+    local = (now or datetime.now(timezone.utc)).astimezone(ART)
+    start = datetime(local.year, local.month, 1, tzinfo=ART)
+    rows = (MunicipalTurno.query.with_entities(MunicipalTurno.estado, MunicipalTurno.origen, func.count(MunicipalTurno.id))
+            .filter(MunicipalTurno.tenant_id == tenant.id, MunicipalTurno.created_at >= start).group_by(MunicipalTurno.estado, MunicipalTurno.origen).all())
+    return {'booked': sum(int(count) for _, _, count in rows), 'whatsapp': sum(int(count) for _, origin, count in rows if origin == 'whatsapp'),
+            'cancelled': sum(int(count) for state, _, count in rows if state == 'cancelado')}
+
+
+def maybe_handle_turnos(question, owner, *, whatsapp=False):
     """Answer «turno» in the chat (web and WhatsApp), where the organization offers appointments."""
     if not asked(question) or not getattr(owner, 'id', None):
         return None
     from services.transit_arrivals import tenant_of_owner
     tenant = tenant_of_owner(owner)
-    text = answer_text(tenant, question) if tenant is not None else None
+    text = answer_text(tenant, question, whatsapp=whatsapp) if tenant is not None else None
     return {'message_body': text, 'message_type': 'text', 'botones': [], 'fuente': 'appointments'} if text else None

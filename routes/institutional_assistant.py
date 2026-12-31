@@ -464,9 +464,11 @@ def public_appointment_book(slug):
     from services import municipal_turnos
     tenant = _appointments_write(slug)
     command = _json()
-    if set(command) != {'agenda', 'date', 'time', 'name', 'document'}:
+    if set(command) - {'via'} != {'agenda', 'date', 'time', 'name', 'document'} or command.get('via') not in (None, 'wa'):
         raise ContentError('knowledge_command_invalid', 400)
-    booked = municipal_turnos.book(tenant, command['agenda'], command['date'], command['time'], command['name'], command['document'])
+    # «via» only says the person came from a link handed on WhatsApp, so the organization can count it. Nothing about the person.
+    booked = municipal_turnos.book(tenant, command['agenda'], command['date'], command['time'], command['name'], command['document'],
+                                   origin='whatsapp' if command.get('via') == 'wa' else 'web')
     return _reply({'booking': booked}, 201)
 
 
@@ -494,8 +496,8 @@ def private_appointments(actor, slug):
     if request.method == 'GET':
         _origin()
         tenant = _appointments_desk(slug, actor)
-        return _reply({**municipal_turnos.read(tenant), 'counts': municipal_turnos.staff_counts(tenant), 'ui': municipal_turnos.UI,
-                       'can_edit': can_manage_tenant_control_plane(actor, tenant)})
+        return _reply({**municipal_turnos.read(tenant), 'counts': municipal_turnos.staff_counts(tenant), 'month': municipal_turnos.staff_month(tenant),
+                       'ui': municipal_turnos.UI, 'can_edit': can_manage_tenant_control_plane(actor, tenant)})
     tenant = _appointments_write(slug, actor)
     if request.headers.get('X-Chatboc-Knowledge') != '1':
         raise ContentError('knowledge_confirmation_required', 400)
@@ -505,7 +507,7 @@ def private_appointments(actor, slug):
         db.session.rollback()
         raise ContentError('knowledge_command_invalid', 400)
     db.session.commit()
-    return _reply({**stored, 'counts': municipal_turnos.staff_counts(tenant), 'ui': municipal_turnos.UI, 'can_edit': True})
+    return _reply({**stored, 'counts': municipal_turnos.staff_counts(tenant), 'month': municipal_turnos.staff_month(tenant), 'ui': municipal_turnos.UI, 'can_edit': True})
 
 
 @institutional_assistant_bp.route('/api/admin/tenants/<slug>/appointments/day', methods=['GET'])

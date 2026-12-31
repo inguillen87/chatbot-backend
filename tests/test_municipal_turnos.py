@@ -58,7 +58,7 @@ def test_the_institutional_whatsapp_flow_offers_appointments_only_where_there_ar
     import inspect
     from services import tdf_meta_sandbox
     flow = inspect.getsource(tdf_meta_sandbox._answer)
-    assert flow.index('fromlist=["answer_text"]).answer_text(tenant, question)') < flow.index('maybe_handle_institutional_question(question, owner, session)')
+    assert flow.index('fromlist=["answer_text"]).answer_text(tenant, question, whatsapp=True)') < flow.index('maybe_handle_institutional_question(question, owner, session)')
     assert 'if turnos_text:' in flow
 
 
@@ -232,6 +232,24 @@ def test_the_public_routes_list_book_and_cancel_and_never_show_who_booked(office
                         ('get', '/api/admin/tenants/turnos-org/appointments/day?agenda=licencia-de-conducir&date=' + slot['date']),
                         ('post', '/api/admin/tenants/turnos-org/appointments/1/cancel')):
         assert getattr(client, method)(url, headers={'X-Chatboc-Knowledge': '1'}).status_code in (401, 403)
+
+
+def test_a_link_handed_on_whatsapp_says_so_and_the_month_counts_where_bookings_began(office, client):
+    assert mt.public_link(office) == 'https://www.chatboc.ar/t/turnos-org/turnos' and mt.public_link(office, whatsapp=True) == 'https://www.chatboc.ar/t/turnos-org/turnos?via=wa'
+    assert mt.answer_text(office, 'turno', whatsapp=True).splitlines()[2] == 'Elegí día y horario acá: https://www.chatboc.ar/t/turnos-org/turnos?via=wa'
+    assert mt.staff_month(office) == {'booked': 0, 'whatsapp': 0, 'cancelled': 0}
+    base = '/api/public/tenants/turnos-org/appointments'
+    days = client.get(base + '/slots?agenda=licencia-de-conducir').get_json()['days']
+    slot = {'agenda': 'licencia-de-conducir', 'date': days[-1]['date'], 'time': days[-1]['slots'][0]['time']}
+    assert client.post(base, json={**slot, 'name': 'Ana Ejemplo', 'document': '30111222', 'via': 'otra'}).status_code == 400
+    first = client.post(base, json={**slot, 'name': 'Ana Ejemplo', 'document': '30111222', 'via': 'wa'})
+    second = client.post(base, json={**slot, 'name': 'Bruno Ejemplo', 'document': '30111333'})
+    assert (first.status_code, second.status_code) == (201, 201)
+    assert sorted(row.origen for row in MunicipalTurno.query.all()) == ['web', 'whatsapp']
+    mt.cancel(office, second.get_json()['booking']['code'], '30111333')
+    assert mt.staff_month(office) == {'booked': 2, 'whatsapp': 1, 'cancelled': 1}
+    # Last month's bookings are not this month's.
+    assert mt.staff_month(office, now=datetime(2030, 1, 15, tzinfo=timezone.utc)) == {'booked': 0, 'whatsapp': 0, 'cancelled': 0}
 
 
 def test_the_maintenance_fence_stops_bookings(office, client, app, monkeypatch):
