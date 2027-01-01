@@ -6,7 +6,7 @@ import re
 from datetime import datetime, timezone
 
 from flask import Blueprint, current_app, jsonify, request
-from sqlalchemy import func
+from sqlalchemy import func, or_
 
 from cutover_writer_fence import cutover_writer_view
 from extensions import db
@@ -66,8 +66,10 @@ from services.ticket_assignment_policy import (
     TicketAssignmentPolicyError,
     assignment_transition,
 )
+from services.ticket_workflow_policy import ALLOWED_TRANSITIONS, canonical_state
 from utils.auth_decorators import _is_authorized_for_tenant
 from utils.roles import ROLE_CLIENTE, ROLE_LEAD, ROLE_SUPERADMIN, canonical_role
+from utils.time_utils import datetime_to_iso_utc
 
 education_bp = Blueprint("education", __name__)
 
@@ -520,32 +522,104 @@ def _ticket_for_case(alias: SchoolCaseAlias):
     return validated_ticket_for_school_case_alias(alias)
 
 
-def _case_payload(alias: SchoolCaseAlias, *, include_comments: bool = False) -> dict | None:
+def _reads_families(actor, tenant: TenantProfile) -> bool:
+    return decide_education_admin_access(actor, tenant, EDUCATION_GUARDIANS_READ).allowed
+
+
+def _course_label(section: CourseSection | None) -> str | None:
+    """«4º B · Mañana», the way the school names a course."""
+    if section is None:
+        return None
+    grade = str(section.grade or "").strip()
+    course = " ".join(part for part in (f"{grade}º" if grade.isdigit() else grade, str(section.division or "").strip()) if part)
+    shift = str(getattr(section.shift, "name", None) or "").strip()
+    return " · ".join(part for part in (course, shift) if part) or None
+
+
+def _last_case_messages(aliases: list[SchoolCaseAlias]) -> dict[tuple[str, int], TicketComentario]:
+    """Last thing said on each case by the family or the team, in one query per kind of ticket."""
+    found: dict[tuple[str, int], TicketComentario] = {}
+    for kind, column in (
+        ("pyme", TicketComentario.pyme_ticket_id),
+        ("municipio", TicketComentario.municipio_ticket_id),
+    ):
+        ids = [alias.ticket_id for alias in aliases if (alias.ticket_type == "pyme") == (kind == "pyme")]
+        if not ids:
+            continue
+        latest = (
+            db.session.query(func.max(TicketComentario.id))
+            .filter(
+                column.in_(ids),
+                # Notes of the system («Estado actualizado…») and of the team are not a conversation.
+                or_(
+                    TicketComentario.origen.is_(None),
+                    func.lower(TicketComentario.origen).notin_(("sistema", "internal")),
+                ),
+            )
+            .group_by(column)
+        )
+        for comment in TicketComentario.query.filter(TicketComentario.id.in_(latest)).all():
+            found[(kind, getattr(comment, f"{kind}_ticket_id"))] = comment
+    return found
+
+
+def _case_payload(
+    alias: SchoolCaseAlias,
+    *,
+    include_comments: bool = False,
+    families: bool = False,
+    last_messages: dict[tuple[str, int], TicketComentario] | None = None,
+) -> dict | None:
     ticket = _ticket_for_case(alias)
     if ticket is None:
         return None
+    if last_messages is None:
+        last_messages = _last_case_messages([alias])
+    kind = "pyme" if alias.ticket_type == "pyme" else "municipio"
+    last = last_messages.get((kind, alias.ticket_id))
+    state = canonical_state(getattr(ticket, "estado", None))
+    assignee_id = getattr(ticket, "asignado_a_id", None)
+    assignee = db.session.get(User, assignee_id) if assignee_id else None
     payload = {
         "school_case_id": alias.id,
         "school_id": alias.school_id,
+        "school_name": getattr(alias.school, "name", None),
         "campus_id": alias.campus_id,
         "section_id": alias.section_id,
+        "course_label": _course_label(alias.section),
         "student_id": alias.student_id,
         "guardian_id": alias.guardian_id,
         "case_type": alias.case_type,
         "taxonomy_label": SCHOOL_CASE_TAXONOMY.get(alias.case_type, alias.case_type),
         "sensitivity_level": alias.sensitivity_level,
         "channel": alias.channel,
+        "created_at": datetime_to_iso_utc(alias.created_at),
+        "last_message_at": datetime_to_iso_utc(last.fecha) if last is not None else None,
+        # Whose turn it is: a case nobody has answered waits for the school.
+        "waiting_school_reply": state != "cerrado" and not (last is not None and last.es_admin),
+        "assignee_name": (getattr(assignee, "name", None) or None) if assignee is not None else None,
         "ticket": {
             "type": alias.ticket_type,
             "id": alias.ticket_id,
-            "nro_ticket": getattr(ticket, "nro_ticket", None) if ticket else None,
-            "estado": getattr(ticket, "estado", None) if ticket else None,
-            "asunto": getattr(ticket, "asunto", None) if ticket else None,
-            "categoria": getattr(ticket, "categoria", None) if ticket else None,
-            "asignado_a_id": getattr(ticket, "asignado_a_id", None) if ticket else None,
+            "nro_ticket": getattr(ticket, "nro_ticket", None),
+            "estado": getattr(ticket, "estado", None),
+            "next_states": list(ALLOWED_TRANSITIONS.get(state, ())),
+            "asunto": getattr(ticket, "asunto", None),
+            "pregunta": getattr(ticket, "pregunta", None),
+            "categoria": getattr(ticket, "categoria", None),
+            "asignado_a_id": assignee_id,
         },
     }
-    if include_comments and ticket:
+    # The adult who wrote is named only for whoever may read the families; the student is never named here.
+    if (
+        families
+        and alias.guardian is not None
+        and alias.guardian.tenant_id == alias.tenant_id
+    ):
+        payload["guardian_name"] = " ".join(
+            part for part in (alias.guardian.first_name, alias.guardian.last_name) if part
+        ) or None
+    if include_comments:
         payload["comments"] = [
             comment.to_dict()
             for comment in ticket.comentarios.order_by(TicketComentario.fecha.asc()).all()
@@ -1774,10 +1848,13 @@ def list_school_cases(current_user, actor_principal=None):
         for alias in aliases
         if _case_matches_ticket_filters(alias, status=status, assignee_id=assignee_id, unassigned=unassigned)
     ]
+    shown_aliases = filtered_aliases[:limit]
+    last_messages = _last_case_messages(shown_aliases)
+    families = _reads_families(actor_principal or current_user, tenant)
     items = [
         payload
-        for alias in filtered_aliases[:limit]
-        if (payload := _case_payload(alias)) is not None
+        for alias in shown_aliases
+        if (payload := _case_payload(alias, families=families, last_messages=last_messages)) is not None
     ]
     audit_response = _commit_case_alias_integrity_audits()
     if audit_response:
@@ -1823,7 +1900,7 @@ def get_school_case_detail(current_user, case_id: int, actor_principal=None):
         if audit_response:
             return audit_response
         return jsonify({"error": {"code": 404, "message": "School case not found"}}), 404
-    return jsonify(_case_payload(alias, include_comments=True))
+    return jsonify(_case_payload(alias, include_comments=True, families=_reads_families(actor_principal or current_user, tenant)))
 
 
 @education_bp.route("/api/v1/education/cases/<int:case_id>/reply", methods=["POST"])
@@ -1972,7 +2049,7 @@ def assign_school_case(current_user, case_id: int, actor_principal=None):
         )
 
     if transition.replayed:
-        payload = _case_payload(alias, include_comments=True)
+        payload = _case_payload(alias, include_comments=True, families=_reads_families(actor, tenant))
         if payload is not None:
             payload["assignment"] = {"replayed": True, "assignee_id": assignee.id}
         return jsonify(payload)
@@ -1987,17 +2064,18 @@ def assign_school_case(current_user, case_id: int, actor_principal=None):
     comment = TicketComentario(
         pyme_ticket_id=ticket.id if alias.ticket_type == "pyme" else None,
         municipio_ticket_id=ticket.id if alias.ticket_type != "pyme" else None,
-        comentario=f"Caso escolar asignado a usuario #{assignee.id}",
+        comentario=f"Caso asignado a {(assignee.name or '').strip() or f'la persona #{assignee.id}'}",
         user_id=getattr(actor, "id", None),
         es_admin=True,
-        origen="education",
+        # A note for the team: the family follows its case by number and must not read it.
+        origen="internal",
         estado_ticket=getattr(ticket, "estado", None),
     )
     db.session.add(ticket)
     db.session.add(comment)
     db.session.commit()
 
-    return jsonify(_case_payload(alias, include_comments=True))
+    return jsonify(_case_payload(alias, include_comments=True, families=_reads_families(actor, tenant)))
 
 
 @education_bp.route("/api/v1/education/cases/<int:case_id>/escalate", methods=["POST"])
@@ -2041,10 +2119,11 @@ def escalate_school_case(current_user, case_id: int, actor_principal=None):
     comment = TicketComentario(
         pyme_ticket_id=ticket.id if alias.ticket_type == "pyme" else None,
         municipio_ticket_id=ticket.id if alias.ticket_type != "pyme" else None,
-        comentario=f"Caso escolar escalado ({level}): {reason}",
+        comentario=f"Marcado para atender con cuidado: {reason}",
         user_id=getattr(actor, "id", None),
         es_admin=True,
-        origen="education",
+        # Only the team reads why: it can hold details the family should hear in person.
+        origen="internal",
         estado_ticket=getattr(ticket, "estado", None),
     )
     db.session.add(alias)
@@ -2052,4 +2131,4 @@ def escalate_school_case(current_user, case_id: int, actor_principal=None):
     db.session.add(comment)
     db.session.commit()
 
-    return jsonify(_case_payload(alias, include_comments=True))
+    return jsonify(_case_payload(alias, include_comments=True, families=_reads_families(actor, tenant)))

@@ -192,7 +192,7 @@ def education_case_taxonomy() -> list[dict[str, Any]]:
         },
         {
             "key": "preceptoria",
-            "label": "Preceptoria",
+            "label": "Preceptoría",
             "description": "Asistencia, inasistencias, llegadas tarde y seguimiento del curso.",
             "sensitivity_level": "normal",
             "queue": "preceptoria",
@@ -313,7 +313,7 @@ def education_quick_menu(
         },
         {
             "id": "menu_agenda",
-            "label": "Agenda academica",
+            "label": "Agenda académica",
             "intent": "agenda_academica",
             "category": "agenda_academica",
         },
@@ -446,8 +446,8 @@ def education_prompt_for_intent(intent: str | None, tenant: Any = None) -> dict[
         "agenda_academica": "Decime qué curso, fecha o actividad querés revisar.",
         "documentacion_certificados": "Indicá qué documento necesitás o adjuntá la autorización o el certificado.",
         "tramites_secretaria": "Contame el trámite y a qué alumno o familia corresponde.",
-        "pagos_cuotas": "Contame la consulta de pago o adjunta comprobante. No compartas datos completos de tarjeta.",
-        "admisiones_colegio": "Decime nivel, sala/grado/ano y datos de contacto para admisiones.",
+        "pagos_cuotas": "Contame la consulta de pago o adjuntá el comprobante. No compartas datos completos de tarjeta.",
+        "admisiones_colegio": "Decime nivel, sala, grado o año y datos de contacto para admisiones.",
         "convivencia_escolar": "Contame qué pasó con el mayor detalle posible. Si hay riesgo inmediato, avisá al colegio o a emergencias.",
         "derivar_humano": "Te puedo derivar con secretaría. Contame el motivo y el mejor horario de contacto.",
     }
