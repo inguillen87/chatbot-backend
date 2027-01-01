@@ -105,10 +105,22 @@ def prune_stale_ticket_realtime_states(*, now=None, retention_hours: int = PRESE
         .filter(
             TicketRealtimeState.last_presence_at.isnot(None),
             TicketRealtimeState.last_presence_at < cutoff,
+            # Presence expires; having read a case does not. Deleting the mark of a team member
+            # turned every case they had read the day before into an unread one again.
+            db.or_(
+                TicketRealtimeState.viewer_user_id.is_(None),
+                TicketRealtimeState.last_read_comment_id.is_(None),
+            ),
         )
         .delete(synchronize_session=False)
     )
     return int(deleted or 0)
+
+
+def _recent_viewer_condition(now):
+    """Who counts as somebody around the case. Older rows only remember what was read."""
+    cutoff = now - timedelta(hours=PRESENCE_STALE_RETENTION_HOURS)
+    return db.or_(TicketRealtimeState.last_presence_at.is_(None), TicketRealtimeState.last_presence_at >= cutoff)
 
 
 def _viewer_identity_key(row: TicketRealtimeState) -> tuple[str, str | int]:
@@ -168,7 +180,10 @@ def _build_ticket_realtime_summary_unchecked(*, ticket_type: str, ticket_id: int
     now = get_local_now()
     active_cutoff = now - timedelta(minutes=PRESENCE_ACTIVE_WINDOW_MINUTES)
     prune_stale_ticket_realtime_states(now=now)
-    rows = TicketRealtimeState.query.filter_by(ticket_type=ticket_type, ticket_id=ticket_id).all()
+    rows = (
+        TicketRealtimeState.query.filter_by(ticket_type=ticket_type, ticket_id=ticket_id)
+        .filter(_recent_viewer_condition(now)).all()
+    )
     rows = _dedupe_rows(rows)
     comment_filter = (
         TicketComentario.municipio_ticket_id == ticket_id
@@ -320,6 +335,7 @@ def build_ticket_collaboration_states(
         .filter(
             TicketRealtimeState.ticket_type == ticket_type,
             TicketRealtimeState.ticket_id.in_(unique_ids),
+            _recent_viewer_condition(now),
         )
         .all()
     )

@@ -23,8 +23,6 @@ from models import (
     PymeTicket,
     TenantProfile,
     TenantTicket,
-    TicketComentario,
-    TicketRealtimeState,
     User,
 )
 from services.plan_access import (
@@ -36,6 +34,7 @@ from services.employee_ticket_access import (
     apply_employee_ticket_category_scope,
     employee_ticket_category_scope,
 )
+from services.ticket_unread import unread_ticket_ids
 from services.operational_intelligence import observe_legacy_ticket_sla
 from services.contact_intake import normalize_email, normalize_name
 from services.encuestas_service import build_survey_availability_contract
@@ -1143,40 +1142,7 @@ def _ticket_sla_status(ticket: Any, now: datetime) -> str:
 
 
 def _count_unread_tickets(ticket_type: str, tickets: list[Any], current_user: User) -> int:
-    unread = 0
-    for ticket in tickets:
-        if ticket_type == "municipio":
-            latest_comment = (
-                TicketComentario.query.filter(
-                    TicketComentario.municipio_ticket_id == ticket.id,
-                    TicketComentario.es_admin.is_(False),
-                )
-                .order_by(TicketComentario.id.desc())
-                .first()
-            )
-        else:
-            latest_comment = (
-                TicketComentario.query.filter(
-                    TicketComentario.pyme_ticket_id == ticket.id,
-                    TicketComentario.es_admin.is_(False),
-                )
-                .order_by(TicketComentario.id.desc())
-                .first()
-            )
-        if not latest_comment:
-            continue
-        read_state = (
-            TicketRealtimeState.query.filter(
-                TicketRealtimeState.ticket_type == ticket_type,
-                TicketRealtimeState.ticket_id == ticket.id,
-                TicketRealtimeState.viewer_user_id == current_user.id,
-            )
-            .order_by(TicketRealtimeState.id.desc())
-            .first()
-        )
-        if not read_state or not read_state.last_read_comment_id or latest_comment.id > read_state.last_read_comment_id:
-            unread += 1
-    return unread
+    return len(unread_ticket_ids(ticket_type, (ticket.id for ticket in tickets), current_user.id))
 
 
 def _counter_filter(items: list[Any], value_getter, *, fallback: str = "Sin dato") -> list[dict[str, Any]]:
@@ -1283,8 +1249,9 @@ def _inbox_summary_payload(current_user: User, tenant: TenantProfile, request_id
         recommended_views.append(
             {
                 "id": "sla_risk",
-                "label": "Riesgo SLA",
-                "description": "Casos vencidos o por vencer.",
+                "label": "Fuera de plazo o por vencer",
+                "description": "Casos abiertos que necesitan respuesta ya.",
+                "count": sla_risk,
                 "query": {"sla": "risk"},
             }
         )
@@ -1293,7 +1260,8 @@ def _inbox_summary_payload(current_user: User, tenant: TenantProfile, request_id
             {
                 "id": "unassigned",
                 "label": "Sin responsable",
-                "description": "Casos abiertos sin agente asignado.",
+                "description": "Casos abiertos que nadie tomó.",
+                "count": unassigned,
                 "query": {"assigned": "none"},
             }
         )
@@ -1302,7 +1270,8 @@ def _inbox_summary_payload(current_user: User, tenant: TenantProfile, request_id
             {
                 "id": "unread",
                 "label": "Sin leer",
-                "description": "Casos con actividad ciudadana o de cliente sin lectura registrada.",
+                "description": "Casos con mensajes que todavía no leíste.",
+                "count": unread,
                 "query": {"unread": True},
             }
         )
@@ -1703,7 +1672,7 @@ def _team_coverage_payload(tenant: TenantProfile, actor: User, request_id: str) 
             {
                 "id": f"assign_category_{category.lower().replace(' ', '_')}",
                 "label": f"Asignar responsable para {category}",
-                "description": "Hay casos abiertos en esta categoría sin cobertura visible.",
+                "description": "Hay casos abiertos de este tema y nadie a cargo.",
                 "query": {"category": category, "assigned": "none"},
             }
         )
