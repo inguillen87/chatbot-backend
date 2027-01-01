@@ -62,6 +62,7 @@ from services.tenant_ticket_scope import (
     scoped_municipio_ticket_query,
 )
 from services.user_service import build_identity_subject
+from services.ticket_unread import unread_for_viewer_condition, unread_ticket_ids
 from services.ticket_realtime_state import (
     build_ticket_collaboration_state,
     build_ticket_collaboration_states,
@@ -83,7 +84,7 @@ from services.geo.route import obtener_ruta
 from utils.auth_helpers import token_requerido, anon_o_token_requerido, admin_o_empleado_requerido, _explicit_admin_request_tenant, auth_sin_escrituras_implicitas
 from utils.permissions import require_role
 from collections import defaultdict
-from sqlalchemy import case, or_, func, exists, false, literal_column, select
+from sqlalchemy import case, or_, func, exists, false, literal_column, not_, select
 from sqlalchemy.exc import SQLAlchemyError
 from utils.ticket_utils import normalize_category
 from utils.time_utils import datetime_to_iso_utc, get_local_now
@@ -694,7 +695,7 @@ def _ticket_sla_filter_condition(TicketModel, requested_sla, evidence_ids=None):
     return None
 
 
-def _ticket_unread_filter_condition(TicketModel, ticket_type: str, requested_unread):
+def _ticket_unread_filter_condition(TicketModel, ticket_type: str, requested_unread, viewer_user_id):
     normalized = _normalize_ticket_filter_token(requested_unread)
     if not _is_active_ticket_filter(normalized):
         return None
@@ -704,27 +705,8 @@ def _ticket_unread_filter_condition(TicketModel, ticket_type: str, requested_unr
     if not wants_unread and not wants_read:
         return None
 
-    comment_column = (
-        TicketComentario.municipio_ticket_id
-        if ticket_type == "municipio"
-        else TicketComentario.pyme_ticket_id
-    )
-    latest_comment_id = (
-        db.session.query(func.max(TicketComentario.id))
-        .filter(comment_column == TicketModel.id)
-        .correlate(TicketModel)
-        .scalar_subquery()
-    )
-    unread_exists = exists().where(
-        TicketRealtimeState.ticket_type == ticket_type,
-        TicketRealtimeState.ticket_id == TicketModel.id,
-        latest_comment_id.isnot(None),
-        or_(
-            TicketRealtimeState.last_read_comment_id.is_(None),
-            TicketRealtimeState.last_read_comment_id < latest_comment_id,
-        ),
-    )
-    return unread_exists if wants_unread else ~unread_exists
+    unread = unread_for_viewer_condition(TicketModel.id, ticket_type, viewer_user_id)
+    return unread if wants_unread else not_(unread)
 
 
 def _ticket_facet_label(value: Any, fallback: str = "Sin dato") -> str:
@@ -932,7 +914,7 @@ def _apply_ticket_filter_set(query, TicketModel, ticket_type: str, filters: Mapp
             query = query.filter(sla_condition)
 
     if "unread" not in exclude:
-        unread_condition = _ticket_unread_filter_condition(TicketModel, ticket_type, filters.get("unread"))
+        unread_condition = _ticket_unread_filter_condition(TicketModel, ticket_type, filters.get("unread"), filters.get("viewer_user_id"))
         if unread_condition is not None:
             query = query.filter(unread_condition)
 
@@ -1121,7 +1103,7 @@ def _build_ticket_facets(scoped_query, TicketModel, ticket_type: str, filters: M
             unread_query,
             TicketModel,
             unread_specs,
-            lambda model, value: _ticket_unread_filter_condition(model, ticket_type, value),
+            lambda model, value: _ticket_unread_filter_condition(model, ticket_type, value, filters.get("viewer_user_id")),
         ),
     }
 
@@ -2413,7 +2395,7 @@ def build_ticket_comment_payload(ticket, ticket_type, comment_obj, ticket_snapsh
     return payload
 
 
-def _prefetch_compact_ticket_inbox_state(tickets: list, ticket_type: str) -> dict:
+def _prefetch_compact_ticket_inbox_state(tickets: list, ticket_type: str, viewer_user_id=None) -> dict:
     """Precompute list-only ticket fields that used to cause N+1 queries."""
 
     ticket_ids = [int(t.id) for t in tickets if getattr(t, "id", None) is not None]
@@ -2490,6 +2472,9 @@ def _prefetch_compact_ticket_inbox_state(tickets: list, ticket_type: str) -> dic
         latest_comment_ids=latest_comment_ids,
         comment_counts=comment_counts,
     )
+    unread_ids = unread_ticket_ids(ticket_type, ticket_ids, viewer_user_id)
+    for ticket_id, state in collaboration_states.items():
+        state["has_unread"] = ticket_id in unread_ids
 
     return {
         "comment_counts": comment_counts,
@@ -2542,6 +2527,8 @@ def get_tickets_del_usuario_logic(current_user: User):
         tenant_slug = getattr(tenant_for_query, "slug", None)
 
         ticket_filters = _ticket_request_filter_payload()
+        # «Unread» is about who is looking: what this team member has not read yet.
+        ticket_filters["viewer_user_id"] = current_user.id
         requested_estado_filter = ticket_filters.get("status")
         requested_categoria_filter = ticket_filters.get("category")
         requested_categoria_id_int = ticket_filters.get("category_id")
@@ -2738,7 +2725,7 @@ def get_tickets_del_usuario_logic(current_user: User):
         compact_view = include_mode in {"1", "true", "yes", "compact", "list", "summary"}
 
         compact_prefetch = (
-            _prefetch_compact_ticket_inbox_state(tickets_for_list_page, tipo_ticket_str)
+            _prefetch_compact_ticket_inbox_state(tickets_for_list_page, tipo_ticket_str, current_user.id)
             if compact_view
             else {"comment_counts": {}, "collaboration_states": {}}
         )
