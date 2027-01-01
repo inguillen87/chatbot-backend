@@ -303,9 +303,21 @@ def _trend_direction(current: float | int, previous: float | int) -> str:
     return "flat"
 
 
+_TREND_LABELS = {
+    "survey_responses": "Respuestas a encuestas",
+    "chat_messages": "Mensajes en el chat",
+    "whatsapp_messages": "Mensajes de WhatsApp",
+    "orders": "Pedidos",
+    "assisted_orders": "Pedidos asistidos",
+    "orders_needing_review": "Pedidos para revisar",
+    "heatmap_points": "Casos en el mapa",
+}
+
+
 def _trend_item(key: str, current: float | int, previous: float | int) -> dict[str, Any]:
     return {
         "key": key,
+        "label": _TREND_LABELS.get(key, key.replace("_", " ").capitalize()),
         "current": current,
         "previous": previous,
         "direction": _trend_direction(current, previous),
@@ -1387,9 +1399,9 @@ def _build_queue_truth(
         ("lt_1h", "Menos de 1 hora", 0, 60 * 60),
         ("1h_4h", "1 a 4 horas", 60 * 60, 4 * 60 * 60),
         ("4h_24h", "4 a 24 horas", 4 * 60 * 60, 24 * 60 * 60),
-        ("1d_3d", "1 a 3 dias", 24 * 60 * 60, 3 * 24 * 60 * 60),
-        ("3d_7d", "3 a 7 dias", 3 * 24 * 60 * 60, 7 * 24 * 60 * 60),
-        ("gte_7d", "7 dias o mas", 7 * 24 * 60 * 60, None),
+        ("1d_3d", "1 a 3 días", 24 * 60 * 60, 3 * 24 * 60 * 60),
+        ("3d_7d", "3 a 7 días", 3 * 24 * 60 * 60, 7 * 24 * 60 * 60),
+        ("gte_7d", "7 días o más", 7 * 24 * 60 * 60, None),
     ]
     age_counts = Counter()
     age_values: list[int] = []
@@ -1423,7 +1435,7 @@ def _build_queue_truth(
         age_buckets.append(
             {
                 "key": "unknown",
-                "label": "Antiguedad desconocida",
+                "label": "Sin fecha",
                 "count": age_unknown,
                 "lower_bound_seconds": None,
                 "upper_bound_seconds": None,
@@ -1537,9 +1549,9 @@ def _build_queue_truth(
             "age_buckets": age_buckets,
             "links": {
                 "open": _crm_tickets_href(focus="open_queue"),
-                "sla_breached": _crm_tickets_href(focus="sla_breached_queue"),
-                "sla_at_risk": _crm_tickets_href(focus="sla_at_risk_queue"),
-                "sla_unknown": _crm_tickets_href(focus="sla_unknown_queue"),
+                "sla_breached": _crm_tickets_href(focus="sla_breached_queue", sla="overdue"),
+                "sla_at_risk": _crm_tickets_href(focus="sla_at_risk_queue", sla="at_risk"),
+                "sla_unknown": _crm_tickets_href(focus="sla_unknown_queue", sla="unknown"),
                 "unassigned": _crm_tickets_href(
                     focus="unassigned_open_queue",
                     assignee="unassigned",
@@ -1555,8 +1567,8 @@ def _build_queue_truth(
                 "age_buckets": {"semantics": "navigation_only", "exact_filter": False},
                 "reason_code": "operational_queue_v1_not_yet_bound_to_queue_truth_snapshot",
                 "notice": (
-                    "Los drilldowns exactos están pendientes; estos contadores no abren filtros "
-                    "hasta vincular la bandeja al mismo corte y alcance."
+                    "Cada número abre la bandeja con ese filtro. Si entró o se cerró un caso después "
+                    "de esta lectura, la lista puede tener alguno más o menos."
                 ),
             },
         },
@@ -4923,6 +4935,39 @@ def build_operational_heatmap(
     return payload
 
 
+def _cases(count: int) -> str:
+    return "1 caso" if count == 1 else f"{count} casos"
+
+
+def _alert(
+    *,
+    severity: str,
+    reason_code: str,
+    title: str,
+    message: str,
+    href: str,
+    action_label: str,
+    count: int | None = None,
+    **extra: Any,
+) -> dict[str, Any]:
+    """What is wrong, in plain words, and the place where it is solved.
+
+    An alert without a way out makes the team look for the right screen by itself.
+    """
+    alert: dict[str, Any] = {
+        "severity": severity,
+        "reason_code": reason_code,
+        "title": title,
+        "message": message,
+        "href": href,
+        "action_label": action_label,
+        **extra,
+    }
+    if count is not None:
+        alert["count"] = count
+    return alert
+
+
 def _build_alerts(
     ticket_metrics: dict[str, Any],
     survey_metrics: dict[str, Any],
@@ -4942,29 +4987,82 @@ def _build_alerts(
     employee_available = employee_metrics.get("available", True) is not False
     commerce_available = (commerce_metrics or {}).get("available", True) is not False
 
-    if ticket_summary.get("overdue", 0) > 0:
-        alerts.append({"severity": "high", "reason_code": "tickets_overdue", "message": "Hay tickets o reclamos vencidos que requieren acción."})
-    if ticket_summary.get("unassigned", 0) > 0:
-        alerts.append({"severity": "medium", "reason_code": "tickets_unassigned", "message": "Hay tickets abiertos sin responsable asignado."})
+    overdue = int(ticket_summary.get("overdue") or 0)
+    unassigned = int(ticket_summary.get("unassigned") or 0)
+    if overdue > 0:
+        alerts.append(_alert(
+            severity="high",
+            reason_code="tickets_overdue",
+            title="Casos fuera de plazo",
+            message=f"{_cases(overdue)} {'pasó' if overdue == 1 else 'pasaron'} su plazo de respuesta.",
+            count=overdue,
+            href=_crm_tickets_href(focus="open_overdue_queue", sla="overdue"),
+            action_label="Ver los vencidos",
+        ))
+    if unassigned > 0:
+        alerts.append(_alert(
+            severity="medium",
+            reason_code="tickets_unassigned",
+            title="Casos sin responsable",
+            message=f"{_cases(unassigned)} sin nadie asignado.",
+            count=unassigned,
+            href=_crm_tickets_href(focus="open_assignment_drawer", assignee="unassigned"),
+            action_label="Asignar responsables",
+        ))
     if (
         employee_available
         and ticket_summary.get("whatsapp", 0) > 0
         and employee_summary.get("employees", 0) == 0
     ):
-        alerts.append({"severity": "high", "reason_code": "whatsapp_without_team", "message": "Entraron reclamos por WhatsApp pero no hay empleados configurados."})
+        alerts.append(_alert(
+            severity="high",
+            reason_code="whatsapp_without_team",
+            title="Falta cargar el equipo",
+            message="Entran casos por WhatsApp y todavía no hay personas del equipo para repartirlos.",
+            href="/perfil?tab=empleados",
+            action_label="Cargar el equipo",
+        ))
     if survey_available and survey_summary.get("votaciones_live", 0) > 0 and survey_summary.get("responses", 0) == 0:
-        alerts.append({"severity": "medium", "reason_code": "live_vote_without_responses", "message": "Hay votaciones activas sin respuestas recientes."})
+        alerts.append(_alert(
+            severity="medium",
+            reason_code="live_vote_without_responses",
+            title="Votación abierta sin votos",
+            message="Hay una votación abierta y todavía no votó nadie.",
+            href="/admin/encuestas?focus=live",
+            action_label="Compartir la votación",
+        ))
     if chat_available and chat_summary.get("handoff_rate", 0) >= 30:
-        alerts.append({"severity": "medium", "reason_code": "high_handoff_rate", "message": "La tasa de derivación humana está alta; revisar intents y respuestas."})
-    if commerce_available and int(commerce_summary.get("orders_needing_review") or 0) > 0:
-        alerts.append({
-            "severity": "medium",
-            "reason_code": "assisted_orders_need_review",
-            "message": "Hay pedidos asistidos desde WhatsApp o marketplace esperando revisión operativa.",
-        })
+        alerts.append(_alert(
+            severity="medium",
+            reason_code="high_handoff_rate",
+            title="El asistente deriva mucho",
+            message="Muchas conversaciones terminan en una persona. Conviene completar las respuestas del asistente.",
+            href="/admin/knowledge",
+            action_label="Mejorar las respuestas",
+        ))
+    to_review = int(commerce_summary.get("orders_needing_review") or 0)
+    if commerce_available and to_review > 0:
+        alerts.append(_alert(
+            severity="medium",
+            reason_code="assisted_orders_need_review",
+            title="Pedidos para revisar",
+            message="1 pedido espera que alguien lo confirme." if to_review == 1
+            else f"{to_review} pedidos esperan que alguien los confirme.",
+            count=to_review,
+            href="/perfil?tab=pedidos&focus=assisted_order_queue",
+            action_label="Revisar los pedidos",
+        ))
     hotspot = (heatmap.get("hotspots") or [None])[0]
     if hotspot and hotspot.get("count", 0) >= 5:
-        alerts.append({"severity": "medium", "reason_code": "heatmap_hotspot", "message": "Se detectó una zona con alta concentración de actividad.", "cell_id": hotspot.get("id")})
+        alerts.append(_alert(
+            severity="medium",
+            reason_code="heatmap_hotspot",
+            title="Una zona concentra casos",
+            message="Hay muchos casos juntos en una misma zona del mapa.",
+            href="/perfil?tab=estadisticas&view=mapas",
+            action_label="Ver la zona",
+            cell_id=hotspot.get("id"),
+        ))
 
     return alerts
 
@@ -5038,6 +5136,7 @@ def _action(
     payload_template: dict[str, Any] | None = None,
     ui_hint: str = "open_view",
     href: str | None = None,
+    action_label: str | None = None,
 ) -> dict[str, Any]:
     frontend_path = href or _crm_tickets_href(focus=ui_hint)
     return {
@@ -5050,6 +5149,7 @@ def _action(
         "method": method,
         "href": frontend_path,
         "frontend_path": frontend_path,
+        "action_label": action_label or "Abrir",
         "payload_template": payload_template or {},
         "ui_hint": ui_hint,
     }
@@ -5080,12 +5180,13 @@ def _build_next_best_actions(
         actions.append(
             _action(
                 action_id="review_overdue_tickets",
-                title="Revisar tickets vencidos",
-                description="Priorizar reclamos y tickets con SLA vencido antes de que escalen.",
+                title="Responder los casos fuera de plazo",
+                description=f"{_cases(int(ticket_summary.get('overdue') or 0))} fuera de plazo. Conviene empezar por ahí.",
                 priority="high",
                 reason_code="tickets_overdue",
                 endpoint="/api/v2/tickets?status=overdue",
-                href=_crm_tickets_href(focus="open_overdue_queue", status="overdue", sla="risk"),
+                href=_crm_tickets_href(focus="open_overdue_queue", sla="overdue"),
+                action_label="Ver los vencidos",
             )
         )
 
@@ -5093,8 +5194,8 @@ def _build_next_best_actions(
         actions.append(
             _action(
                 action_id="assign_unassigned_tickets",
-                title="Asignar tickets sin responsable",
-                description="Hay tickets abiertos sin empleado asignado. Conviene resolver ownership primero.",
+                title="Asignar los casos sin responsable",
+                description=f"{_cases(int(ticket_summary.get('unassigned') or 0))} sin nadie a cargo. Con una persona asignada, alguien responde.",
                 priority="high" if ticket_summary.get("unassigned", 0) >= 5 else "medium",
                 reason_code="tickets_unassigned",
                 endpoint="/api/v2/inbox/omnichannel/actions",
@@ -5107,7 +5208,8 @@ def _build_next_best_actions(
                     "expected_assignee_id": "{expected_assignee_id}",
                 },
                 ui_hint="open_assignment_drawer",
-                href=_crm_tickets_href(focus="open_assignment_drawer", sla="risk"),
+                href=_crm_tickets_href(focus="open_assignment_drawer", assignee="unassigned"),
+                action_label="Asignar responsables",
             )
         )
 
@@ -5117,13 +5219,14 @@ def _build_next_best_actions(
         actions.append(
             _action(
                 action_id="improve_employee_coverage",
-                title="Completar cobertura de empleados",
-                description="Hay categorias o canales sin cobertura declarada para la demanda actual.",
+                title="Completar quién atiende cada tema",
+                description="Hay temas o canales con casos y sin una persona del equipo que los atienda.",
                 priority="medium",
                 reason_code="employee_coverage_gap",
                 endpoint="/api/v2/employee-coverage",
                 ui_hint="open_employee_coverage",
                 href="/perfil?tab=empleados&focus=coverage",
+                action_label="Ver el equipo",
             )
         )
 
@@ -5131,13 +5234,14 @@ def _build_next_best_actions(
         actions.append(
             _action(
                 action_id="promote_live_vote",
-                title="Impulsar votacion activa",
-                description="Hay una votacion activa sin respuestas recientes. Mostrar QR/link y canales de difusion.",
+                title="Mover la votación abierta",
+                description="Todavía no votó nadie. Compartí el enlace o el código QR.",
                 priority="medium",
                 reason_code="live_vote_without_responses",
                 endpoint="/api/v2/analytics/operations/dashboard",
                 ui_hint="open_vote_monitor",
-                href="/perfil?tab=encuestas&focus=live",
+                href="/admin/encuestas?focus=live",
+                action_label="Compartir la votación",
             )
         )
 
@@ -5145,13 +5249,14 @@ def _build_next_best_actions(
         actions.append(
             _action(
                 action_id="monitor_whatsapp_claims",
-                title="Monitorear reclamos de WhatsApp",
-                description="WhatsApp tiene actividad reciente; revisar bandeja omnicanal y handoffs.",
+                title="Mirar lo que entró por WhatsApp",
+                description="Hay mensajes recientes de WhatsApp en la bandeja.",
                 priority="medium",
                 reason_code="whatsapp_activity",
                 endpoint="/api/v2/inbox/omnichannel?channel=whatsapp",
                 ui_hint="open_whatsapp_inbox",
                 href=_crm_tickets_href(focus="open_whatsapp_inbox", channel="whatsapp"),
+                action_label="Ver WhatsApp",
             )
         )
 
@@ -5159,13 +5264,14 @@ def _build_next_best_actions(
         actions.append(
             _action(
                 action_id="review_high_handoff_rate",
-                title="Reducir derivaciones innecesarias",
-                description="La tasa de handoff está alta. Revisar intents, respuestas y formularios de captura.",
+                title="Mejorar las respuestas del asistente",
+                description="Muchas conversaciones terminan en una persona porque faltan respuestas.",
                 priority="medium",
                 reason_code="high_handoff_rate",
                 endpoint="/api/v2/analytics/operations/dashboard",
                 ui_hint="open_chat_quality_panel",
-                href="/perfil?tab=analitica&focus=chat_quality",
+                href="/admin/knowledge",
+                action_label="Mejorar las respuestas",
             )
         )
 
@@ -5173,13 +5279,14 @@ def _build_next_best_actions(
         actions.append(
             _action(
                 action_id="review_assisted_orders",
-                title="Revisar pedidos asistidos",
-                description="Hay notas, fotos o PDFs de pedido que la IA normalizo y esperan validacion comercial.",
+                title="Revisar los pedidos que entraron",
+                description="Hay pedidos por nota, foto o PDF que esperan que alguien los confirme.",
                 priority="high" if int(commerce_summary.get("unmatched_items") or 0) >= 3 else "medium",
                 reason_code="assisted_orders_need_review",
                 endpoint="/api/v2/saas/admin?module=marketplace",
                 ui_hint="open_assisted_order_queue",
                 href="/perfil?tab=pedidos&focus=assisted_order_queue",
+                action_label="Revisar los pedidos",
             )
         )
 
@@ -5188,8 +5295,8 @@ def _build_next_best_actions(
         actions.append(
             _action(
                 action_id="inspect_top_hotspot",
-                title="Inspeccionar hotspot principal",
-                description="El mapa operativo detecto concentracion de actividad en una celda.",
+                title="Mirar la zona con más casos",
+                description="Hay muchos casos juntos en una misma zona.",
                 priority="medium" if hotspot.get("count", 0) < 5 else "high",
                 reason_code="heatmap_hotspot",
                 endpoint="/api/v2/analytics/operations/heatmap",
@@ -5201,6 +5308,7 @@ def _build_next_best_actions(
                     channel=(hotspot.get("top_channels") or [{}])[0].get("key"),
                     heatmap_cell=hotspot.get("id"),
                 ),
+                action_label="Ver los casos de la zona",
             )
         )
 
@@ -5208,12 +5316,13 @@ def _build_next_best_actions(
         actions.append(
             _action(
                 action_id="keep_monitoring",
-                title="Mantener monitoreo operativo",
-                description="No hay alertas criticas. Seguir observando la operacion dentro del alcance autorizado.",
+                title="Todo al día",
+                description="No hay nada urgente para resolver.",
                 priority="low",
                 reason_code="all_clear",
                 endpoint="/api/v2/analytics/operations/dashboard",
-                href="/perfil?tab=analitica&focus=operations",
+                href="/perfil?tab=estadisticas",
+                action_label="Ver la actividad",
             )
         )
 
@@ -5236,13 +5345,13 @@ def _build_ai_operational_brief(
     risk_level = ai_summary.get("risk_level") or ("high" if high_alerts else "medium" if medium_alerts else "normal")
     if high_alerts or risk_level in {"critical", "high"}:
         severity = "high"
-        headline = "Atencion operativa prioritaria"
+        headline = "Hay casos para resolver hoy"
     elif medium_alerts or risk_level == "medium":
         severity = "medium"
-        headline = "Actividad para monitoreo cercano"
+        headline = "Hay cosas para mirar"
     else:
         severity = "low"
-        headline = "Operacion estable"
+        headline = "Todo al día"
 
     focus_items: list[dict[str, Any]] = []
     if summary.get("overdue_tickets", 0):
@@ -5309,11 +5418,8 @@ def _build_ai_operational_brief(
 
     dominant_intent_label = ai_summary.get("dominant_intent_label") or "consulta general"
     sentiment = ai_summary.get("sentiment") or "neutral"
-    recommendation = top_action.get("title") or "Mantener monitoreo operativo"
-    narrative = (
-        f"{headline}: {recommendation}. "
-        f"Senal dominante: {dominant_intent_label}; sentimiento: {sentiment}."
-    )
+    # What to do and why, in one line: the signals the reading used stay in their own fields.
+    narrative = str(top_action.get("description") or "No hay nada urgente para resolver.")
 
     return {
         "contract_version": "operations.ai_brief.v1",

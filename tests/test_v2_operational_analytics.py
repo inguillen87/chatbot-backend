@@ -518,7 +518,10 @@ class V2OperationalAnalyticsTest(unittest.TestCase):
         self.assertTrue(by_owner)
         self.assertTrue(all(item.get("link_semantics") == "navigation_only" for item in by_owner))
         self.assertTrue(all(item.get("exact_filter") is False for item in by_owner))
-        self.assertNotIn("sla=", ((snapshot.get("links") or {}).get("sla_breached") or ""))
+        # Each figure opens the tray with its own filter; the list is not promised to be the same instant.
+        self.assertIn("sla=overdue", (snapshot.get("links") or {}).get("sla_breached") or "")
+        self.assertIn("sla=at_risk", (snapshot.get("links") or {}).get("sla_at_risk") or "")
+        self.assertIn("sla=unknown", (snapshot.get("links") or {}).get("sla_unknown") or "")
         link_contract = snapshot.get("link_contract") or {}
         self.assertFalse(((link_contract.get("sla_breached") or {}).get("exact_filter")))
         self.assertEqual(
@@ -533,7 +536,7 @@ class V2OperationalAnalyticsTest(unittest.TestCase):
             link_contract.get("reason_code"),
             "operational_queue_v1_not_yet_bound_to_queue_truth_snapshot",
         )
-        self.assertIn("drilldowns exactos", link_contract.get("notice") or "")
+        self.assertIn("abre la bandeja con ese filtro", link_contract.get("notice") or "")
 
         period_flow = queue_truth.get("period_flow") or {}
         self.assertEqual(period_flow.get("grain"), "one_ticket_created_in_period")
