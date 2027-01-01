@@ -13,6 +13,7 @@ from models import (
     Conversacion,
     MunicipioTicket,
     PymeTicket,
+    TenantTicket,
     CatalogoItem,
     EncEncuesta,
     EncRespuesta,
@@ -25,7 +26,8 @@ from services.survey_response_provenance import (
     partition_survey_responses_by_origin,
 )
 from utils.admin_decorators import super_admin_required
-from sqlalchemy import desc, func, or_
+from services.lead_details import is_commercial_tenant_case, lead_contact, read_lead_details, save_lead_details
+from sqlalchemy import and_, desc, func, or_
 from datetime import datetime, timezone, timedelta
 from services.tenant_management.folder_manager import ensure_tenant_folder_structure
 from services.plan_config import apply_plan_to_user, get_plan_metadata
@@ -62,7 +64,6 @@ from utils.roles import (
 import jwt
 import re
 import unicodedata
-import json
 
 super_admin_bp = Blueprint('super_admin', __name__, url_prefix='/api/admin')
 
@@ -449,35 +450,32 @@ def _tenant_for_ticket(ticket_type: str, ticket) -> TenantProfile | None:
     return None
 
 
-def _ticket_contact_fields(ticket_type: str, ticket, details: dict) -> dict:
-    if ticket_type == "municipio":
-        return {
-            "nombre": getattr(ticket, "nombre_vecino", None) or details.get("nombre") or details.get("profile_name"),
-            "email": getattr(ticket, "email_vecino", None) or details.get("email"),
-            "telefono": getattr(ticket, "telefono_vecino", None) or details.get("telefono"),
-        }
-
-    return {
-        "nombre": details.get("nombre_cliente") or details.get("nombre") or details.get("profile_name"),
-        "email": getattr(ticket, "email", None) or details.get("email_cliente") or details.get("email"),
-        "telefono": getattr(ticket, "telefono", None) or details.get("telefono_cliente") or details.get("telefono"),
-    }
+def _tenant_case_scope(model, tenant: TenantProfile):
+    """Cases of one organization, including old rows that only carry its owner account."""
+    belongs = model.tenant_id == tenant.id
+    owner_column, owner_id = (
+        (model.municipio_id, tenant.municipio_id) if model is MunicipioTicket
+        else (model.user_id, tenant.pyme_id) if model is PymeTicket
+        else (None, None)
+    )
+    return or_(belongs, and_(model.tenant_id.is_(None), owner_column == owner_id)) if owner_id else belongs
 
 
 def _serialize_pipeline_ticket(ticket_type: str, ticket) -> dict:
     details = _ensure_ticket_details_dict(ticket)
     tenant = _tenant_for_ticket(ticket_type, ticket)
     stage = _normalize_lead_stage(ticket)
-    created_at = getattr(ticket, "fecha", None)
-    last_seen = getattr(ticket, "ultima_actividad", None) or created_at
+    created_at = getattr(ticket, "fecha", None) or getattr(ticket, "created_at", None)
+    last_seen = getattr(ticket, "ultima_actividad", None) or getattr(ticket, "updated_at", None) or created_at
     latest_message = (
         getattr(ticket, "pregunta", None)
+        or getattr(ticket, "descripcion", None)
         or getattr(ticket, "asunto", None)
         or details.get("summary")
         or details.get("mensaje")
         or ""
     )
-    contact = _ticket_contact_fields(ticket_type, ticket, details)
+    contact = lead_contact(ticket, details)
     has_contact = bool(contact.get("email") or contact.get("telefono"))
     is_open = stage not in {"ganado", "perdido"}
     relevance = _lead_relevance_score(
@@ -491,7 +489,7 @@ def _serialize_pipeline_ticket(ticket_type: str, ticket) -> dict:
         "id": f"{ticket_type}:{ticket.id}",
         "ticket_type": ticket_type,
         "ticket_id": ticket.id,
-        "nro_ticket": str(getattr(ticket, "nro_ticket", None) or ticket.id),
+        "nro_ticket": str(getattr(ticket, "nro_ticket", None) or details.get("nro") or details.get("crm_id") or ticket.id),
         "tenant_id": tenant.id if tenant else getattr(ticket, "tenant_id", None),
         "tenant_slug": tenant.slug if tenant else None,
         "tenant_nombre": tenant.nombre if tenant else None,
@@ -2619,6 +2617,8 @@ def _load_ticket_for_lead(ticket_type: str, ticket_id: int):
         return MunicipioTicket.query.get(ticket_id)
     if ticket_type == "pyme":
         return PymeTicket.query.get(ticket_id)
+    if ticket_type == "tenant":
+        return TenantTicket.query.get(ticket_id)
     return None
 
 
@@ -2636,17 +2636,7 @@ def _map_lead_stage_to_ticket_status(stage: str) -> str:
 
 
 def _ensure_ticket_details_dict(ticket) -> dict:
-    details = ticket.detalles
-    if isinstance(details, dict):
-        return dict(details)
-    if isinstance(details, str) and details.strip():
-        try:
-            parsed = json.loads(details)
-            if isinstance(parsed, dict):
-                return parsed
-        except Exception:
-            pass
-    return {}
+    return read_lead_details(ticket)
 
 
 @super_admin_bp.route('/leads/<ticket_type>/<int:ticket_id>/stage', methods=['PATCH'])
@@ -2680,7 +2670,7 @@ def super_admin_update_lead_stage(current_user, ticket_type: str, ticket_id: int
     details['lead_timeline'] = timeline[-100:]
 
     ticket.estado = _map_lead_stage_to_ticket_status(stage)
-    ticket.detalles = json.dumps(details, ensure_ascii=False)
+    save_lead_details(ticket, details)
     ticket.ultima_actividad = datetime.now(timezone.utc)
 
     _log_admin_action(current_user.id, 'lead_stage_update', f'{ticket_type}:{ticket_id}', {
@@ -2707,6 +2697,7 @@ def super_admin_bulk_stage(current_user):
 
     changed = 0
     errors = []
+    moved: list[str] = []
     for row in updates[:200]:
         if not isinstance(row, dict):
             continue
@@ -2720,7 +2711,10 @@ def super_admin_bulk_stage(current_user):
             continue
 
         ticket = _load_ticket_for_lead(t_type, t_id)
-        if not ticket:
+        # The screen says whose case it believes this is. A different owner means a wrong id: leave it alone.
+        expected = str(row.get('tenant_slug') or '').strip().lower()
+        owner = _tenant_for_ticket(t_type, ticket) if ticket and expected else None
+        if not ticket or (expected and (not owner or str(owner.slug).lower() != expected)):
             errors.append({'ticket_type': t_type, 'ticket_id': t_id, 'error': 'no encontrado'})
             continue
 
@@ -2738,11 +2732,12 @@ def super_admin_bulk_stage(current_user):
         })
         details['lead_timeline'] = timeline[-100:]
         ticket.estado = _map_lead_stage_to_ticket_status(stage)
-        ticket.detalles = json.dumps(details, ensure_ascii=False)
+        save_lead_details(ticket, details)
         ticket.ultima_actividad = datetime.now(timezone.utc)
         changed += 1
+        moved.append(f'{t_type}:{ticket.id}')
 
-    _log_admin_action(current_user.id, 'lead_bulk_stage_update', 'bulk', {'stage': stage, 'changed': changed, 'errors': len(errors)})
+    _log_admin_action(current_user.id, 'lead_bulk_stage_update', 'bulk', {'stage': stage, 'changed': changed, 'errors': len(errors), 'cases': moved})
     db.session.commit()
     return jsonify({'ok': True, 'changed': changed, 'errors': errors})
 
@@ -2773,7 +2768,7 @@ def super_admin_lead_timeline(current_user, ticket_type: str, ticket_id: int):
         'note': note[:1000],
     })
     details['lead_timeline'] = timeline[-100:]
-    ticket.detalles = json.dumps(details, ensure_ascii=False)
+    save_lead_details(ticket, details)
     ticket.ultima_actividad = datetime.now(timezone.utc)
 
     _log_admin_action(current_user.id, 'lead_note_add', f'{ticket_type}:{ticket_id}', {'note': note[:200]})
@@ -2811,9 +2806,10 @@ def run_lead_playbooks(current_user):
             if stage in {'ganado', 'perdido'}:
                 continue
 
-            name = getattr(t, 'nombre_vecino', None) or getattr(t, 'nombre_cliente', None) or 'Cliente'
-            phone = getattr(t, 'telefono_vecino', None) or getattr(t, 'telefono_cliente', None)
-            email = getattr(t, 'email_vecino', None) or getattr(t, 'email_cliente', None)
+            contact = lead_contact(t, details)
+            name = contact['nombre'] or 'Cliente'
+            phone = contact['telefono']
+            email = contact['email']
             categoria = getattr(t, 'categoria', None) or 'servicio'
 
             actions = []
@@ -2844,7 +2840,7 @@ def run_lead_playbooks(current_user):
                     'sla_breached': age_seconds > 1800,
                 })
                 details['lead_timeline'] = timeline[-100:]
-                t.detalles = json.dumps(details, ensure_ascii=False)
+                save_lead_details(t, details)
 
             candidates.append({
                 'ticket_type': ticket_type,
@@ -2885,30 +2881,31 @@ def leads_pipeline(current_user):
     tenant_slug_filter = str(request.args.get('tenant_slug') or request.args.get('tenant') or '').strip().lower()
     cutoff = datetime.now(timezone.utc) - timedelta(days=since_days)
 
-    rows = []
-    municipio_rows = (
-        MunicipioTicket.query
-        .filter(MunicipioTicket.fecha >= cutoff)
-        .order_by(desc(MunicipioTicket.fecha))
-        .limit(limit)
-        .all()
-    )
-    pyme_rows = (
-        PymeTicket.query
-        .filter(PymeTicket.fecha >= cutoff)
-        .order_by(desc(PymeTicket.fecha))
-        .limit(limit)
-        .all()
-    )
+    # The organization is chosen before cutting the list: filtering afterwards hid the cases of
+    # a small organization behind the newest ones of everybody else.
+    tenant_filter = None
+    if tenant_slug_filter:
+        tenant_filter = TenantProfile.query.filter(func.lower(TenantProfile.slug) == tenant_slug_filter).first()
 
-    for ticket_type, ticket in [*(("municipio", item) for item in municipio_rows), *(("pyme", item) for item in pyme_rows)]:
-        item = _serialize_pipeline_ticket(ticket_type, ticket)
-        tenant_slug = str(item.get("tenant_slug") or "").strip().lower()
-        if tenant_slug_filter and tenant_slug_filter != tenant_slug:
-            continue
-        rows.append(item)
+    def newest(model, moment, size):
+        query = model.query.filter(moment >= cutoff)
+        if tenant_filter is not None:
+            query = query.filter(_tenant_case_scope(model, tenant_filter))
+        return query.order_by(desc(moment)).limit(size).all()
 
+    found = []
+    if not tenant_slug_filter or tenant_filter is not None:
+        found += [("municipio", item) for item in newest(MunicipioTicket, MunicipioTicket.fecha, limit + 1)]
+        found += [("pyme", item) for item in newest(PymeTicket, PymeTicket.fecha, limit + 1)]
+        # The unified table also holds claims and queries; only its sales cases belong here.
+        found += [
+            ("tenant", item) for item in newest(TenantTicket, TenantTicket.created_at, 1000)
+            if is_commercial_tenant_case(item)
+        ]
+
+    rows = [_serialize_pipeline_ticket(ticket_type, ticket) for ticket_type, ticket in found]
     rows.sort(key=lambda item: (item.get("updated_at") or item.get("created_at") or "", item.get("relevance_score") or 0), reverse=True)
+    truncated = len(rows) > limit
     rows = rows[:limit]
 
     by_stage: dict[str, int] = {}
@@ -2928,6 +2925,9 @@ def leads_pipeline(current_user):
             "contract_version": "superadmin.leads_pipeline.v1",
             "since_days": since_days,
             "total": total,
+            "limit": limit,
+            # True when there are more cases in the period than the ones counted here.
+            "truncated": truncated,
             "by_stage": by_stage,
             "by_tenant": by_tenant,
             "conversion_rate": conversion_rate,
