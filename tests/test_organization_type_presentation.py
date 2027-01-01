@@ -22,6 +22,15 @@ def test_unknown_type_or_role_is_not_presented_as_a_business(kind):
     assert organization_type_descriptor(kind)['organization_type_label'] is None
 
 
+@pytest.mark.parametrize('kind', ('pyme', 'municipio', 'colegio'))
+@pytest.mark.parametrize('vertical', ('educacion', 'Educación', 'colegios'))
+def test_a_school_is_presented_as_a_school_whatever_engine_it_runs_on(kind, vertical):
+    assert organization_type_descriptor(kind, vertical) == {
+        'organization_type_label_contract': CONTRACT, 'organization_type_label': 'Educación', 'organization_line': 'educacion',
+    }
+    assert organization_type_descriptor(kind, 'comercio') == organization_type_descriptor(kind)
+
+
 @pytest.mark.parametrize('kind,label', (('municipio', 'Gobierno'), ('colegio', 'Educación'), ('pyme', 'Empresa')))
 def test_directory_detail_config_and_native_profile_share_labels_without_identity_changes(client, kind, label):
     owner_field = 'municipio_id' if kind == 'municipio' else 'pyme_id'
