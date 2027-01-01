@@ -3,6 +3,7 @@ from services.plan_access import tenant_allows_module_selection
 from services.organization_branding import BrandingError, build_branding, save_branding
 from services.plan_access import tenant_allows_workspace_branding
 from services.plan_access import tenant_allows_custom_domains
+from services.lead_details import is_commercial_tenant_case, lead_contact, read_lead_details, save_lead_details
 from services.organization_domain_binding import DomainBindingError, build_domain_binding, save_domain_binding
 from cutover_writer_fence import cutover_writer_fence_enabled
 from flask import Blueprint, request, jsonify, g, current_app
@@ -5355,39 +5356,11 @@ def _ticket_belongs_to_tenant(ticket, tenant: TenantProfile) -> bool:
     return False
 
 
-def _ticket_details(ticket) -> dict:
-    import json
-    details = getattr(ticket, 'detalles', None)
-    if isinstance(details, dict):
-        return dict(details)
-    if isinstance(details, str) and details.strip():
-        try:
-            parsed = json.loads(details)
-            if isinstance(parsed, dict):
-                return parsed
-        except Exception:
-            pass
-    return {}
-
-
-def _save_ticket_details(ticket, details: dict):
-    import json
-    ticket.detalles = json.dumps(details, ensure_ascii=False)
-
-
-def _lead_details(ticket) -> dict:
-    if isinstance(ticket, TenantTicket):
-        details = getattr(ticket, "datos_extra", None)
-        return dict(details) if isinstance(details, dict) else {}
-    return _ticket_details(ticket)
-
-
-def _save_lead_details(ticket, details: dict):
-    if isinstance(ticket, TenantTicket):
-        ticket.datos_extra = dict(details or {})
-        flag_modified(ticket, "datos_extra")
-        return
-    _save_ticket_details(ticket, details)
+# One reading and one writing for every kind of case: see services/lead_details.py.
+_ticket_details = _lead_details = read_lead_details
+_save_ticket_details = _save_lead_details = save_lead_details
+_is_tenant_ticket_lead = is_commercial_tenant_case
+_extract_lead_contact = lead_contact
 
 
 def _resolve_tenant_lead_ticket(ticket_type: str, ticket_id: int):
@@ -5399,96 +5372,6 @@ def _resolve_tenant_lead_ticket(ticket_type: str, ticket_id: int):
     if normalized == "tenant":
         return TenantTicket.query.get(ticket_id)
     return None
-
-
-def _is_tenant_ticket_lead(ticket: TenantTicket) -> bool:
-    details = _lead_details(ticket)
-    category = str(getattr(ticket, "categoria", None) or "").strip().lower()
-    if category in {"lead_capture", "marketplace_assisted_order", "commerce_assisted_intake"}:
-        return True
-
-    metadata_markers = {
-        str(details.get("type") or "").strip().lower(),
-        str(details.get("contract_version") or "").strip().lower(),
-        str(details.get("intake_ticket_contract_version") or "").strip().lower(),
-        str(details.get("assisted_request_contract_version") or "").strip().lower(),
-    }
-    return (
-        "commerce_assisted_intake" in metadata_markers
-        or "marketplace.commerce_intake_ticket.v1" in metadata_markers
-        or "marketplace.assisted_request.v1" in metadata_markers
-        or bool(details.get("pedido_conversacional_id"))
-        or bool(details.get("conversational_order_id"))
-    )
-
-
-def _first_non_empty(*values):
-    for value in values:
-        if value is None:
-            continue
-        if isinstance(value, str):
-            cleaned = value.strip()
-            if cleaned:
-                return cleaned
-            continue
-        if value not in ("", [], {}):
-            return value
-    return None
-
-
-def _extract_lead_contact(ticket, details: dict) -> dict:
-    contact = _admin_dict(details.get("contact"))
-    customer_profile = _admin_dict(details.get("customer_profile"))
-    assisted_request = _admin_dict(details.get("assisted_request"))
-    crm_review_card = _admin_dict(details.get("crm_review_card"))
-    review_contact = _admin_dict(crm_review_card.get("contact"))
-    assisted_contact = _admin_dict(assisted_request.get("contact"))
-    public_follow_up = _admin_dict(assisted_request.get("public_follow_up"))
-    follow_up_contact = _admin_dict(public_follow_up.get("contact"))
-
-    return {
-        "nombre": _first_non_empty(
-            getattr(ticket, "nombre_vecino", None),
-            getattr(ticket, "nombre_cliente", None),
-            details.get("contact_name"),
-            details.get("nombre"),
-            details.get("name"),
-            contact.get("name"),
-            contact.get("nombre"),
-            customer_profile.get("name"),
-            customer_profile.get("nombre"),
-            assisted_contact.get("name"),
-            assisted_contact.get("nombre"),
-            review_contact.get("name"),
-            follow_up_contact.get("name"),
-        ),
-        "telefono": _first_non_empty(
-            getattr(ticket, "telefono_vecino", None),
-            getattr(ticket, "telefono_cliente", None),
-            details.get("contact_phone"),
-            details.get("telefono"),
-            details.get("phone"),
-            contact.get("phone"),
-            contact.get("telefono"),
-            customer_profile.get("phone"),
-            customer_profile.get("telefono"),
-            assisted_contact.get("phone"),
-            assisted_contact.get("telefono"),
-            review_contact.get("phone"),
-            follow_up_contact.get("phone"),
-        ),
-        "email": _first_non_empty(
-            getattr(ticket, "email_vecino", None),
-            getattr(ticket, "email_cliente", None),
-            details.get("contact_email"),
-            details.get("email"),
-            contact.get("email"),
-            customer_profile.get("email"),
-            assisted_contact.get("email"),
-            review_contact.get("email"),
-            follow_up_contact.get("email"),
-        ),
-    }
 
 
 def _lead_last_seen(ticket):
