@@ -1165,7 +1165,7 @@ def _admin_modules_payload(tenant: TenantProfile, *, education_profile: dict[str
             {
                 "id": "education",
                 "label": "Operación colegio",
-                "route": f"{base}/educacion",
+                "route": f"{base}/educacion/staff/inbox",
                 "endpoint": "/api/v1/education/admin/menu",
                 "secondary_endpoints": ["/api/v1/education/operations/summary", "/api/v1/education/cases?envelope=1"],
                 "widgets": ["family_context", "school_cases", "attendance", "communications"],
