@@ -335,11 +335,17 @@ def _safe_openai_suite_view(value: Any) -> dict[str, Any]:
     }
 
 
-def build_ai_provider_status_public_view(source_payload: dict[str, Any] | None = None) -> dict[str, Any]:
+def build_ai_provider_status_public_view(
+    source_payload: dict[str, Any] | None = None,
+    *,
+    include_configuration: bool = True,
+) -> dict[str, Any]:
     """Tenant/admin safe provider view for CRM surfaces.
 
     This intentionally excludes smoke results, base URLs and raw failure messages.
-    It only exposes operational readiness signals and public env var names.
+    It only exposes operational readiness signals and public env var names; the
+    names are for whoever runs the platform (``include_configuration``): a client
+    cannot do anything with them and has no reason to see how the server is set up.
     """
 
     source = source_payload if isinstance(source_payload, dict) else build_ai_provider_status()
@@ -357,6 +363,9 @@ def build_ai_provider_status_public_view(source_payload: dict[str, Any] | None =
         if str(item).strip() in _PUBLIC_PROVIDER_KEYS
     ]
     openai_suite = _safe_openai_suite_view(source.get("openai_suite"))
+    if not include_configuration:
+        for capability in openai_suite["capabilities"].values():
+            capability["configuration_env"] = []
     chat_runtime_by_provider = {
         "openai": bool(
             openai_suite["capabilities"]["chat_responses"]["runtime_configured"]

@@ -59,6 +59,7 @@ from services.global_writer_authority import (
 )
 from utils.auth_helpers import token_requerido
 from utils.permissions import require_role
+from utils.roles import is_super_admin_role
 
 v2_analytics_bp = Blueprint("v2_analytics", __name__, url_prefix="/api/v2/analytics")
 _OPERATIONS_DASHBOARD_CACHE_TTL_SECONDS = 20
@@ -1201,7 +1202,9 @@ def operations_ai_provider_status_v2(current_user):
     if not _feature_enabled(_integration_access(tenant), "analytics_dashboard"):
         return _integration_plan_required_response(tenant, "analytics_dashboard")
 
-    payload = build_ai_provider_status_public_view()
+    payload = build_ai_provider_status_public_view(
+        include_configuration=is_super_admin_role(getattr(current_user, "rol", None))
+    )
     payload.update(
         {
             "tenant": {
