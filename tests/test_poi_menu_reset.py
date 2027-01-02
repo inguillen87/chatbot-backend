@@ -10,7 +10,7 @@ class TestPOIFlowMenuReset(unittest.TestCase):
     def test_poi_response_shows_menu_and_clears_state(self, mock_occ):
         context = {"chat_db_context_data": {}}
         handler = PointsOfInterestHandler(context=context)
-        loc = {"lat": -33.0, "lon": -68.0, "address": "Test"}
+        loc = {"lat": -33.023818, "lon": -68.497164, "address": "Test"}  # within reach of the loaded spots
         resp = handler.handle({"pregunta": "estacionamiento", "location": loc})
         self.assertIn("Datos de estacionamiento", resp.get("message_body", ""))
         self.assertTrue(resp.get("options_list"))

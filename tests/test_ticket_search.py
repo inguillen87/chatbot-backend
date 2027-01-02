@@ -75,6 +75,32 @@ class TicketSearchTests(unittest.TestCase):
             self.assertEqual(len(data['tickets']), 1)
             self.assertEqual(data['tickets'][0]['nombre_usuario'], 'Carlos Perez')
 
+    def _numbers(self, typed):
+        with self.app.test_request_context(query_string={'q': typed}):
+            response = get_tickets_del_usuario_logic(self.admin)
+            self.assertEqual(response.status_code, 200)
+            return sorted(str(t['nro_ticket']).split('-')[-1] for t in response.get_json()['tickets'])
+
+    def test_search_finds_what_the_search_box_promises(self):
+        db.session.add(MunicipioTicket(id=4, nro_ticket='104', estado='nuevo', fecha=datetime.now(),
+                                       asunto='El portón no cierra', categoria='seguridad', direccion='Av. Mitre 250',
+                                       municipio_id=self.admin.id, tenant_id=self.tenant.id,
+                                       nombre_vecino='Ana Ruiz', telefono_vecino='+54 9 261 000-0104'))
+        db.session.commit()
+        for typed in ('porton', 'PORTÓN cierra', 'seguridad', 'mitre 250', 'ruiz porton', '261 000 0104', '2610000104', '104'):
+            self.assertEqual(self._numbers(typed), ['104'], typed)
+        # Every word counts, and a few loose digits are not a phone.
+        self.assertEqual(self._numbers('porton luminaria'), [])
+        self.assertEqual(self._numbers('2610'), [])
+
+    def test_number_search_compiles_as_text_for_shops(self):
+        from sqlalchemy.dialects import postgresql
+        from models import PymeTicket
+        from routes.ticket import _ticket_text_search_condition
+
+        sql = str(_ticket_text_search_condition(PymeTicket, '104').compile(dialect=postgresql.dialect()))
+        self.assertIn('CAST(pyme_ticket.nro_ticket AS VARCHAR)', sql)
+
     def test_search_finds_a_name_typed_without_accents(self):
         # Whoever attends looks for «suarez»: the neighbour was written «Suárez».
         db.session.add(MunicipioTicket(id=3, nro_ticket='102', estado='nuevo', fecha=datetime.now(),

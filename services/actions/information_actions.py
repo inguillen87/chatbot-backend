@@ -28,12 +28,23 @@ class ConsultarPuntosDeInteresActionHandler(BaseActionHandler):
                 categoria = cat
                 break
 
-        ubicacion = self.context.get("ubicacion_usuario") or "Junín, Mendoza"
-
         from services.config_loader import cargar_configuracion_municipio
 
         municipio_id = self.context.get("user_obj").municipio_id if self.context.get("user_obj") else "default"
         config_municipio = cargar_configuracion_municipio(municipio_id, "config.json")
+
+        ubicacion = (
+            self.context.get("ubicacion_usuario")
+            or (config_municipio or {}).get("ciudad")
+            or (self.context.get("municipio_config_actual") or {}).get("ciudad")
+            or ""
+        )
+        if not ubicacion:
+            return {
+                "success": True,
+                "message_to_user": "Decime en qué barrio o dirección estás y te muestro los lugares cercanos.",
+                "data": {"categoria": categoria, "ubicacion": None},
+            }
 
         # Por ahora, devolvemos una respuesta predefinida con un link a Google Maps.
         # Más adelante, se puede mejorar para que busque en la base de datos.

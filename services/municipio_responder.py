@@ -3861,16 +3861,43 @@ def _message_with_menu(message, context, include_greeting: bool = True, *, unit_
     return menu_payload
 
 
+_TEMAS_MUNICIPALES = {
+    "pago_de_tasas_vigentes": "el pago de tasas",
+    "licencia_de_conducir": "la licencia de conducir",
+    "solicitar_turnos": "los turnos",
+    "defensa_del_consumidor": "defensa del consumidor",
+    "recoleccion_residuos": "la recolección de residuos",
+    "zoonosis": "veterinaria y bromatología",
+}
+
+
+def _informacion_sin_cargar(tema: str, fuente: str) -> dict:
+    """The organization has not loaded this yet: say so and leave a way to go on.
+
+    Never the technical name of the action and never another organization's data.
+    """
+
+    return {
+        "message_body": (
+            f"Todavía no tengo cargada la información sobre {tema}. "
+            "Contame qué necesitás y lo vemos por acá, o pedí hablar con una persona del equipo."
+        ),
+        "options_list": [
+            {"texto": "Hablar con una persona", "action_id": "request_agent"},
+            {"texto": "Menú", "action_id": "menu_principal"},
+        ],
+        "message_type": "interactive_buttons",
+        "fuente": fuente,
+    }
+
+
 def handle_contactos_utiles_inicio(context, chat_db_context):
     """Handles the initial request for 'Contactos Útiles'."""
     municipio_id = context.get("municipio_id", MUNICIPIO_ID)
     contactos_data = cargar_contactos_utiles(municipio_id)
     categorias = contactos_data.get("categorias", []) if isinstance(contactos_data, dict) else []
     if not categorias:
-        return {
-            "message_body": "No se encontró información de contactos útiles en este momento.",
-            "message_type": "text"
-        }
+        return _informacion_sin_cargar("los contactos útiles", "contactos_utiles_sin_cargar")
 
     # Build buttons and map slug -> contactos
     categorias_map = {}
@@ -4456,11 +4483,9 @@ def handle_main_menu_action(action_id: str, context: dict, chat_db_context, *, u
             info = obtener_info_tramite_web(friendly_names.get(action_id, action_id), municipio_id)
 
         if "error" in info:
-            return {
-                "message_body": f"No encontré información sobre este trámite por el momento. ({action_id})",
-                "message_type": "text",
-                "fuente": "tramite_not_found"
-            }
+            return _informacion_sin_cargar(
+                _TEMAS_MUNICIPALES.get(action_id, f"«{str(action_id).replace('_', ' ')}»"), "tramite_not_found"
+            )
 
         response = {
             "message_body": info.get("contenido", ""),
@@ -4873,7 +4898,15 @@ def handle_main_menu_action(action_id: str, context: dict, chat_db_context, *, u
         return response
 
     if action_id == "web_municipio":
-        website_url = context.get("municipio_config_actual", {}).get("website_url", "https://www.juninmendoza.gov.ar/")
+        website_url = str((context.get("municipio_config_actual") or {}).get("website_url") or "").strip()
+        if not website_url:
+            # Another government's site is worse than no site at all.
+            return {
+                "message_body": "Todavía no tengo cargado el sitio web oficial. Decime qué necesitás y te ayudo por acá.",
+                "options_list": [{"texto": "Menú", "action_id": "menu_principal"}],
+                "message_type": "interactive_buttons",
+                "fuente": "handler_web_municipio_sin_sitio",
+            }
         return {
             "message_body": f"Podés encontrar toda la información oficial en nuestro sitio web.",
             "options_list": [{"texto": "Visitar Sitio Web", "url": website_url, "type": "url"}],
@@ -4964,7 +4997,7 @@ def handle_main_menu_action(action_id: str, context: dict, chat_db_context, *, u
         contactos_info = cargar_configuracion_municipio(context.get("municipio_id", MUNICIPIO_ID), "contactos_especializados.json")
         contacto_data = contactos_info.get("Veterinaria y Bromatologia", {})
         if not contacto_data:
-            return {"message_body": "No se encontró la información de contacto en este momento.", "message_type": "text"}
+            return _informacion_sin_cargar(_TEMAS_MUNICIPALES["zoonosis"], "contacto_sin_cargar")
 
         nombre = contacto_data.get("nombre")
         telefono = contacto_data.get("telefono")
@@ -4995,10 +5028,9 @@ def handle_main_menu_action(action_id: str, context: dict, chat_db_context, *, u
 
     # Fallback for any other action that is not explicitly handled above
     return {
-        "message_body": "Esta función no está implementada en este momento. Por favor, intentá con otra opción.",
-        "options_list": [],
-        "message_type": "text",
-        "fuente": f"unimplemented_{action_id}"
+        **_informacion_sin_cargar(
+            _TEMAS_MUNICIPALES.get(action_id, "ese tema"), f"unimplemented_{action_id}"
+        ),
     }
 
 
@@ -5479,6 +5511,16 @@ def handle_llm_interaction(app, pregunta_str, context, viewer_user, owner_user, 
         "datos_reclamo_actuales": datos_reclamo,
         "datos_sugerencia_actuales": datos_sugerencia,
     }
+    identidad_configurada = context.get("municipio_config_actual")
+    if isinstance(identidad_configurada, dict):
+        # Who is speaking comes from this organization's own settings, never
+        # from a name written for another one.
+        usuario_info_llm["asistente_nombre"] = (
+            identidad_configurada.get("assistant_name") or identidad_configurada.get("bot_name")
+        )
+        usuario_info_llm["organizacion_nombre"] = (
+            identidad_configurada.get("nombre_municipio") or identidad_configurada.get("nombre")
+        )
     whatsapp_inbound_context = normalize_safe_whatsapp_inbound_context(
         context.get("whatsapp_inbound_content")
     )
@@ -11637,6 +11679,9 @@ def responder_municipio(
                 "Municipio Inteligente",
             ):
                 final_municipio_config["nombre_municipio"] = "Municipalidad de Junín"
+            final_municipio_config["website_url"] = (
+                final_municipio_config.get("website_url") or "https://www.juninmendoza.gov.ar/"
+            )
             configuracion = (dict(tenant_profile.configuracion) if unit_of_work is not None
                 and isinstance(tenant_profile.configuracion, dict) else tenant_profile.configuracion)
             if not isinstance(configuracion, dict):

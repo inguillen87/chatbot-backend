@@ -16,6 +16,7 @@ CONTEXTO_MUNICIPIO = "contexto_municipio_v2"
 logger = logging.getLogger(__name__)
 
 PARKING_FILE = Path(__file__).resolve().parents[1] / "data" / "estacionamiento" / "parking_spots.json"
+PARKING_RADIUS_M = 10_000
 
 class PointsOfInterestHandler:
     """Handle generic points-of-interest queries using the LLM tool system.
@@ -280,8 +281,27 @@ class PointsOfInterestHandler:
             def dist(item: dict) -> float:
                 return _dist_m(lat, lon, item["lat"], item["lon"])
 
-            sorted_spots = sorted(self.parking_data, key=dist)
-            prioritized = sorted(matching_spots, key=dist) if matching_spots else []
+            # The bundled spots belong to one city. A street with the same name
+            # somewhere else must not be answered with places from there.
+            sorted_spots = sorted(
+                (item for item in self.parking_data if dist(item) <= PARKING_RADIUS_M), key=dist
+            )
+            if not sorted_spots:
+                from .municipio_responder import _message_with_menu
+
+                payload = _message_with_menu(
+                    "Todavía no tengo datos de estacionamiento para esa zona.",
+                    self.context,
+                    include_greeting=False,
+                )
+                payload.update({
+                    "fuente": "points_of_interest_handler",
+                    "geocode_source": info.get("geocode_source"),
+                })
+                return payload
+            prioritized = sorted(
+                (item for item in matching_spots if dist(item) <= PARKING_RADIUS_M), key=dist
+            )
             nearest = self._merge_spot_lists(prioritized, sorted_spots, 3)
         else:
             if matching_spots:

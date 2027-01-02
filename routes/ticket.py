@@ -1,4 +1,5 @@
 import json
+import re
 import os
 import uuid
 import logging
@@ -84,7 +85,7 @@ from services.geo.route import obtener_ruta
 from utils.auth_helpers import token_requerido, anon_o_token_requerido, admin_o_empleado_requerido, _explicit_admin_request_tenant, auth_sin_escrituras_implicitas
 from utils.permissions import require_role
 from collections import defaultdict
-from sqlalchemy import case, or_, func, exists, false, literal_column, not_, select
+from sqlalchemy import String, and_, case, cast, or_, func, exists, false, literal_column, not_, select
 from sqlalchemy.exc import SQLAlchemyError
 from utils.ticket_utils import normalize_category
 from utils.time_utils import datetime_to_iso_utc, get_local_now
@@ -831,6 +832,57 @@ def _apply_ticket_category_filter(query, TicketModel, category: Any = None, cate
     return query.filter(TicketModel.categoria == category_value)
 
 
+# What the search box of the inbox promises: number, subject, name, document or
+# phone. Place and category too, because that is how people remember a case.
+_TICKET_SEARCH_TEXT_COLUMNS = (
+    "asunto", "categoria", "direccion", "distrito", "nombre_vecino", "nombre_display_whatsapp", "estado",
+)
+_TICKET_SEARCH_CODE_COLUMNS = ("nro_ticket", "dni", "dni_vecino")
+_TICKET_SEARCH_PHONE_COLUMNS = ("telefono", "telefono_vecino")
+
+
+def _ticket_text_search_condition(TicketModel, search_query):
+    """Every word typed has to appear somewhere in the case.
+
+    Numbers are compared as text: a shop's ticket number is an integer column
+    and PostgreSQL refuses a text search on it.
+    """
+
+    def _columns(names):
+        return [getattr(TicketModel, name) for name in names if hasattr(TicketModel, name)]
+
+    words = search_query.split()[:8]
+    conditions = [
+        or_(
+            contiene_sin_tildes(User.name, word),
+            *(contiene_sin_tildes(column, word) for column in _columns(_TICKET_SEARCH_TEXT_COLUMNS)),
+            # «M-1042» is how the number is shown; some tables keep only «1042».
+            *(
+                cast(column, String).ilike(f"%{code}%")
+                for column in _columns(_TICKET_SEARCH_CODE_COLUMNS)
+                for code in {word, re.sub(r"^[A-Za-z]-(?=\d)", "", word)}
+            ),
+        )
+        for word in words
+    ]
+    matches = and_(*conditions)
+    digits = re.sub(r"\D", "", search_query)
+    # A phone is written with spaces, dashes or a plus sign: only its digits count,
+    # and only when there are enough of them to mean a phone.
+    if len(digits) >= 6 and not re.search(r"[^\d\s()+.-]", search_query):
+        phone_columns = _columns(_TICKET_SEARCH_PHONE_COLUMNS)
+        if phone_columns:
+            matches = or_(matches, *(_only_digits(column).like(f"%{digits}%") for column in phone_columns))
+    return matches
+
+
+def _only_digits(column):
+    expression = column
+    for character in (" ", "-", "(", ")", "+", "."):
+        expression = func.replace(expression, character, "")
+    return expression
+
+
 def _apply_ticket_filter_set(query, TicketModel, ticket_type: str, filters: Mapping[str, Any], exclude=None, sla_evidence_ids=None):
     exclude = set(exclude or [])
 
@@ -847,20 +899,9 @@ def _apply_ticket_filter_set(query, TicketModel, ticket_type: str, filters: Mapp
         if search_query:
             search_query = str(search_query).strip()
         if search_query:
-            like_pattern = f"%{search_query}%"
-            search_filters = [
-                # A name is found however it was typed: «perez» finds «Pérez».
-                contiene_sin_tildes(User.name, search_query),
-                TicketModel.nro_ticket.ilike(like_pattern),
-                TicketModel.estado.ilike(like_pattern),
-            ]
-            if hasattr(TicketModel, "nombre_vecino"):
-                search_filters.append(contiene_sin_tildes(TicketModel.nombre_vecino, search_query))
-            if hasattr(TicketModel, "dni"):
-                search_filters.append(TicketModel.dni.ilike(like_pattern))
-            if hasattr(TicketModel, "dni_vecino"):
-                search_filters.append(TicketModel.dni_vecino.ilike(like_pattern))
-            query = query.outerjoin(User, TicketModel.user_id == User.id).filter(or_(*search_filters))
+            query = query.outerjoin(User, TicketModel.user_id == User.id).filter(
+                _ticket_text_search_condition(TicketModel, search_query)
+            )
 
     if "status" not in exclude:
         requested_status = filters.get("status")

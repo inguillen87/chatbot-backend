@@ -1802,9 +1802,19 @@ class VoiceStreamService:
         tenant_label = tenant_name or "tu organizacion"
         vertical = self._resolve_requested_vertical() or self.voice_vertical
         if vertical == "municipio":
+            config = self._resolve_municipio_config()
+            raw_name = config.get("assistant_name") or config.get("bot_name")
+            assistant_name = " ".join(raw_name.split())[:80] if isinstance(raw_name, str) else ""
+            if assistant_name.lower() in {"asistente virtual", "asistente municipal", "municipio inteligente"}:
+                assistant_name = ""
+            introduction = (
+                f"Soy {assistant_name}, el asistente telefonico municipal. "
+                if assistant_name
+                else "Soy el asistente telefonico municipal. "
+            )
             return (
                 f"{name_prefix}Te damos la bienvenida a {tenant_label}. "
-                "Soy JUNI, el asistente telefonico municipal. "
+                f"{introduction}"
                 "Puedo ayudarte a iniciar un reclamo, consultar el estado de un ticket, "
                 "pedir informacion de tramites o derivarte con un operador. "
                 "Decime que queres hacer."
