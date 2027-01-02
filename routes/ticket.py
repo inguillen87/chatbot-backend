@@ -55,6 +55,7 @@ from services.operational_heatmap_access import (
     is_employee_heatmap_viewer,
 )
 from services.operational_intelligence import observe_legacy_ticket_sla
+from services.meta_claim_status_notice import _label as _claim_status_label
 from services.tenant_ticket_scope import (
     TicketTenantScopeError,
     municipio_ticket_belongs_to_tenant,
@@ -908,6 +909,9 @@ def _apply_ticket_filter_set(query, TicketModel, ticket_type: str, filters: Mapp
         if requested_status and requested_status != "todos":
             if requested_status == "resuelto":
                 query = query.filter(TicketModel.estado.in_(["resuelto", "cerrado"]))
+            elif requested_status in {"esperando_agente", "esperando_agente_en_vivo"}:
+                # Both are «Esperando atención» for the team: one filter, all of them.
+                query = query.filter(TicketModel.estado.in_(["esperando_agente", "esperando_agente_en_vivo"]))
             else:
                 query = query.filter(TicketModel.estado == requested_status)
 
@@ -4178,6 +4182,39 @@ def responder_a_ticket(current_user: User, tipo: str, ticket_id: int):
     return jsonify(ticket_data_respuesta), 200
 
 # ---------- CAMBIAR ESTADO DE TICKET ----------
+@ticket_bp.route('/tickets/<string:tipo>/<int:ticket_id>/parecidos', methods=['GET'])
+@token_requerido
+@admin_o_empleado_requerido
+@auth_sin_escrituras_implicitas
+def obtener_tickets_parecidos(current_user: User, tipo: str, ticket_id: int):
+    """Casos abiertos del mismo tema y el mismo lugar, para resolverlos juntos."""
+    if tipo not in {"municipio", "pyme"}:
+        return jsonify({"error": "Tipo de ticket no válido."}), 400
+    from services.ticket_similar import (
+        CONTRACT_VERSION, RADIUS_M, find_similar_open_tickets, similar_ticket_payload,
+    )
+
+    model = MunicipioTicket if tipo == "municipio" else PymeTicket
+    ticket_obj = db.session.get(model, ticket_id)
+    if not ticket_obj or not _ticket_scope_access_allows(tipo, ticket_obj, current_user):
+        return jsonify({"error": "Ticket no encontrado."}), 404
+    tenant, _, _ = _resolve_tenant_scope(current_user)
+    scoped_query = (
+        scoped_municipio_ticket_query(tenant) if tipo == "municipio"
+        else PymeTicket.query.filter(PymeTicket.tenant_id == tenant.id)
+    )
+    context = build_workflow_context(current_user, tenant=tenant)
+    items = [
+        similar_ticket_payload(
+            row, tipo, build_workflow_instance(row["ticket"], tipo, actor=current_user, tenant=tenant, context=context)
+        )
+        for row in find_similar_open_tickets(scoped_query, model, ticket_obj, current_user)
+    ]
+    response = jsonify({"contract_version": CONTRACT_VERSION, "radius_m": RADIUS_M, "ticket_id": ticket_obj.id, "items": items})
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
 @ticket_bp.route('/tickets/<string:tipo>/<int:ticket_id>/estado', methods=['PUT'])
 @token_requerido
 @admin_o_empleado_requerido
@@ -4212,7 +4249,8 @@ def cambiar_estado_ticket(current_user: User, tipo: str, ticket_id: int):
     comentario_estado = TicketComentario(
         municipio_ticket_id=ticket_obj.id if tipo == "municipio" else None,
         pyme_ticket_id=ticket_obj.id if tipo == "pyme" else None,
-        comentario=f"Estado actualizado a '{nuevo_estado}'",
+        # People read this note too: the name of the state, not the internal one.
+        comentario=f"El caso pasó a «{_claim_status_label(nuevo_estado)}»",
         user_id=current_user.id,
         es_admin=True,
         origen="sistema",
