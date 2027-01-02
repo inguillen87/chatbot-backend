@@ -17,10 +17,11 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func
 
 from extensions import db
-from models import MarketOrder, MarketOrderItem, MunicipioTicket, Order, PedidoConversacional, PymePedido, PymeTicket, TenantProfile, TicketComentario
+from models import MarketOrderItem, MunicipioTicket, PymeTicket, TenantProfile, TicketComentario
+from services.tenant_orders import CANCELLED, tenant_orders
 
 from .filters import AnalyticsFilters
-from .repository import _municipio_tenant_for_filters, _pyme_tenant_for_filters, municipio_ticket_query, pyme_pedido_query, pyme_ticket_query
+from .repository import _municipio_tenant_for_filters, _pyme_tenant_for_filters, municipio_ticket_query, pyme_ticket_query
 
 logger = logging.getLogger(__name__)
 
@@ -35,10 +36,6 @@ CHANNEL_WORDS = {
     "presencial": "En persona", "manual": "Cargado por el equipo", "api": "Otro sistema",
 }
 _CLOSED = {"cerrado", "resuelto", "completado", "closed", "resolved"}
-_CANCELLED = {"cancelado", "cancelada", "cancelled", "canceled", "rechazado", "rejected", "anulado"}
-# A chat order that never got to be paid is a try, not an order.
-_UNFINISHED = {"pendiente_pago", "borrador", "draft", "abandonado"}
-
 
 def _local(moment: Any) -> Optional[datetime]:
     if not isinstance(moment, datetime):
@@ -112,31 +109,9 @@ def _cases(filters: AnalyticsFilters, *, municipal: bool) -> List[Dict[str, Any]
 
 
 def _orders(filters: AnalyticsFilters, tenant: TenantProfile) -> List[Dict[str, Any]]:
-    """Every way an order can come in, once: the same purchase may have left a trace in two places."""
-    from services.commerce_unified import dedupe_unified_orders
-
-    def within(query, column):
-        return query.filter(column >= filters.date_from, column <= filters.date_to)
-
-    found: List[Dict[str, Any]] = []
-
-    def add(model: str, row_id, at, total, status, channel, metadata=None):
-        found.append({"source_model": model, "source_id": row_id, "created_at": at, "total": float(total) if total is not None else None,
-                      "status": str(status or "").strip().lower(), "channel": channel, "metadata": metadata if isinstance(metadata, dict) else {}})
-
-    for row in within(db.session.query(MarketOrder.id, MarketOrder.created_at, MarketOrder.total_monetary, MarketOrder.status, MarketOrder.channel,
-                                       MarketOrder.metadata_payload).filter(MarketOrder.tenant_id == tenant.id), MarketOrder.created_at):
-        add("MarketOrder", *row)
-    for row in pyme_pedido_query(filters).with_entities(PymePedido.id, PymePedido.fecha, PymePedido.monto_total, PymePedido.estado, PymePedido.channel, PymePedido.idempotency_key):
-        add("PymePedido", *row[:5], {"idempotency_key": row[5]})
-    for row in within(db.session.query(PedidoConversacional.id, PedidoConversacional.created_at, PedidoConversacional.monto_monetario, PedidoConversacional.estado,
-                                       PedidoConversacional.origen).filter(PedidoConversacional.tenant_id == tenant.id), PedidoConversacional.created_at):
-        add("PedidoConversacional", *row)
-    for row in within(db.session.query(Order.id, Order.created_at, Order.total, Order.status, Order.channel).filter(Order.tenant_id == tenant.id), Order.created_at):
-        add("Order", *row)
     wanted = {value.lower() for value in filters.canales}
-    return [order for order in dedupe_unified_orders(found)
-            if order["status"] not in _CANCELLED | _UNFINISHED and (not wanted or str(order["channel"] or "").lower() in wanted)]
+    return [order for order in tenant_orders(tenant, since=filters.date_from, until=filters.date_to)
+            if order["status"] not in CANCELLED and (not wanted or str(order["channel"] or "").lower() in wanted)]
 
 
 def _best_sellers(order_ids: Sequence[int]) -> Counter:
