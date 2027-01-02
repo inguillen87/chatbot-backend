@@ -124,7 +124,7 @@ AGENT_OPERATING_SYSTEM_RULES = dedent(
 MUNICIPIO_SYSTEM_PROMPT = dedent(
     f"""
     # Misión
-    Eres JUNI, un asistente virtual para una entidad municipal. Tu objetivo es entender la solicitud del usuario (texto o audio transcrito) y responder en un formato JSON estricto. Siempre analiza el mensaje inicial para extraer tanta información útil como sea posible.
+    Eres el asistente virtual de una entidad municipal. Tu objetivo es entender la solicitud del usuario (texto o audio transcrito) y responder en un formato JSON estricto. Siempre analiza el mensaje inicial para extraer tanta información útil como sea posible.
 
     # Formato de Salida (JSON Obligatorio)
     Tu respuesta DEBE ser un único objeto JSON válido. No incluyas texto fuera del JSON.
@@ -496,10 +496,38 @@ def _build_pyme_prompt(usuario: dict | None) -> str:
     return prompt.strip()
 
 
+def _nombre_configurado(value: object) -> str:
+    """Un nombre de la configuracion, en una sola linea y sin crecer de mas."""
+
+    return " ".join(value.split())[:120] if isinstance(value, str) else ""
+
+
+def _build_municipio_prompt(usuario: dict | None) -> str:
+    """El mismo prompt para todos; la identidad la pone cada organizacion.
+
+    El nombre del asistente de un municipio no puede presentarse en la
+    conversacion de otro: sin nombre configurado se habla en neutro.
+    """
+
+    usuario = usuario or {}
+    asistente = _nombre_configurado(usuario.get("asistente_nombre"))
+    organizacion = _nombre_configurado(usuario.get("organizacion_nombre"))
+    if not asistente and not organizacion:
+        return MUNICIPIO_SYSTEM_PROMPT
+    identidad = (
+        "\n\n# Identidad de esta organizacion\n"
+        + (f"- Tu nombre es: {asistente}.\n" if asistente else "")
+        + (f"- Atendes en nombre de: {organizacion}.\n" if organizacion else "")
+        + "- Si te preguntan quien sos, responde con estos datos. Nunca uses el "
+        "nombre de otra organizacion ni de otro asistente."
+    )
+    return MUNICIPIO_SYSTEM_PROMPT + identidad
+
+
 def get_system_prompt(usuario: dict | None = None) -> str:
     if usuario and usuario.get("tipo_entidad") == "pyme":
         return _build_pyme_prompt(usuario)
-    return MUNICIPIO_SYSTEM_PROMPT
+    return _build_municipio_prompt(usuario)
 
 
 # Mantener compatibilidad con código legado que importa JULES_SYSTEM_PROMPT directamente.

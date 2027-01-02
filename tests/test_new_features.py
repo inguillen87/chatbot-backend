@@ -83,6 +83,11 @@ class TestNewFeatures(unittest.TestCase):
         self.app_context = self.app.app_context()
         self.app_context.push()
         db.create_all()
+        # These cases check how a question reaches its answer, so the
+        # organization under test owns the bundled information pack.
+        owns_pack = patch("services.config_loader._may_use_bundled_municipal_pack", return_value=True)
+        owns_pack.start()
+        self.addCleanup(owns_pack.stop)
 
     def tearDown(self):
         db.session.remove()

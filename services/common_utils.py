@@ -858,6 +858,11 @@ def _get_main_menu_payload(
 
     tenant_name_text = _resolve_tenant_name()
 
+    def _presentacion(nombre_asistente: Optional[str]) -> str:
+        """Quién habla. Sin nombre propio no se presta el de otra organización."""
+        nombre = nombre_asistente or (tenant_name_text if tenant_name_text != "tu municipio" else "")
+        return f"{nombre}, asistente virtual de {tenant_name_text}" if nombre else f"el asistente virtual de {tenant_name_text}"
+
     # --- PYME LOGIC: If the user is interacting with a Pyme, use the specific Pyme menu generator ---
     if owner_user and getattr(owner_user, "tipo_chat", "") == "pyme":
         from services.pyme_menu import get_pyme_menu_payload
@@ -913,10 +918,9 @@ def _get_main_menu_payload(
         assistant_name = _sanitize_assistant_name(
             municipio_config.get("assistant_name") or municipio_config.get("bot_name")
         ) if isinstance(municipio_config, dict) else ""
-        assistant_name = assistant_name or (tenant_name_text if tenant_name_text != "tu municipio" else "JUNI")
         greeting = (
             f"👋 *¡Hola, {user_name}!* Bienvenido a *{tenant_name_text}*."
-            if user_name else f"¡Hola! Soy {assistant_name}, asistente virtual de {tenant_name_text}."
+            if user_name else f"¡Hola! Soy {_presentacion(assistant_name)}."
         )
         return {
             "message_body": welcome_message_override or greeting,
@@ -941,11 +945,9 @@ def _get_main_menu_payload(
             assistant_name = _sanitize_assistant_name(
                 municipio_config.get("assistant_name") or municipio_config.get("bot_name")
             )
-        if not assistant_name:
-            assistant_name = tenant_name_text if tenant_name_text != "tu municipio" else "JUNI"
         return {
             "message_body": (
-                f"¡Hola! Soy {assistant_name}, asistente virtual de {tenant_name_text}. "
+                f"¡Hola! Soy {_presentacion(assistant_name)}. "
                 "Para empezar más rápido, elegí una categoría del menú o contame directamente qué necesitás. "
                 "Si querés, también podés decirme tu nombre para personalizar la atención."
             ),

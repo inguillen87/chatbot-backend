@@ -1,3 +1,4 @@
+import pytest
 import types
 from contextlib import nullcontext
 from unittest.mock import patch
@@ -179,24 +180,41 @@ def test_variation_selector_emoji_shortcut(owner_user):
     assert flow["datos_reclamo"]["categoria"] == "Arreglo de calle"
 
 
-def test_car_emoji_triggers_licencia(owner_user):
+@pytest.fixture()
+def owns_information_pack(monkeypatch):
+    """The organization under test is the one the bundled pack was written for."""
+    monkeypatch.setattr("services.config_loader._may_use_bundled_municipal_pack", lambda _id: True)
+
+
+def test_car_emoji_triggers_licencia(owner_user, owns_information_pack):
     result = run_turn("\U0001F697", owner_user=owner_user)
     assert "Licencia de Conducir" in result.response["message_body"]
 
 
-def test_car_variation_emoji_triggers_licencia(owner_user):
+def test_car_variation_emoji_triggers_licencia(owner_user, owns_information_pack):
     result = run_turn("\U0001F697\uFE0F", owner_user=owner_user)
     assert "Licencia de Conducir" in result.response["message_body"]
 
 
-def test_phone_emoji_triggers_contactos(owner_user):
+def test_phone_emoji_triggers_contactos(owner_user, owns_information_pack):
     result = run_turn("\U0001F4DE", owner_user=owner_user)
     assert "Seleccioná una categoría" in result.response["message_body"]
 
 
-def test_calendar_emoji_triggers_turnos(owner_user):
+def test_calendar_emoji_triggers_turnos(owner_user, owns_information_pack):
     result = run_turn("\U0001F4C5", owner_user=owner_user)
     assert any("Solicitar Turno" in opt.get("texto", "") for opt in result.response.get("options_list", []))
+
+
+@pytest.mark.parametrize("emoji, tema", [
+    ("\U0001F697", "la licencia de conducir"), ("\U0001F4DE", "los contactos útiles"), ("\U0001F4C5", "los turnos"),
+])
+def test_missing_information_is_said_plainly_and_leaves_a_way_out(owner_user, monkeypatch, emoji, tema):
+    monkeypatch.setattr("services.config_loader._may_use_bundled_municipal_pack", lambda _id: False)
+    response = run_turn(emoji, owner_user=owner_user).response
+    assert f"Todavía no tengo cargada la información sobre {tema}" in response["message_body"]
+    assert "_" not in response["message_body"]
+    assert [option["texto"] for option in response["options_list"]] == ["Hablar con una persona", "Menú"]
 
 
 def test_tap_emoji_triggers_water(owner_user):

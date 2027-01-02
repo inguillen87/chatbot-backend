@@ -51,6 +51,56 @@ _pyme_config_cache = {}
 _pyme_mtime_cache = {}
 
 
+# The bundled ``default`` municipal pack was written for one client: its
+# phones, offices, procedures and links are that client's. Only that client
+# may keep reading it through the fallback.
+_BUNDLED_PACK_SLUGS = frozenset({"junin", "municipalidad-de-junin"})
+_BUNDLED_PACK_OWNER_EMAIL = "mauricio@junin.com"
+
+
+def _may_use_bundled_municipal_pack(municipio_id: str) -> bool:
+    """Whether the bundled pack belongs to this organization.
+
+    Without a database at hand (imports, scripts, isolated tests) the previous
+    behaviour is kept. With one, an organization that is not the pack's owner
+    gets no data instead of another government's contact details.
+    """
+
+    if not municipio_id.isdigit():
+        return municipio_id in _BUNDLED_PACK_SLUGS or municipio_id == "default"
+    try:
+        from flask import has_app_context
+
+        if not has_app_context():
+            return True
+        from sqlalchemy import or_
+
+        from database import db
+        from models import TenantProfile, User
+
+        owner_id = int(municipio_id)
+        with db.session.no_autoflush:
+            # Callers pass either the owner's id or the older municipal id its
+            # users carry: both lead to the same organization.
+            same_organization = db.session.query(User.id).filter(User.municipio_id == owner_id)
+            slugs = [
+                str(row[0] or "").strip().lower()
+                for row in db.session.query(TenantProfile.slug)
+                .filter(or_(TenantProfile.municipio_id == owner_id, TenantProfile.municipio_id.in_(same_organization)))
+                .all()
+            ]
+            if any(slug in _BUNDLED_PACK_SLUGS for slug in slugs):
+                return True
+            owner = db.session.query(User.email).filter(User.id == owner_id).first()
+        return bool(owner) and str(owner[0] or "").strip().lower() == _BUNDLED_PACK_OWNER_EMAIL
+    except Exception as exc:  # pragma: no cover - defensive, keeps service up
+        logger.warning(
+            "[CONFIG] municipal pack owner could not be resolved error_type=%s",
+            type(exc).__name__,
+        )
+        return True
+
+
 def cargar_configuracion_municipio(
     municipio_id: str,
     archivo: str,
@@ -77,11 +127,12 @@ def cargar_configuracion_municipio(
         if os.path.exists(repo_ruta):
             ruta = repo_ruta
         elif municipio_id != "default" and fallback_to_default:
-            # Fallback to the shared "default" configuration when a municipality
-            # specific file is missing. This prevents noisy errors in logs and
-            # keeps behaviour consistent for municipalities that have not yet
-            # provided their own overrides.
-            return cargar_configuracion_municipio("default", archivo)
+            # The bundled pack still completes its own organization. Any other
+            # one that has not loaded its data gets an empty answer: callers
+            # already say «todavía no está cargado» for that case.
+            if _may_use_bundled_municipal_pack(municipio_id):
+                return cargar_configuracion_municipio("default", archivo)
+            return {}
 
     try:
         mtime = os.path.getmtime(ruta)
