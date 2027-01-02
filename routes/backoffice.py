@@ -904,27 +904,6 @@ def backoffice_summary(current_user: User):
 # ---------------------------------------------------------------------------
 # /api/v2/backoffice operations contracts
 
-_ORDER_FINAL_STATES = {
-    "finalizado",
-    "finalizada",
-    "completado",
-    "completada",
-    "entregado",
-    "entregada",
-    "cancelado",
-    "cancelada",
-}
-_ORDER_CONFIRMED_REVENUE_STATES = {
-    "pagado",
-    "pagada",
-    "finalizado",
-    "finalizada",
-    "completado",
-    "completada",
-    "entregado",
-    "entregada",
-}
-
 
 def _resolve_tenant_for_v2(current_user: User, explicit_slug: Any = _TENANT_SELECTOR_ABSENT) -> TenantProfile | None:
     if explicit_slug is _TENANT_SELECTOR_ABSENT:
@@ -1352,24 +1331,42 @@ def _orders_for_tenant(tenant: TenantProfile) -> list[PymePedido]:
 
 
 def _order_actions_for_status(status: str) -> list[str]:
-    state = _normalized_state(status)
-    if state in {"cancelado", "cancelada"}:
+    from services.tenant_orders import CANCELLED, DELIVERED, order_state
+
+    state = order_state(status)
+    if state in CANCELLED:
         return ["view", "export"]
-    if state in _ORDER_FINAL_STATES:
+    if state in DELIVERED:
         return ["view", "export", "send_receipt"]
     return ["view", "confirm_payment", "change_status", "assign_dispatch", "cancel"]
 
 
+def _order_row(order: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": order["source_id"],
+        "source_model": order["source_model"],
+        "number": order["number"],
+        "status": order["raw_status"],
+        "total": order["total"],
+        "customer": order["customer"],
+        "created_at": _iso(order["created_at"]),
+        # Only these orders have a public tracking page by number.
+        "detail_endpoint": f"/api/public/tracking/experience?kind=order&code={order['number']}" if order["source_model"] == "PymePedido" else None,
+        "allowed_actions": _order_actions_for_status(order["raw_status"]),
+    }
+
+
 def _orders_summary_payload(tenant: TenantProfile, request_id: str) -> dict[str, Any]:
-    orders = _orders_for_tenant(tenant)
-    active = [order for order in orders if _normalized_state(order.estado) not in _ORDER_FINAL_STATES]
-    finalized = [order for order in orders if _normalized_state(order.estado) in _ORDER_FINAL_STATES]
-    confirmed_revenue = sum(float(order.monto_total or 0) for order in orders if _normalized_state(order.estado) in _ORDER_CONFIRMED_REVENUE_STATES)
-    pending_revenue = sum(float(order.monto_total or 0) for order in active if _normalized_state(order.estado) not in _ORDER_CONFIRMED_REVENUE_STATES)
-    statuses = _counter_filter(orders, lambda order: getattr(order, "estado", None), fallback="Sin estado")
+    from services.tenant_orders import CANCELLED, DELIVERED, PAID, TO_CONFIRM, TO_PREPARE, tenant_orders
+
+    orders = tenant_orders(tenant)
+    active = [order for order in orders if order["status"] not in CANCELLED | DELIVERED]
+    statuses = _counter_filter(orders, lambda order: order["raw_status"], fallback="Sin estado")
+    confirmed_revenue = sum(order["total"] or 0 for order in orders if order["status"] in PAID | DELIVERED)
+    pending_revenue = sum(order["total"] or 0 for order in active if order["status"] not in PAID)
     data_quality_notes: list[str] = []
-    if orders and not hasattr(PymePedido, "asignado_a_id"):
-        data_quality_notes.append("Los pedidos aun no tienen campo de responsable; no se publica un conteo inventado de responsables.")
+    if orders:
+        data_quality_notes.append("Los pedidos todavía no tienen responsable asignado: no se publica un conteo.")
 
     return {
         "contract_version": "backoffice.orders_summary.v1",
@@ -1378,23 +1375,16 @@ def _orders_summary_payload(tenant: TenantProfile, request_id: str) -> dict[str,
         "summary": {
             "total": len(orders),
             "active": len(active),
-            "finalized": len(finalized),
+            "finalized": len(orders) - len(active),
+            "to_confirm": sum(order["status"] in TO_CONFIRM for order in active),
+            "to_prepare": sum(order["status"] in TO_PREPARE for order in active),
             "confirmed_revenue": round(confirmed_revenue, 2),
             "pending_revenue": round(pending_revenue, 2),
             "unassigned": None,
         },
         "statuses": statuses,
         "active_orders": [
-            {
-                "id": order.id,
-                "number": order.nro_pedido,
-                "status": order.estado,
-                "total": order.monto_total,
-                "customer": order.nombre_cliente,
-                "created_at": _iso(order.fecha),
-                "detail_endpoint": f"/api/public/tracking/experience?kind=order&code={order.nro_pedido}",
-                "allowed_actions": _order_actions_for_status(order.estado),
-            }
+            _order_row(order)
             for order in active[:25]
         ],
         "actions_by_status": {
@@ -1809,14 +1799,10 @@ def _export_rows(
         rows.sort(key=lambda row: (row.get("created_at") or "", row["source_model"], row["id"]), reverse=True)
         return rows
     if resource == "orders":
-        orders = _orders_for_tenant(tenant)
-        return [{
-            "id": order.id, "number": order.nro_pedido, "status": order.estado,
-            "total": order.monto_total, "customer": order.nombre_cliente,
-            "created_at": _iso(order.fecha),
-            "detail_endpoint": f"/api/public/tracking/experience?kind=order&code={order.nro_pedido}",
-            "allowed_actions": _order_actions_for_status(order.estado),
-        } for order in orders if "statuses" not in filters or _normalized_state(order.estado) in filters["statuses"]]
+        from services.tenant_orders import tenant_orders
+
+        return [_order_row(order) for order in tenant_orders(tenant)
+                if "statuses" not in filters or _normalized_state(order["raw_status"]) in filters["statuses"]]
     if resource == "contacts":
         return _collect_contacts(tenant, current_user)
     if resource == "team":
