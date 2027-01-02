@@ -1,8 +1,11 @@
+from functools import wraps
+
 from flask import Blueprint, request, jsonify, g, abort
 from models import db, MarketOrder, MarketOrderItem, CatalogoItem, TenantProfile
 from utils.auth_helpers import token_requerido
 from utils.tenant import require_tenant
 from utils.auth_decorators import _is_authorized_for_tenant
+from utils.permissions import require_role
 from services.notification_settings_contract import (
     NotificationSettingsError,
     merge_notification_update,
@@ -12,9 +15,24 @@ from services.notification_settings_contract import (
 
 admin_market_bp = Blueprint('admin_market', __name__)
 
+
+def own_tenant_only(view):
+    """The organization comes from the address, so being signed in is not enough: it has to be theirs."""
+
+    @wraps(view)
+    def guarded(user, *args, **kwargs):
+        tenant = g.tenant_profile
+        if not _is_authorized_for_tenant(user, tenant_id=tenant.id, tenant_slug=tenant.slug):
+            return jsonify({"error": "No tenés acceso a esta organización.", "reason_code": "tenant_forbidden"}), 403
+        return view(user, *args, **kwargs)
+
+    return guarded
+
 @admin_market_bp.route('/orders', methods=['GET'])
 @token_requerido
+@require_role("admin", "empleado", "super_admin")
 @require_tenant
+@own_tenant_only
 def list_orders(user, slug):
     """List orders for the current tenant."""
     # Enforce authorization using the new decorator logic
@@ -60,7 +78,9 @@ def list_orders(user, slug):
 
 @admin_market_bp.route('/orders', methods=['POST'])
 @token_requerido
+@require_role("admin", "empleado", "super_admin")
 @require_tenant
+@own_tenant_only
 def create_order(user, slug):
     """Create a manual order."""
     data = request.get_json()
@@ -122,7 +142,9 @@ def create_order(user, slug):
 
 @admin_market_bp.route('/orders/<int:order_id>', methods=['PUT'])
 @token_requerido
+@require_role("admin", "empleado", "super_admin")
 @require_tenant
+@own_tenant_only
 def update_order(user, order_id, slug):
     """Update order status or notes."""
     order = MarketOrder.legacy_safe_query().filter_by(id=order_id, tenant_id=g.tenant_profile.id).first_or_404()
@@ -142,7 +164,9 @@ def update_order(user, order_id, slug):
 
 @admin_market_bp.route('/notifications', methods=['GET', 'PUT'])
 @token_requerido
+@require_role("admin", "empleado", "super_admin")
 @require_tenant
+@own_tenant_only
 def notification_settings(user, slug):
     """Manage tenant notification settings."""
     tenant = g.tenant_profile

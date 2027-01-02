@@ -5,6 +5,7 @@ from decimal import Decimal
 from functools import lru_cache
 from typing import Dict, List, Optional, Tuple
 import logging
+from urllib.parse import quote
 
 from flask import Blueprint, g, jsonify, request, session, abort, make_response
 from flask_cors import cross_origin
@@ -37,6 +38,7 @@ from services.common_utils import parse_precio_flexible
 from services.promocion_service import promocion_service
 from services.rewards_demo import reward_profile_for_tenant
 from services.tenant_resolver import TenantResolutionError, resolve_tenant_only
+from utils.auth_helpers import admin_o_empleado_requerido, token_requerido
 from utils.tenant import get_current_tenant_profile
 
 carrito_bp = Blueprint('carrito_bp', __name__, url_prefix='/carrito')
@@ -884,138 +886,114 @@ def _resolve_public_tenant_by_slug(
 
 
 # -------------------------------------------------------------------------
-# PyME WhatsApp Commerce: Abandoned Cart Recovery Engine (30-min window)
+# Unfinished carts, for the team of the shop
 # -------------------------------------------------------------------------
+
+_UNFINISHED_AFTER = timedelta(minutes=30)
+
+
+def _team_tenant(actor):
+    """The organization of whoever is signed in, or the refusal to answer with."""
+    from services.ticket_workflow_policy import TicketWorkflowError, resolve_private_ticket_tenant
+
+    try:
+        return resolve_private_ticket_tenant(actor), None
+    except TicketWorkflowError as exc:
+        return None, (jsonify({"error": str(exc), "reason_code": "tenant_forbidden"}), 403)
+
+
+def _cart_digits(cart: MarketCart) -> str:
+    digits = "".join(ch for ch in str(cart.contact_phone or "") if ch.isdigit())
+    return digits if 8 <= len(digits) <= 15 else ""
+
+
+def _cart_lines(cart: MarketCart) -> List[Dict]:
+    lines = []
+    for item in cart.items:
+        price = item.price_monetary if item.price_monetary is not None else parse_precio_flexible(item.price_text)
+        price, quantity = float(price or 0), float(item.quantity or 1)
+        name = item.name_snapshot or getattr(item.product, "nombre", None) or "Producto"
+        lines.append({"nombre": name, "cantidad": quantity, "precio": price, "subtotal": round(price * quantity, 2)})
+    return lines
+
+
+def _cart_message(cart: MarketCart, tenant: TenantProfile, lines: List[Dict]) -> str:
+    """Only what is known: no stock held, no discount and no delivery that the shop did not offer."""
+    first_name = (cart.contact_name or "").strip().split(" ")[0]
+    products = ", ".join(line["nombre"] for line in lines[:3]) or "tus productos"
+    return (
+        f"Hola{f' {first_name}' if first_name else ''}, te escribimos de {tenant.nombre or tenant.slug}. "
+        f"Te quedó un pedido sin terminar con {products}. ¿Querés que lo completemos juntos?"
+    )
+
 
 @carrito_bp.route('/abandonados', methods=['GET', 'OPTIONS'])
 @cross_origin(**_cors_kwargs(["GET", "OPTIONS"]))
-def listar_carritos_abandonados():
-    """List carts created or updated > 30 minutes ago without completed checkout."""
-    if request.method == 'OPTIONS':
-        return "", 204
+@token_requerido
+@admin_o_empleado_requerido
+def listar_carritos_abandonados(user):
+    """Open carts of the signed-in shop with no movement for half an hour."""
+    tenant, refusal = _team_tenant(user)
+    if refusal:
+        return refusal
 
-    tenant = get_current_tenant_profile()
-    if not tenant:
-        return jsonify({'error': 'tenant_required'}), 400
-
-    cutoff = datetime.now(timezone.utc) - timedelta(minutes=30)
-    
-    # Query carts with items that have not been converted to orders
+    now = datetime.now(timezone.utc)
     query = MarketCart.query.filter(
         MarketCart.tenant_id == tenant.id,
-        MarketCart.updated_at <= cutoff,
-        MarketCart.items.any()
-    ).order_by(MarketCart.updated_at.desc())
-
-    carritos = query.limit(50).all()
-    
-    resultados = []
-    for c in carritos:
-        items_data = []
-        total = Decimal('0.00')
-        for it in c.items:
-            sub = Decimal(str(it.precio or 0)) * Decimal(str(it.cantidad or 1))
-            total += sub
-            items_data.append({
-                "producto": it.nombre or getattr(it.catalogo_item, "nombre", "Producto"),
-                "cantidad": it.cantidad,
-                "precio": float(it.precio or 0),
-                "subtotal": float(sub),
-            })
-
-        resultados.append({
-            "cart_id": c.id,
-            "session_id": c.session_id,
-            "anon_id": c.anon_id,
-            "customer_phone": getattr(c, "customer_phone", None) or getattr(c, "telefono", None),
-            "customer_name": getattr(c, "customer_name", None) or getattr(c, "nombre", None) or "Cliente",
-            "items_count": len(items_data),
-            "items": items_data,
-            "total": float(total),
-            "creado_en": c.created_at.isoformat() if c.created_at else None,
-            "actualizado_en": c.updated_at.isoformat() if c.updated_at else None,
-            "minutos_inactivo": int((datetime.now(timezone.utc) - (c.updated_at or c.created_at)).total_seconds() / 60) if (c.updated_at or c.created_at) else 30,
+        MarketCart.status == "open",
+        MarketCart.updated_at <= now - _UNFINISHED_AFTER,
+        MarketCart.items.any(),
+    )
+    carts = []
+    for cart in query.order_by(MarketCart.updated_at.desc()).limit(50).all():
+        lines = _cart_lines(cart)
+        moved = cart.updated_at or cart.created_at or now
+        moved = moved if moved.tzinfo else moved.replace(tzinfo=timezone.utc)
+        carts.append({
+            "id": cart.id,
+            "cliente_nombre": (cart.contact_name or "").strip() or None,
+            "cliente_telefono": (cart.contact_phone or "").strip() or None,
+            "puede_escribirle": bool(_cart_digits(cart)),
+            "canal": cart.channel or "web",
+            "items": lines,
+            "total": round(sum(line["subtotal"] for line in lines), 2),
+            "actualizado_en": moved.isoformat(),
+            "minutos_inactivo": max(0, int((now - moved).total_seconds() // 60)),
+            "mensaje_sugerido": _cart_message(cart, tenant, lines),
         })
-
     return jsonify({
-        "status": "ok",
-        "tenant": tenant.slug,
-        "total_abandonados": len(resultados),
-        "carritos": resultados,
+        "contract_version": "market.unfinished_carts.v1",
+        "total_abandonados": query.count(),
+        "monto_total": round(sum(cart["total"] for cart in carts), 2),
+        "carritos": carts,
     })
 
 
 @carrito_bp.route('/abandonados/<int:cart_id>/recuperar', methods=['POST', 'OPTIONS'])
 @cross_origin(**_cors_kwargs(["POST", "OPTIONS"]))
-def enviar_recuperacion_carrito(cart_id: int):
-    """Trigger persuasive recovery message for a specific abandoned cart via WhatsApp.
+@token_requerido
+@admin_o_empleado_requerido
+def preparar_recuperacion_carrito(user, cart_id: int):
+    """Get the message ready; whoever attends the shop sends it from its own WhatsApp.
 
-    Sends an approved Meta/Twilio template (chatboc_abandoned_cart_v1) if available,
-    with a professional plain-text fallback. Follows Jelou/Respond.io/ManyChat
-    best practices for abandoned cart recovery.
+    Nothing leaves from here: the shared number is not the shop's, and the buyer should be
+    answered by the number they know.
     """
-    if request.method == 'OPTIONS':
-        return "", 204
+    tenant, refusal = _team_tenant(user)
+    if refusal:
+        return refusal
+    cart = MarketCart.query.filter_by(id=cart_id, tenant_id=tenant.id).first()
+    if cart is None:
+        return jsonify({"error": "No encontramos ese carrito.", "reason_code": "cart_not_found"}), 404
 
-    tenant = get_current_tenant_profile()
-    cart = db.session.get(MarketCart, cart_id)
-    if not cart:
-        return jsonify({'error': 'cart_not_found'}), 404
-
-    data = request.get_json(silent=True) or {}
-    custom_message = data.get("mensaje")
-
-    # Build cart summary
-    items_nombres = [it.nombre or getattr(it.catalogo_item, "nombre", "artículo") for it in cart.items[:3]]
-    resumen_items = ", ".join(items_nombres) if items_nombres else "tus productos seleccionados"
-    customer_name = getattr(cart, "customer_name", None) or getattr(cart, "nombre", None) or "Cliente"
-    customer_phone = getattr(cart, "customer_phone", None) or getattr(cart, "telefono", None)
-    total = sum(float(it.precio or 0) * float(it.cantidad or 1) for it in cart.items)
-
-    tenant_slug = tenant.slug if tenant else "tienda"
-    checkout_url = f"https://www.chatboc.ar/t/{tenant_slug}/checkout?cart={cart.session_id or cart.id}"
-
-    # Default professional recovery message
-    fallback_body = custom_message or (
-        f"🛒 ¡Hola {customer_name}! Notamos que dejaste *{resumen_items}* en tu carrito "
-        f"(${total:,.0f}).\n\n"
-        f"¿Tuviste algún inconveniente o duda con el pago? "
-        f"Completá tu pedido de forma segura aquí:\n"
-        f"👉 {checkout_url}\n\n"
-        f"Si preferís atención personalizada, simplemente respondé a este mensaje. "
-        f"¡Estamos para ayudarte! 💬"
-    )
-
-    whatsapp_sent = False
-    if customer_phone:
-        try:
-            from utils.whatsapp import enviar_template_whatsapp, enviar_mensaje_whatsapp_con_fallback
-
-            # Try approved template first (enterprise standard)
-            whatsapp_sent = enviar_template_whatsapp(
-                numero_destino=customer_phone,
-                template_name="chatboc_abandoned_cart_v1",
-                variables={"1": customer_name, "2": resumen_items, "3": f"${total:,.0f}"},
-                fallback_body=fallback_body,
-            )
-
-            # If template failed, try plain text directly
-            if not whatsapp_sent:
-                whatsapp_sent = enviar_mensaje_whatsapp_con_fallback(
-                    numero_destino=customer_phone,
-                    cuerpo=fallback_body,
-                )
-        except Exception as e:
-            logger.warning(f"[ABANDONED_CART] WhatsApp send failed for cart {cart_id}: {e}")
-
+    body = request.get_json(silent=True)
+    written = body.get("mensaje") if isinstance(body, dict) else None
+    message = written.strip()[:1000] if isinstance(written, str) and written.strip() else _cart_message(cart, tenant, _cart_lines(cart))
+    digits = _cart_digits(cart)
     return jsonify({
-        "status": "ok",
-        "message": "Mensaje de recuperación enviado." if whatsapp_sent else "Mensaje preparado (sin teléfono del cliente).",
-        "whatsapp_sent": whatsapp_sent,
-        "cart_id": cart.id,
-        "customer_name": customer_name,
-        "customer_phone": customer_phone,
-        "checkout_url": checkout_url,
-        "mensaje_preview": fallback_body,
+        "contract_version": "market.unfinished_carts.v1",
+        "id": cart.id,
+        "whatsapp_sent": False,
+        "mensaje": message,
+        "abrir_whatsapp": f"https://wa.me/{digits}?text={quote(message, safe='')}" if digits else None,
     })
-
