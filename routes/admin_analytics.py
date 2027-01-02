@@ -18,6 +18,7 @@ from sqlalchemy import case, false, func, or_
 from models import AnalyticsEventV2, EncComentario, EncEncuesta, EncRespuesta, MunicipioTicket, PymeTicket, TenantProfile, TicketComentario, db
 from services.analytics import get_geo_heatmap, get_summary
 from services.analytics.filters import parse_filters
+from services.analytics.period_board import CHANNEL_WORDS, safe_period_board
 from services.analytics.rbac import (
     legacy_tenant_wide_analytics_denial,
     require_access,
@@ -145,7 +146,8 @@ def _ensure_total_interactions(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def _build_dashboard_payload(filters) -> dict[str, Any]:
-    overview = _ensure_total_interactions(get_summary(filters))
+    # A copy: the summary may be shared through the cache and the board is made for this request.
+    overview = {**_ensure_total_interactions(get_summary(filters)), "board": safe_period_board(filters)}
     totals = overview.get("totals") or {}
     geo = get_geo_heatmap(filters)
 
@@ -987,6 +989,38 @@ def _build_realtime_comments(
     return comments[:limit]
 
 
+# What the team reads. An internal name without its own words here is left out instead of shown raw.
+_CHANNEL_WORDS = {
+    "web": "la web", "web_widget": "el chat de la web", "widget": "el chat de la web", "portal": "el portal",
+    "whatsapp": "WhatsApp", "voice": "el teléfono", "phone": "el teléfono", "email": "correo", "instagram": "Instagram",
+    "facebook": "Facebook", "messenger": "Messenger", "telegram": "Telegram", "qr": "los códigos QR",
+}
+_EVENT_ADVICE = {
+    "catalog_viewed": "Están mirando tu catálogo ({count} veces). Revisá que precios y fotos estén al día.",
+    "product_viewed": "Están mirando productos puntuales ({count} veces). Revisá que tengan precio y stock.",
+    "add_to_cart": "Hay {count} productos sumados a carritos. Mirá en Pedidos las compras a medio hacer.",
+    "checkout_started": "Empezaron {count} compras. Mirá en Pedidos si quedó alguna sin terminar.",
+    "survey_viewed": "Abrieron tus encuestas {count} veces. Compartí el enlace para sumar respuestas.",
+    "ticket_created": "Entraron {count} casos nuevos. Mirá si alguno quedó sin responsable.",
+    "lead_capture_created": "{count} personas dejaron sus datos. Escribiles mientras el interés está fresco.",
+}
+# What each movement is called for the team. One without a name is counted as «otros movimientos».
+_EVENT_WORDS = {
+    "catalog_viewed": "Miraron el catálogo", "product_viewed": "Miraron un producto", "add_to_cart": "Sumaron algo al carrito",
+    "checkout_started": "Empezaron una compra", "delivery_quote_created": "Pidieron el costo de envío", "payment_update": "Movimientos de pago",
+    "survey_page_view": "Abrieron una encuesta", "survey_viewed": "Abrieron una encuesta", "survey.response.committed": "Respondieron una encuesta",
+    "vote_submitted": "Votaron", "survey.vote.created": "Votaron", "survey_comment_submitted": "Comentaron una encuesta",
+    "ticket_created": "Iniciaron un caso", "lead_capture_created": "Dejaron sus datos", "operational_request_created": "Hicieron un pedido al equipo",
+    "whatsapp_portal_menu_opened": "Abrieron el menú de WhatsApp", "flow_webview_completed": "Completaron un formulario",
+    "realtime_session_created": "Hablaron con el asistente por voz", "realtime_business_action_executed": "El asistente resolvió una gestión",
+    "voice_commercial_lead_created": "Dejaron sus datos por voz", "institutional_assistant.question": "Le preguntaron al asistente",
+    "institutional_assistant.visit": "Visitaron el asistente", "institutional_assistant.feedback": "Opinaron sobre una respuesta",
+    "sent": "Mensajes enviados", "read": "Mensajes leídos",
+    "dashboard_view": "El equipo abrió el panel", "tab_click": "El equipo usó el panel", "export_click": "El equipo descargó datos",
+}
+_NOT_A_PLACE = {"", "sin_dato", "sin dato", "unknown", "none", "null", "n/a", "otros"}
+
+
 def _build_realtime_recommendations(
     *,
     top_channels: list[dict[str, Any]],
@@ -995,26 +1029,30 @@ def _build_realtime_recommendations(
     hotspots: list[dict[str, Any]],
 ) -> list[str]:
     recommendations: list[str] = []
-    if top_channels:
-        channel = top_channels[0].get("channel")
-        count = int(top_channels[0].get("count") or 0)
-        if channel and count:
-            recommendations.append(f"Revisar capacidad del canal {channel}: concentra {count} eventos en la ventana.")
-    if top_events:
-        event = top_events[0].get("event")
-        count = int(top_events[0].get("count") or 0)
-        if event and count:
-            recommendations.append(f"Auditar el flujo {event}: registra {count} ocurrencias recientes.")
     negative = int(sentiment.get("negative") or 0)
     positive = int(sentiment.get("positive") or 0)
     if negative and negative >= positive:
-        recommendations.append(f"Atender comentarios negativos: {negative} eventos marcados como negative.")
-    if hotspots:
-        hotspot = hotspots[0]
-        label = hotspot.get("label")
+        recommendations.append(
+            "Un mensaje reciente muestra malestar. Miralo primero." if negative == 1
+            else f"{negative} mensajes recientes muestran malestar. Miralos primero."
+        )
+    for item in top_events:
+        advice = _EVENT_ADVICE.get(str(item.get("event") or "").strip().lower())
+        count = int(item.get("count") or 0)
+        if advice and count > 1:
+            recommendations.append(advice.format(count=count))
+            break
+    if top_channels:
+        channel = _CHANNEL_WORDS.get(str(top_channels[0].get("channel") or "").strip().lower())
+        count = int(top_channels[0].get("count") or 0)
+        if channel and count > 1:
+            recommendations.append(f"La mayor parte de la actividad reciente entra por {channel} ({count} movimientos). Conviene que alguien esté atento ahí.")
+    for hotspot in hotspots:
+        label = str(hotspot.get("label") or "").strip()
         count = int(hotspot.get("count") or 0)
-        if label and count:
-            recommendations.append(f"Analizar hotspot {label}: concentra {count} eventos geolocalizados o segmentados.")
+        if label.lower() not in _NOT_A_PLACE and count > 1:
+            recommendations.append(f"{label} es la zona con más actividad ({count} movimientos).")
+            break
     return recommendations
 
 
@@ -1033,7 +1071,7 @@ def _build_survey_operations_contract(
     engagement = int(survey_responses or 0) + int(survey_comments or 0) + vote_events
     if engagement > 0:
         status = "live"
-        headline = f"{engagement} senales de participacion en los ultimos {window_minutes} minutos."
+        headline = f"{engagement} señales de participación en los últimos {window_minutes} minutos."
     else:
         status = "quiet"
         headline = "Sin actividad de encuestas en la ventana actual."
@@ -1077,7 +1115,7 @@ def _build_survey_operations_contract(
 def _realtime_hub_ui_contract() -> dict[str, Any]:
     return {
         "labels": {
-            "tabs_realtime_hub": "Realtime Hub",
+            "tabs_realtime_hub": "En vivo",
             "survey_ops_title": "Encuestas y votaciones en vivo",
             "survey_ops_quiet": "Sin actividad de encuestas en este periodo",
             "sections_map": "Mapa en tiempo real",
@@ -1188,7 +1226,7 @@ def _dashboard_response(filters):
 def admin_analytics_overview():
     filters = parse_filters(request.args)
     require_access(filters.tenant_id, "operador", required_capability="analytics.admin")
-    payload = _ensure_total_interactions(get_summary(filters))
+    payload = {**_ensure_total_interactions(get_summary(filters)), "board": safe_period_board(filters)}
     return _json(payload)
 
 
@@ -1412,11 +1450,11 @@ def _build_realtime_hub_payload(filters, *, window_minutes: int = 30) -> dict[st
     )
 
     top_events = [
-        {"event": name, "count": count}
+        {"event": name, "count": count, "label": _EVENT_WORDS.get(str(name or "").strip().lower())}
         for name, count in sorted(event_counts.items(), key=lambda item: item[1], reverse=True)[:10]
     ]
     top_channels = [
-        {"channel": name, "count": count}
+        {"channel": name, "count": count, "label": CHANNEL_WORDS.get(str(name or "").strip().lower())}
         for name, count in sorted(channel_counts.items(), key=lambda item: item[1], reverse=True)[:10]
     ]
 

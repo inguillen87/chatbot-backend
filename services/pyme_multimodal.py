@@ -440,6 +440,7 @@ def _menu_response(state: PymeSessionState, context: Dict[str, Any], channel: st
     payload = get_pyme_menu_payload(
         {
             "nombre_pyme": context.get("nombre_pyme"),
+            "asistente_nombre": context.get("asistente_nombre"),
             "rubro_slug": context.get("rubro_slug"),
             "rubro_nombre": context.get("rubro_nombre"),
         },

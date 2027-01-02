@@ -1129,6 +1129,8 @@ def create_app(config_class=Config):
 
     from routes.admin_market import admin_market_bp
     app.register_blueprint(admin_market_bp, url_prefix='/api/admin/tenants/<slug>')
+    from routes.assistant_voice import assistant_voice_bp
+    app.register_blueprint(assistant_voice_bp, url_prefix='/api/admin/tenants/<slug>')
 
     app.register_blueprint(encuestas_public_bp)
     app.register_blueprint(encuestas_public_legacy_bp)

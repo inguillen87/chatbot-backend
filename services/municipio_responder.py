@@ -1,3 +1,4 @@
+from services.assistant_voice import voice_settings
 from services.contact_service import read_contact_projection, current_contact_phone
 from services.municipal_conversation_uow import (
     MunicipalUnitHandler, private_municipal_arguments, require_municipal_context,
@@ -5521,6 +5522,7 @@ def handle_llm_interaction(app, pregunta_str, context, viewer_user, owner_user, 
         usuario_info_llm["organizacion_nombre"] = (
             identidad_configurada.get("nombre_municipio") or identidad_configurada.get("nombre")
         )
+        usuario_info_llm["voz_asistente"] = voice_settings(identidad_configurada)
     whatsapp_inbound_context = normalize_safe_whatsapp_inbound_context(
         context.get("whatsapp_inbound_content")
     )

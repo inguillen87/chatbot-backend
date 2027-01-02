@@ -873,6 +873,7 @@ def _get_main_menu_payload(
 
         pyme_context = {
             "nombre_pyme": tenant_name_text,
+            "asistente_nombre": context.get("asistente_nombre"),
             "rubro_slug": rubro_slug,
             "rubro_nombre": getattr(rubro_obj, "nombre", None) if rubro_obj else None,
         }
