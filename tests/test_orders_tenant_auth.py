@@ -1,14 +1,13 @@
 import os
 import unittest
-from datetime import datetime, timedelta
-
-import jwt
+from datetime import datetime, timedelta, timezone
 
 os.environ.setdefault("FLASK_SKIP_GLOBAL_APP", "1")
 
 from app import create_app, db
 from config import Config
 from models import Order, PedidoConversacional, TenantProfile, User
+from services.auth_session_lifecycle import issue_token
 
 
 class OrdersTenantAuthConfig(Config):
@@ -99,16 +98,10 @@ class OrdersTenantAuthTest(unittest.TestCase):
         return user
 
     def _auth_header(self, user: User):
-        token = jwt.encode(
-            {
-                "user_id": user.id,
-                "rol": user.rol,
-                "tenant_slug": user.tenant_slug,
-                "exp": datetime.utcnow() + timedelta(hours=1),
-            },
-            self.app.config["SECRET_KEY"],
-            algorithm="HS256",
-        )
+        token = issue_token({
+            "user_id": user.id, "rol": user.rol, "tenant_id": user.tenant_id, "tenant_slug": user.tenant_slug,
+            "exp": datetime.now(timezone.utc) + timedelta(hours=1),
+        })
         return {"Authorization": f"Bearer {token}"}
 
     def test_admin_orders_requires_operator_role(self):
