@@ -1,3 +1,4 @@
+from services.assistant_voice import voice_settings
 from services.contact_service import read_contact_projection, current_contact_phone
 import logging
 import re
@@ -1535,7 +1536,7 @@ class SaludoHandler(BaseHandler):
             "nombre_pyme_cache": self.pyme_ctx.get("nombre_pyme_cache"),
         }
 
-        menu_payload = get_pyme_menu_payload({**menu_context, **{k: v for k, v in self.context.items() if k in {"nombre_pyme", "rubro_nombre"}}}, channel=channel)
+        menu_payload = get_pyme_menu_payload({**menu_context, **{k: v for k, v in self.context.items() if k in {"nombre_pyme", "rubro_nombre", "asistente_nombre"}}}, channel=channel)
         menu_payload.setdefault("fuente", "pyme_saludo_menu_principal_v4")
         menu_payload.setdefault("success", True)
 
@@ -2792,6 +2793,7 @@ def responder_pyme(pregunta_original, owner_user, rubro_obj, viewer_user=None, c
             "anon_id": anon_id,
             "profile_name": profile_name,
             "nombre_pyme": nombre_pyme_display,
+            "asistente_nombre": voice_settings(getattr(tenant_profile, "configuracion", None))["name"],
             "rubro_nombre": rubro_nombre_contexto or rubro_info_value or "general",
             "rubro_slug": rubro_slug,
             "channel": channel,
@@ -2816,6 +2818,10 @@ def responder_pyme(pregunta_original, owner_user, rubro_obj, viewer_user=None, c
     }
     if is_education_context:
         usuario_info_for_llm["education_context"] = education_context
+    if tenant_profile is not None:
+        voz = voice_settings(getattr(tenant_profile, "configuracion", None))
+        usuario_info_for_llm["voz_asistente"] = voz
+        usuario_info_for_llm["asistente_nombre"] = voz["name"]
 
     pyme_data_for_llm = {k: v for k, v in (static_bundle or {}).items() if k != "_slug"}
     if pyme_data_for_llm:

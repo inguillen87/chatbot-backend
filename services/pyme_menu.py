@@ -186,10 +186,13 @@ def get_pyme_menu_payload(context: Dict[str, Any], channel: str = "web") -> Dict
     }
 
     if channel.lower() == "whatsapp":
-        assistant_name = menu_config.get("assistant_name") or "Tu Asistente"
+        # The name each shop chose; without one it speaks for the shop, never with a borrowed name.
+        assistant_name = str(context.get("asistente_nombre") or menu_config.get("assistant_name") or "").strip()
         brand_name = nombre_pyme or menu_config.get("nombre_pyme") or "la empresa"
         whatsapp_lines = [
-            f"🍷 ¡Hola! Soy *{assistant_name}*, tu asistente virtual de {brand_name}.",
+            f"¡Hola! Soy *{assistant_name}*, el asistente virtual de {brand_name}."
+            if assistant_name
+            else f"¡Hola! Soy el asistente virtual de {brand_name}.",
         ]
         if help_text:
             whatsapp_lines.append(help_text.strip())

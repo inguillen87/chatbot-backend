@@ -955,7 +955,7 @@ def test_admin_analytics_realtime_hub_includes_surveys_and_geo(client):
     assert geo_layers.get('telemetry', {}).get('event_endpoint') == '/api/analytics/event'
     assert (data.get('segments') or {}).get('categoria')
     labels = (data.get('ui') or {}).get('labels', {})
-    assert labels.get('tabs_realtime_hub') == 'Realtime Hub'
+    assert labels.get('tabs_realtime_hub') == 'En vivo'
     assert labels.get('survey_ops_title') == 'Encuestas y votaciones en vivo'
     assert labels.get('sections_map') == 'Mapa en tiempo real'
     assert labels.get('sections_segments') == 'Segmentos'

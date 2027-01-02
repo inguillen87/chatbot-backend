@@ -249,12 +249,17 @@ def answer_demo_question(
     if not facts:
         return None
 
+    return ask_short_answer(_system_prompt(business, facts), question)
+
+
+def ask_short_answer(system_prompt: str, question: str) -> Optional[str]:
+    """One short answer from the first model that can give it, inside the same hourly ceiling."""
+
     order = [name.strip().lower() for name in os.getenv("DEMO_LLM_PROVIDERS", _DEFAULT_PROVIDERS).split(",")]
     providers = [name for name in order if name in _PROVIDERS and _network_allowed(name)]
     if not providers or not _take_budget():
         return None
 
-    system_prompt = _system_prompt(business, facts)
     timeout = _float_env("DEMO_LLM_TIMEOUT_SECONDS", 7.0)
     for name in providers:
         try:

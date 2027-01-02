@@ -525,9 +525,16 @@ def _build_municipio_prompt(usuario: dict | None) -> str:
 
 
 def get_system_prompt(usuario: dict | None = None) -> str:
+    from services.assistant_voice import voice_prompt
+
     if usuario and usuario.get("tipo_entidad") == "pyme":
-        return _build_pyme_prompt(usuario)
-    return _build_municipio_prompt(usuario)
+        prompt = _build_pyme_prompt(usuario)
+        nombre = _nombre_configurado(usuario.get("asistente_nombre"))
+        if nombre:
+            prompt += f"\n\n# Tu nombre\n- Te llamas {nombre}. Si te preguntan quien sos, usa ese nombre."
+    else:
+        prompt = _build_municipio_prompt(usuario)
+    return prompt + voice_prompt((usuario or {}).get("voz_asistente"))
 
 
 # Mantener compatibilidad con código legado que importa JULES_SYSTEM_PROMPT directamente.
