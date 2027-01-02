@@ -59,6 +59,7 @@ def test_serialize_unified_order_supports_multiple_models():
             total_monetary=5500,
             currency="ARS",
         )
+        market.note = "  Tocar timbre dos veces "
         market.items.append(MarketOrderItem(quantity=2, name_snapshot="Yerba", price_monetary=2750, currency="ARS"))
         db.session.add(market)
 
@@ -91,6 +92,8 @@ def test_serialize_unified_order_supports_multiple_models():
         serialized_conv = serialize_unified_order(conv)
         serialized_legacy = serialize_unified_order(legacy)
 
+        # What the buyer wrote reaches whoever prepares the order.
+        assert serialized_market["notes"] == "Tocar timbre dos veces"
         assert serialized_market["channel"] == "phone"
         assert serialized_market["commercial_stage"] == "awaiting_confirmation"
         assert serialized_market["items"][0]["title"] == "Yerba"

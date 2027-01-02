@@ -1049,6 +1049,7 @@ def serialize_unified_order(record: Any) -> dict[str, Any]:
             },
             "created_at": _iso(record.created_at),
             "updated_at": _iso(record.updated_at),
+            "notes": (record.note or "").strip() or None,
             "metadata": record.metadata_payload or {},
         }
 
@@ -1226,6 +1227,7 @@ def serialize_unified_order(record: Any) -> dict[str, Any]:
             "external_refs": {},
             "created_at": _iso(record.created_at),
             "updated_at": _iso(record.updated_at),
+            "notes": (record.buyer_notes or "").strip() or None,
             "metadata": {
                 "delivery_address": record.delivery_address,
             },
